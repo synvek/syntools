@@ -2,9 +2,11 @@ import Konva from 'konva';
 import { toRad } from '../core';
 import { resolvePresetGeometry } from '../../../core/drawing/shapeDefs';
 import type {
+  AudioElement,
   Fill,
   GlowStyle,
   GradientFill,
+  ImageElement,
   InnerShadowStyle,
   LineElement,
   MediaAsset,
@@ -16,8 +18,11 @@ import type {
   Stroke,
   TableElement,
   TextBody,
+  VideoElement,
 } from '../model/types';
 import { scaleBodyFonts } from '../model/text';
+import { edgeColorOf, tableStyleOf } from '../model/tableStyle';
+import { clipPolygonOf } from '../model/imageClip';
 import { commandsToSvg, hasCustomGeometry, scaleCommands } from '../../../core/drawing/custGeom';
 import { createChartNode } from './chartNode';
 import { createFormulaNode, createIconNode } from './shapeNodes';
@@ -187,6 +192,36 @@ function applyShadow(node: Konva.Shape, shadow: ShadowStyle | undefined, fromStr
  *   a soft edge never take the fast property path (`sync.ts`);
  * - caching is expensive, so it only happens when the radius is > 0.
  */
+/** 图片是否需要位图级调整（亮度 / 对比度），用 0.01 容差避免浮点噪声触发一次多余 cache */
+function hasImageAdjust(adjust: ImageElement['adjust']): boolean {
+  if (!adjust) return false;
+  return Math.abs(adjust.brightness ?? 0) > 0.01 || Math.abs(adjust.contrast ?? 0) > 0.01;
+}
+
+/**
+ * 图片的位图级效果（软边缘 + 亮度 + 对比度）统一在这里 cache 一次。
+ *
+ * Konva 的 filter 只有经过 `cache()` 才生效，而 `filters([...])` 是整体覆盖：
+ * 先 applySoftEdge 再设亮度，软边缘就被丢掉——所以必须合并成一个 filters 数组。
+ */
+function refreshImageRaster(node: Konva.Image, element: ImageElement): void {
+  node.clearCache();
+  const radius = softEdgeRadius(element.softEdge);
+  const filters: NonNullable<Konva.ImageConfig['filters']> = [];
+  if (radius > 0) {
+    filters.push(Konva.Filters.Blur);
+    node.blurRadius(radius);
+  }
+  if (Math.abs(element.adjust?.brightness ?? 0) > 0.01) filters.push(Konva.Filters.Brighten);
+  if (Math.abs(element.adjust?.contrast ?? 0) > 0.01) filters.push(Konva.Filters.Contrast);
+  if (filters.length === 0) return;
+  node.filters(filters);
+  // 模型是 -100~100 的百分比；Konva 的 Brighten 是 -1~1、Contrast 是 -100~100
+  node.brightness((element.adjust?.brightness ?? 0) / 100);
+  node.contrast(element.adjust?.contrast ?? 0);
+  node.cache({ pixelRatio: 1, offset: Math.max(1, Math.ceil(radius)) });
+}
+
 function applySoftEdge(node: Konva.Shape, softEdge: SoftEdgeStyle | undefined): void {
   const radius = softEdgeRadius(softEdge);
   if (radius <= 0) return;
@@ -497,7 +532,7 @@ export function reshapeShapeNode(
 function createTableNode(element: TableElement): Konva.Group {
   const group = new Konva.Group({ listening: true });
   const { rows, colWidths, rowHeights } = element;
-  const border = element.borderColor ?? '#BFBFBF';
+  const spec = tableStyleOf(element.style);
   const colCount = Math.max(colWidths.length, ...rows.map((row) => row.length), 1);
   const fallbackWidth = element.width / colCount;
   const fallbackHeight = element.height / Math.max(1, rows.length);
@@ -538,15 +573,15 @@ function createTableNode(element: TableElement): Konva.Group {
 
       const isHeader = element.headerRow && rowIndex === 0;
       const isBanded = element.bandRow && rowIndex % 2 === 1;
-      const fill = cell.fill ?? (isHeader ? '#E7E6E6' : isBanded ? '#F2F2F2' : '#FFFFFF');
+      const fill =
+        cell.fill ?? (isHeader ? spec.headerFill : isBanded ? spec.bandFill : spec.bodyFill);
       const rect = new Konva.Rect({
         x,
         y,
         width,
         height,
         fill,
-        stroke: border,
-        strokeWidth: 1,
+        // 边框逐边画：任一条边可以被显式关掉，统一 stroke 表达不了
         // Cells are clickable: the property panel needs the active cell to edit its text
         name: 'cell',
         listening: true,
@@ -554,6 +589,26 @@ function createTableNode(element: TableElement): Konva.Group {
       rect.setAttr('cellRow', rowIndex);
       rect.setAttr('cellCol', colIndex);
       group.add(rect);
+
+      const edges = [
+        { side: 'top', points: [x, y, x + width, y] },
+        { side: 'right', points: [x + width, y, x + width, y + height] },
+        { side: 'bottom', points: [x, y + height, x + width, y + height] },
+        { side: 'left', points: [x, y, x, y + height] },
+      ] as const;
+      for (const edge of edges) {
+        const color = edgeColorOf(element, cell, edge.side);
+        if (!color) continue;
+        group.add(
+          new Konva.Line({
+            points: [...edge.points],
+            stroke: color,
+            strokeWidth: 1,
+            listening: false,
+            perfectDrawEnabled: false,
+          }),
+        );
+      }
 
       if (cell.text) {
         const pad = 4;
@@ -565,9 +620,9 @@ function createTableNode(element: TableElement): Konva.Group {
           text: cell.text,
           fontSize: cell.size ?? 14,
           fontFamily: DEFAULT_FONT,
-          // Header cells are bold by default (matching PowerPoint's header row style)
-          fontStyle: cell.bold || isHeader ? 'bold' : 'normal',
-          fill: cell.color ?? '#000000',
+          // 样式决定首行是否加粗；单元格显式设置优先
+          fontStyle: (cell.bold ?? (isHeader && spec.headerBold)) ? 'bold' : 'normal',
+          fill: cell.color ?? (isHeader ? spec.headerColor : spec.bodyColor),
           align: cell.align ?? 'left',
           verticalAlign: cell.valign ?? 'middle',
           wrap: 'word',
@@ -582,6 +637,109 @@ function createTableNode(element: TableElement): Konva.Group {
 }
 
 /** Element → Konva.Group (with all child shapes) */
+/**
+ * 视频 / 音频占位（M2-1）。
+ *
+ * 画布不解码媒体（`<video>` 无法进 Konva），只画一个"看得出是什么"的卡片：
+ * 视频用深色底 + 播放三角（有封面图就铺封面），音频用浅色条 + 音符 + 文件名。
+ */
+function addMediaPlaceholder(
+  group: Konva.Group,
+  element: VideoElement | AudioElement,
+  ctx: RenderContext,
+): void {
+  const width = Math.max(1, element.width);
+  const height = Math.max(1, element.height);
+  const asset = ctx.media[element.mediaId];
+  const label = element.name?.trim() || asset?.mime || element.type;
+
+  if (element.type === 'video') {
+    group.add(new Konva.Rect({ width, height, fill: '#0F172A', cornerRadius: 4 }));
+    const poster = element.posterMediaId ? ctx.media[element.posterMediaId] : undefined;
+    if (poster) {
+      group.add(
+        new Konva.Image({
+          width,
+          height,
+          image: acquireImage(poster, ctx.onImageReady),
+          cornerRadius: 4,
+          opacity: 0.9,
+        }),
+      );
+    }
+    const radius = Math.min(width, height) * 0.16;
+    group.add(
+      new Konva.Circle({
+        x: width / 2,
+        y: height / 2,
+        radius,
+        fill: 'rgba(15,23,42,0.55)',
+        stroke: '#FFFFFF',
+        strokeWidth: 1.5,
+      }),
+      new Konva.Line({
+        points: [
+          width / 2 - radius * 0.28,
+          height / 2 - radius * 0.45,
+          width / 2 + radius * 0.45,
+          height / 2,
+          width / 2 - radius * 0.28,
+          height / 2 + radius * 0.45,
+        ],
+        closed: true,
+        fill: '#FFFFFF',
+      }),
+    );
+    group.add(
+      new Konva.Text({
+        x: 8,
+        y: height - 20,
+        width: width - 16,
+        text: label,
+        fontSize: 11,
+        fontFamily: DEFAULT_FONT,
+        fill: '#E2E8F0',
+        wrap: 'none',
+        ellipsis: true,
+        listening: false,
+      }),
+    );
+  } else {
+    group.add(
+      new Konva.Rect({
+        width,
+        height,
+        fill: '#F1F5F9',
+        stroke: '#CBD5E1',
+        strokeWidth: 1,
+        cornerRadius: 6,
+      }),
+      new Konva.Text({
+        x: 10,
+        y: height / 2 - 12,
+        text: '♪',
+        fontSize: 20,
+        fontFamily: DEFAULT_FONT,
+        fill: '#475569',
+        listening: false,
+      }),
+      new Konva.Text({
+        x: 34,
+        y: height / 2 - 8,
+        width: width - 44,
+        text: label,
+        fontSize: 12,
+        fontFamily: DEFAULT_FONT,
+        fill: '#334155',
+        wrap: 'none',
+        ellipsis: true,
+        listening: false,
+      }),
+    );
+  }
+  group.setAttr('mediaId', element.mediaId);
+}
+
 export function createElementNode(element: SlideElement, ctx: RenderContext): Konva.Group {
   const group = new Konva.Group({
     id: element.id,
@@ -665,9 +823,8 @@ export function createElementNode(element: SlideElement, ctx: RenderContext): Ko
         node.image(
           acquireImage(asset, () => {
             // Re-cache first, then ask for the redraw — the reverse order waits for the next frame
-            if (softEdgeRadius(softEdge) > 0) {
-              node.clearCache();
-              applySoftEdge(node, softEdge);
+            if (hasImageAdjust(element.adjust) || softEdgeRadius(softEdge) > 0) {
+              refreshImageRaster(node, element);
             }
             ctx.onImageReady();
           }),
@@ -683,7 +840,9 @@ export function createElementNode(element: SlideElement, ctx: RenderContext): Ko
       }
       node.setAttr('mediaId', element.mediaId);
       applyStroke(node, element.stroke);
-      applySoftEdge(node, softEdge);
+      // 亮度/对比度与软边缘共用同一次 cache：分开调用会让后一个 filters 覆盖前一个
+      if (hasImageAdjust(element.adjust)) refreshImageRaster(node, element);
+      else applySoftEdge(node, softEdge);
       addGlow(group, node, element.glow);
       applyShadow(node, element.shadow);
       group.add(node);
@@ -700,6 +859,19 @@ export function createElementNode(element: SlideElement, ctx: RenderContext): Ko
         element.innerShadow,
         element,
       );
+      // 裁剪为形状（M2-2）：裁在元素容器上，阴影 / 光晕跟着形状轮廓走（与 PowerPoint 一致）
+      if (element.clipShape) {
+        const points = clipPolygonOf(element.clipShape, element.width, element.height);
+        if (points && points.length >= 3) {
+          group.clipFunc((context) => {
+            context.beginPath();
+            context.moveTo(points[0][0], points[0][1]);
+            for (const point of points.slice(1)) context.lineTo(point[0], point[1]);
+            context.closePath();
+            context.clip();
+          });
+        }
+      }
       break;
     }
     case 'line': {
@@ -819,6 +991,11 @@ export function createElementNode(element: SlideElement, ctx: RenderContext): Ko
       group.add(label);
       break;
     }
+    case 'video':
+    case 'audio':
+      // 画布不解码媒体，只画可识别的卡片；真正的播放发生在放映层（M2-1）
+      addMediaPlaceholder(group, element, ctx);
+      break;
   }
   return group;
 }

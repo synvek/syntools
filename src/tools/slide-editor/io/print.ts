@@ -1,7 +1,8 @@
 import { PDFDocument, StandardFonts, rgb } from '@cantoo/pdf-lib';
 import type { ToolResult } from '@/core/types';
 import type { SlideDoc } from '../model/types';
-import { dataUrlToBytes, renderSlideToDataUrl } from './raster';
+import { visibleSlideIndexes } from '../model/slides';
+import { dataUrlToBytes, renderNotesToDataUrl, renderSlideToDataUrl } from './raster';
 
 /**
  * Print pipeline: paginate slides onto paper, then either
@@ -14,7 +15,7 @@ import { dataUrlToBytes, renderSlideToDataUrl } from './raster';
 
 export type PaperSize = 'A4' | 'A3' | 'Letter';
 export type Orientation = 'portrait' | 'landscape';
-export type SlidesPerPage = 1 | 2 | 4 | 6;
+export type SlidesPerPage = 1 | 2 | 3 | 4 | 6;
 
 export interface PrintOptions {
   paper: PaperSize;
@@ -23,6 +24,8 @@ export interface PrintOptions {
   margin: number;
   perPage: SlidesPerPage;
   pageNumbers: boolean;
+  /** Handout mode: reserve a strip under each slide for that slide's speaker notes (M2-4) */
+  includeNotes: boolean;
 }
 
 export const PAPER_SIZES: Record<PaperSize, { width: number; height: number }> = {
@@ -37,10 +40,15 @@ export const DEFAULT_PRINT_OPTIONS: PrintOptions = {
   margin: 36,
   perPage: 1,
   pageNumbers: false,
+  includeNotes: false,
 };
 
 /** Gap between neighbouring slides on the same sheet */
 const GUTTER = 12;
+/** Vertical space reserved under each slide for notes when handout mode is on */
+const NOTES_HEIGHT = 26;
+/** Space between the slide bottom and its notes strip */
+const NOTES_GAP = 4;
 
 export interface PrintSlot {
   slideIndex: number;
@@ -49,6 +57,9 @@ export interface PrintSlot {
   y: number;
   width: number;
   height: number;
+  /** Notes strip under the slide, in points; `height` 0 means handout mode is off */
+  notesY: number;
+  notesHeight: number;
 }
 
 export interface PrintPageLayout {
@@ -72,6 +83,9 @@ function gridFor(perPage: SlidesPerPage, landscape: boolean): { cols: number; ro
       return { cols: 1, rows: 1 };
     case 2:
       return landscape ? { cols: 2, rows: 1 } : { cols: 1, rows: 2 };
+    case 3:
+      // PowerPoint's "3 slides" handout is a single column, which leaves room for notes beside/below
+      return { cols: 1, rows: 3 };
     case 4:
       return { cols: 2, rows: 2 };
     case 6:
@@ -87,8 +101,18 @@ export function buildPrintPages(
   slideCount: number,
   options: PrintOptions,
   aspect = 16 / 9,
+  /**
+   * Real slide indexes to place, in order (M2-4). Lets callers skip hidden slides without changing
+   * `PrintSlot.slideIndex`, which always refers to `doc.slides`.
+   */
+  slideIndexes?: number[],
 ): PrintPageLayout[] {
   if (slideCount <= 0) return [];
+  const indexes =
+    slideIndexes && slideIndexes.length > 0
+      ? slideIndexes
+      : Array.from({ length: slideCount }, (_, index) => index);
+  const total = indexes.length;
   const size = resolvePageSize(options);
   const landscape = options.orientation === 'landscape';
   const { cols, rows } = gridFor(options.perPage, landscape);
@@ -97,23 +121,30 @@ export function buildPrintPages(
   const innerHeight = size.height - options.margin * 2;
   const cellWidth = (innerWidth - GUTTER * (cols - 1)) / cols;
   const cellHeight = (innerHeight - GUTTER * (rows - 1)) / rows;
+  // Handout mode shrinks the slide area so the notes strip fits inside the same cell
+  const notesSpace = options.includeNotes ? NOTES_HEIGHT : 0;
+  const slideCellHeight = Math.max(1, cellHeight - notesSpace);
 
   // Fit the slide inside the cell, preserving the document ratio
-  const fitWidth = Math.min(cellWidth, cellHeight * aspect);
+  const fitWidth = Math.min(cellWidth, slideCellHeight * aspect);
   const fitHeight = fitWidth / aspect;
 
   const pages: PrintPageLayout[] = [];
-  for (let start = 0; start < slideCount; start += options.perPage) {
+  for (let start = 0; start < total; start += options.perPage) {
     const slots: PrintSlot[] = [];
-    for (let offset = 0; offset < options.perPage && start + offset < slideCount; offset += 1) {
+    for (let offset = 0; offset < options.perPage && start + offset < total; offset += 1) {
       const col = offset % cols;
       const row = Math.floor(offset / cols);
+      const cellTop = options.margin + row * (cellHeight + GUTTER);
+      const slideTop = cellTop + (slideCellHeight - fitHeight) / 2;
       slots.push({
-        slideIndex: start + offset,
+        slideIndex: indexes[start + offset],
         x: options.margin + col * (cellWidth + GUTTER) + (cellWidth - fitWidth) / 2,
-        y: options.margin + row * (cellHeight + GUTTER) + (cellHeight - fitHeight) / 2,
+        y: slideTop,
         width: fitWidth,
         height: fitHeight,
+        notesY: slideTop + fitHeight + NOTES_GAP,
+        notesHeight: notesSpace > 0 ? Math.max(0, notesSpace - NOTES_GAP) : 0,
       });
     }
     pages.push({ index: pages.length + 1, width: size.width, height: size.height, slots });
@@ -150,6 +181,8 @@ export function buildPrintHtml(
   images: Map<number, string>,
   options: PrintOptions,
   title = 'presentation',
+  /** Notes per real slide index; only used when `options.includeNotes` reserved space for them */
+  notes?: (string | undefined)[],
 ): string {
   const size = resolvePageSize(options);
   const body = pages
@@ -158,9 +191,17 @@ export function buildPrintHtml(
         .map((slot) => {
           const src = images.get(slot.slideIndex);
           if (!src) return '';
+          const notesText = slot.notesHeight > 0 ? (notes?.[slot.slideIndex]?.trim() ?? '') : '';
+          const notesDiv = notesText
+            ? `<div class="notes" style="left:${slot.x.toFixed(2)}pt;top:${slot.notesY.toFixed(
+                2,
+              )}pt;width:${slot.width.toFixed(2)}pt;height:${slot.notesHeight.toFixed(
+                2,
+              )}pt">${escapeHtml(notesText)}</div>`
+            : '';
           return `<img src="${src}" style="left:${slot.x.toFixed(2)}pt;top:${slot.y.toFixed(
             2,
-          )}pt;width:${slot.width.toFixed(2)}pt;height:${slot.height.toFixed(2)}pt" alt="">`;
+          )}pt;width:${slot.width.toFixed(2)}pt;height:${slot.height.toFixed(2)}pt" alt="">${notesDiv}`;
         })
         .join('');
       const number = options.pageNumbers
@@ -179,6 +220,9 @@ html, body { margin: 0; padding: 0; background: #fff }
   }pt; overflow: hidden; page-break-after: always; break-after: page }
 .print-page:last-child { page-break-after: auto; break-after: auto }
 .print-page img { position: absolute }
+.print-page .notes { position: absolute; overflow: hidden; white-space: pre-wrap;
+  border-top: 0.5pt solid #D1D5DB; padding-top: 1.5pt;
+  font: 7.5pt/1.3 system-ui, sans-serif; color: #374151 }
 .print-page .num { position: absolute; left: 0; bottom: 6pt; width: 100%; text-align: center;
   font: 9pt/1.2 system-ui, sans-serif; color: #666 }
 </style></head><body>${body}</body></html>`;
@@ -190,7 +234,10 @@ export async function exportPrintPdf(
   options: PrintOptions = DEFAULT_PRINT_OPTIONS,
 ): Promise<ToolResult<Uint8Array>> {
   if (doc.slides.length === 0) return { ok: false, error: 'EMPTY' };
-  const pages = buildPrintPages(doc.slides.length, options, doc.width / doc.height);
+  // Hidden slides are skipped in handouts too
+  const indexes = visibleSlideIndexes(doc.slides);
+  if (indexes.length === 0) return { ok: false, error: 'EMPTY' };
+  const pages = buildPrintPages(indexes.length, options, doc.width / doc.height, indexes);
   const images = renderSlideImages(doc, pages);
   if (images.size === 0) return { ok: false, error: 'RENDER_FAILED' };
 
@@ -210,6 +257,22 @@ export async function exportPrintPdf(
           width: slot.width,
           height: slot.height,
         });
+        // Notes are rasterized so CJK text prints correctly (standard PDF fonts have no CJK glyphs)
+        if (slot.notesHeight > 0) {
+          const notes = doc.slides[slot.slideIndex]?.notes?.trim();
+          if (notes) {
+            const dataUrl = renderNotesToDataUrl(notes, slot.width * 3, slot.notesHeight * 3);
+            if (dataUrl) {
+              const notesImage = await out.embedPng(dataUrlToBytes(dataUrl));
+              sheet.drawImage(notesImage, {
+                x: slot.x,
+                y: page.height - slot.notesY - slot.notesHeight,
+                width: slot.width,
+                height: slot.notesHeight,
+              });
+            }
+          }
+        }
       }
       if (font) {
         const label = `${page.index} / ${pages.length}`;
@@ -244,7 +307,12 @@ export async function printSlides(
   const win = window.open('', '_blank');
   if (!win) return { ok: false, error: 'PRINT_BLOCKED' };
 
-  const pages = buildPrintPages(doc.slides.length, options, doc.width / doc.height);
+  const indexes = visibleSlideIndexes(doc.slides);
+  if (indexes.length === 0) {
+    win.close();
+    return { ok: false, error: 'EMPTY' };
+  }
+  const pages = buildPrintPages(indexes.length, options, doc.width / doc.height, indexes);
   const images = renderSlideImages(doc, pages);
   if (images.size === 0) {
     win.close();
@@ -252,7 +320,15 @@ export async function printSlides(
   }
 
   win.document.open();
-  win.document.write(buildPrintHtml(pages, images, options, doc.name || 'presentation'));
+  win.document.write(
+    buildPrintHtml(
+      pages,
+      images,
+      options,
+      doc.name || 'presentation',
+      doc.slides.map((slide) => slide.notes),
+    ),
+  );
   win.document.close();
 
   // Print once the bitmaps are decoded; a 50ms settle keeps Safari from printing a blank sheet

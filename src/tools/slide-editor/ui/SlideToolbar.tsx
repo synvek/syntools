@@ -6,12 +6,14 @@ import type { EditorMenu } from '@/core/components/editorChrome';
 import { RIBBON_ICON_BUTTON } from '@/core/components/ribbon/ribbonTheme';
 import { RibbonIcon } from '@/core/components/ribbon/ribbonIcons';
 import {
+  createAudioElement,
   createImageElement,
   createLineElement,
   createTableElement,
   createTextElement,
+  createVideoElement,
 } from '../model/factory';
-import { createMediaFromFile } from '../model/media';
+import { createMediaFromFile, mediaKind } from '../model/media';
 import { hasCustomGeometry } from '../../../core/drawing/custGeom';
 import {
   alignOf,
@@ -74,6 +76,7 @@ export function SlideToolbar({
 }) {
   const { t } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const mediaInputRef = useRef<HTMLInputElement>(null);
 
   const doc = useSlideStore((s) => s.doc);
   const slideIndex = useSlideStore((s) => s.slideIndex);
@@ -174,6 +177,29 @@ export function SlideToolbar({
     addElement(createImageElement(doc, asset));
   };
 
+  /** 插入视频 / 音频（M2-1）：媒体字节进 doc.media，元素只带 mediaId 与播放参数 */
+  const handleMedia = async (file: File) => {
+    const result = await createMediaFromFile(file);
+    if (!result.ok) {
+      onFailure(result.error);
+      return;
+    }
+    const asset = result.value;
+    useSlideStore.setState((state) => ({
+      doc: {
+        ...state.doc,
+        media: { ...state.doc.media, [asset.id]: asset },
+        version: state.doc.version + 1,
+      },
+    }));
+    const { doc: current } = useSlideStore.getState();
+    addElement(
+      mediaKind(asset) === 'audio'
+        ? createAudioElement(current, asset)
+        : createVideoElement(current, asset),
+    );
+  };
+
   const ctx: SlideRibbonContext = {
     t,
     hasSelection,
@@ -230,6 +256,7 @@ export function SlideToolbar({
     insertTable,
     insertShape,
     pickImage: () => fileInputRef.current?.click(),
+    pickMedia: () => mediaInputRef.current?.click(),
     openInsertPanel: setInsertPanel,
     openRightPanel: onOpenRightPanel,
     present: onPresent,
@@ -333,6 +360,19 @@ export function SlideToolbar({
           const file = event.target.files?.[0];
           event.target.value = '';
           if (file) void handleImage(file);
+        }}
+      />
+
+      <input
+        ref={mediaInputRef}
+        type="file"
+        accept="video/mp4,video/webm,audio/mpeg,audio/mp4,audio/ogg,audio/wav"
+        className="hidden"
+        data-testid="slide-media-input"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = '';
+          if (file) void handleMedia(file);
         }}
       />
 

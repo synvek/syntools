@@ -269,7 +269,8 @@ describe('超链接与元素名称', () => {
     const back = await roundTripDefault(doc);
     const element = back.slides[0].elements[0] as ShapeElement;
     expect(element.name).toBe('Logo 底板');
-    expect(element.hyperlink).toBe('https://example.com/logo');
+    // M2-6：导入统一还原成 action（url），不再写旧字段 hyperlink
+    expect(element.action).toEqual({ type: 'url', url: 'https://example.com/logo' });
   });
 
   it('名称经手写通道往返保留', async () => {

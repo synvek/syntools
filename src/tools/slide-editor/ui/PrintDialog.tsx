@@ -18,6 +18,7 @@ import { Field, SelectInput, ToggleGroup } from './controls';
  */
 export function PrintDialog({
   slideCount,
+  visibleCount,
   aspect,
   onCancel,
   onPrint,
@@ -25,6 +26,8 @@ export function PrintDialog({
   busy = false,
 }: {
   slideCount: number;
+  /** Slides actually printed; hidden slides are skipped (defaults to the whole deck) */
+  visibleCount?: number;
   /** Slide width/height ratio, so previews stay faithful to the deck */
   aspect: number;
   onCancel: () => void;
@@ -37,16 +40,17 @@ export function PrintDialog({
 
   const patch = (next: Partial<PrintOptions>) => setOptions((current) => ({ ...current, ...next }));
 
+  const printable = visibleCount ?? slideCount;
   const pageCount = useMemo(
-    () => buildPrintPages(slideCount, options, aspect).length,
-    [slideCount, options, aspect],
+    () => buildPrintPages(printable, options, aspect).length,
+    [printable, options, aspect],
   );
 
   const paperOptions = Object.keys(PAPER_SIZES) as PaperSize[];
   const marginOptions = ['0', '18', '36', '54'];
   const marginLabels = ['0', '6', '12', '18'];
-  const perPageOptions: SlidesPerPage[] = [1, 2, 4, 6];
-  const disabled = busy || slideCount === 0;
+  const perPageOptions: SlidesPerPage[] = [1, 2, 3, 4, 6];
+  const disabled = busy || printable === 0;
 
   return (
     <div
@@ -104,6 +108,14 @@ export function PrintDialog({
               onChange={(event) => patch({ pageNumbers: event.target.checked })}
             />
             {t('tools.slide.pageNumbers')}
+          </label>
+          <label className="flex items-center gap-2 text-[12px] text-gray-600 dark:text-gray-300">
+            <input
+              type="checkbox"
+              checked={options.includeNotes}
+              onChange={(event) => patch({ includeNotes: event.target.checked })}
+            />
+            {t('tools.slide.includeNotes')}
           </label>
         </div>
 

@@ -63,6 +63,7 @@ const ja = {
   },
   common: {
     fidelityTitle: '忠実度レポート',
+    fidelityScore: '忠実度 {{score}}/100',
     fidelityImport: 'インポート',
     fidelityExport: 'エクスポート',
     fidelityInfo: '情報',

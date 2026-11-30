@@ -78,9 +78,10 @@ describe('幻灯片右键菜单', () => {
     ]) {
       expect(screen.getByRole('menuitem', { name: key })).toBeTruthy();
     }
-    // Can't group with a single element selected; can't paste with an empty session clipboard
+    // Can't group with a single element selected
     expect(screen.getByRole('menuitem', { name: 'tools.slide.group' })).toBeDisabled();
-    expect(screen.getByRole('menuitem', { name: 'tools.slide.paste' })).toBeDisabled();
+    // Paste stays enabled with an empty session clipboard: the system clipboard may still hold content
+    expect(screen.getByRole('menuitem', { name: 'tools.slide.paste' })).not.toBeDisabled();
   });
 
   it('元素菜单：纯矩形没有正文，不提供「编辑文字」', () => {
@@ -120,6 +121,50 @@ describe('幻灯片右键菜单', () => {
 
     fireEvent.click(screen.getByRole('menuitem', { name: 'tools.slide.hide' }));
     expect(containerElements(useSlideStore.getState())[0].visible).toBe(false);
+  });
+
+  it('元素菜单：占位框给出 6 套图示，点击后替换成可编辑组合', () => {
+    const doc = createDoc();
+    const placeholder: SlideElement = {
+      id: 'ph_1',
+      type: 'placeholder',
+      x: 80,
+      y: 80,
+      width: 400,
+      height: 200,
+      sourceKind: 'diagram',
+      label: 'SmartArt',
+    };
+    useSlideStore.getState().loadDoc({
+      ...doc,
+      slides: [{ ...doc.slides[0], elements: [placeholder] }],
+    });
+    useSlideStore.getState().select(['ph_1']);
+    open(elementMenu('ph_1'));
+
+    for (const key of [
+      'tools.slide.diagramProcess',
+      'tools.slide.diagramCycle',
+      'tools.slide.diagramHierarchy',
+      'tools.slide.diagramList',
+      'tools.slide.diagramContrast',
+      'tools.slide.diagramMatrix',
+    ]) {
+      expect(screen.getByRole('menuitem', { name: key })).toBeTruthy();
+    }
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'tools.slide.diagramCycle' }));
+    const [element] = containerElements(useSlideStore.getState());
+    expect(element.type).toBe('group');
+    expect(useSlideStore.getState().selection).toEqual([element.id]);
+  });
+
+  it('元素菜单：非占位元素不出现图示入口', () => {
+    const [, shape] = seedDoc();
+    useSlideStore.getState().select([shape.id]);
+    open(elementMenu(shape.id));
+
+    expect(screen.queryByRole('menuitem', { name: 'tools.slide.diagramProcess' })).toBeNull();
   });
 
   it('画布菜单：全选命中当前容器全部元素，开关项直接切换', () => {

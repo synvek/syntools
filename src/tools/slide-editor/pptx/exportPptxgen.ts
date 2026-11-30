@@ -1,5 +1,6 @@
 import type { ToolResult } from '@/core/types';
 import { backgroundToColor, normalizeBackground } from '../core';
+import { actionOf } from '../model/action';
 import { isSingleSeriesChart } from '../model/chart';
 import { findIcon, iconSvg } from '../model/icons';
 import { extensionForMime } from '../model/media';
@@ -296,7 +297,7 @@ function addTextElement(slide: PresSlide, element: TextElement, ctx: ExportCtx):
     isTextBox: true,
     ...(element.name ? { objectName: element.name } : {}),
   };
-  if (element.hyperlink) options.hyperlink = ctx.hyperlinkOf(element);
+  if (ctx.hyperlinkOf(element)) options.hyperlink = ctx.hyperlinkOf(element);
   const shadow = shadowToProps(element.shadow);
   if (shadow) options.shadow = shadow;
   slide.addText(bodyToTextProps(element.body), options);
@@ -346,7 +347,7 @@ function addShapeElement(slide: PresSlide, element: ShapeElement, ctx: ExportCtx
   if (line) options.line = line;
   const shadow = shadowToProps(element.shadow);
   if (shadow) options.shadow = shadow;
-  if (element.hyperlink) options.hyperlink = ctx.hyperlinkOf(element);
+  if (ctx.hyperlinkOf(element)) options.hyperlink = ctx.hyperlinkOf(element);
   slide.addShape(options.shape as SHAPE_NAME, options);
 
   // Draw text inside a shape as a separate overlay text box (pptxgenjs shapes don't support rich paragraphs)
@@ -378,7 +379,7 @@ function addImageElement(slide: PresSlide, element: ImageElement, ctx: ExportCtx
       ? { transparency: transparencyOf(1, element.opacity ?? 1) }
       : {}),
     ...(element.name ? { objectName: element.name } : {}),
-    ...(element.hyperlink ? { hyperlink: ctx.hyperlinkOf(element) } : {}),
+    ...(ctx.hyperlinkOf(element) ? { hyperlink: ctx.hyperlinkOf(element) } : {}),
   });
 }
 
@@ -608,6 +609,11 @@ async function addElement(slide: PresSlide, element: SlideElement, ctx: ExportCt
       return addShapeElement(slide, element, ctx);
     case 'image':
       return addImageElement(slide, element, ctx);
+    // 媒体没有 pptxgenjs API，`requiresLegacy` 已强制这类文档走手写通道；
+    // 这里显式返回，避免联合类型新增成员后留下未覆盖分支
+    case 'video':
+    case 'audio':
+      return;
     case 'line':
       return addLineElement(slide, element);
     case 'table':
@@ -829,7 +835,11 @@ export async function exportPptxPptxGen(doc: SlideDoc): Promise<ToolResult<Uint8
 
     const ctx: ExportCtx = {
       doc,
-      hyperlinkOf: (element) => (element.hyperlink ? { url: element.hyperlink } : undefined),
+      hyperlinkOf: (element) => {
+        const action = actionOf(element);
+        return action?.type === 'url' ? { url: action.url } : undefined;
+      },
+      // 其余动作（跳转页 / 导航 / 播放媒体）在 requiresLegacy 里已被挡在手写通道之外
     };
 
     for (const slide of doc.slides) {

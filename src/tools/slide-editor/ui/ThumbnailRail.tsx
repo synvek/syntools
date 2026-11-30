@@ -16,6 +16,7 @@ export function ThumbnailRail() {
   const duplicateSlide = useSlideStore((s) => s.duplicateSlide);
   const removeSlide = useSlideStore((s) => s.removeSlide);
   const moveSlide = useSlideStore((s) => s.moveSlide);
+  const setSlideHidden = useSlideStore((s) => s.setSlideHidden);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   /** Menu opened by right-clicking a slide (a second entry point besides the hover buttons) */
   const [menu, setMenu] = useState<SlideContextTarget | null>(null);
@@ -93,15 +94,29 @@ export function ThumbnailRail() {
               }}
             >
               <div className="flex items-start gap-1">
-                <span className="w-4 shrink-0 pt-0.5 text-center text-[11px] text-gray-400">
+                <span
+                  className={`w-4 shrink-0 pt-0.5 text-center text-[11px] ${
+                    slide.hidden ? 'text-amber-500' : 'text-gray-400'
+                  }`}
+                  title={slide.hidden ? t('tools.slide.hide') : undefined}
+                >
                   {index + 1}
                 </span>
                 <div className="relative min-h-[62px] flex-1 overflow-hidden rounded bg-gray-100 dark:bg-gray-800">
                   {thumbs[index] ? (
-                    <img src={thumbs[index]} alt={`slide ${index + 1}`} className="w-full" />
+                    <img
+                      src={thumbs[index]}
+                      alt={`slide ${index + 1}`}
+                      className={`w-full ${slide.hidden ? 'opacity-40 grayscale' : ''}`}
+                    />
                   ) : (
                     <div className="h-[62px]" />
                   )}
+                  {slide.hidden ? (
+                    <span className="absolute right-1 top-1 rounded bg-amber-500/90 px-1 text-[9px] font-medium text-white">
+                      {t('tools.slide.hide')}
+                    </span>
+                  ) : null}
                 </div>
               </div>
               <div className="mt-1 flex items-center justify-end gap-1 opacity-0 transition-opacity group-hover:opacity-100">
@@ -114,6 +129,11 @@ export function ThumbnailRail() {
                   title={t('tools.slide.moveDown')}
                   icon="swap"
                   onClick={() => moveSlide(index, Math.min(doc.slides.length - 1, index + 1))}
+                />
+                <IconButton
+                  title={slide.hidden ? t('tools.slide.show') : t('tools.slide.hide')}
+                  icon="eye"
+                  onClick={() => setSlideHidden(index, !slide.hidden)}
                 />
                 <IconButton
                   title={t('tools.slide.duplicate')}

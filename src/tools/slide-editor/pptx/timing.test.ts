@@ -96,6 +96,21 @@ describe('p:transition（页面切换）', () => {
     );
   });
 
+  it('M2-5: 擦除 / 拆分 / 覆盖 / 缩放各写标准子元素', () => {
+    expect(transitionXml({ type: 'wipe', duration: 400, advanceOnClick: true })).toContain(
+      '<p:wipe dir="l"/>',
+    );
+    expect(transitionXml({ type: 'split', duration: 400, advanceOnClick: true })).toContain(
+      '<p:split orient="horz"/>',
+    );
+    expect(transitionXml({ type: 'cover', duration: 400, advanceOnClick: true })).toContain(
+      '<p:cover dir="l"/>',
+    );
+    expect(transitionXml({ type: 'zoom', duration: 400, advanceOnClick: true })).toContain(
+      '<p:zoom dir="in"/>',
+    );
+  });
+
   it('按 ECMA-376 顺序落在 clrMapOvr 之后、p:timing 之前', () => {
     const shape = createShapeElement(createDoc('order'), { kind: 'rect', prst: 'rect' });
     const doc = createDoc('order');
@@ -176,6 +191,28 @@ describe('p:timing（入场动画）', () => {
     expect(flyTiming).toContain('presetSubtype="4"');
     expect(flyTiming).toContain('<p:attrName>ppt_x</p:attrName>');
     expect(flyTiming).not.toContain('<p:animEffect');
+  });
+
+  it('M2-5: 擦除写 wipe 滤镜，出现只有 set 不写补间', () => {
+    const doc = createDoc('new-effects');
+    const wipe = createShapeElement(doc, { kind: 'rect', prst: 'rect' });
+    const appear = createShapeElement(doc, { kind: 'rect', prst: 'rect' });
+    doc.slides[0].elements = [wipe, appear];
+
+    const wipeTiming = timingOf(
+      slideXml([wipe], new Map(), undefined, { animations: [step(wipe.id, 'wipeIn')] }),
+    );
+    expect(wipeTiming).toContain('presetID="22"');
+    expect(wipeTiming).toContain('<p:animEffect transition="in" filter="wipe(left)">');
+
+    const appearTiming = timingOf(
+      slideXml([appear], new Map(), undefined, { animations: [step(appear.id, 'appear')] }),
+    );
+    expect(appearTiming).toContain('presetID="1"');
+    // Appear 在 PowerPoint 里没有补间：多写 animEffect 会把它变成淡入
+    expect(appearTiming).not.toContain('<p:animEffect');
+    // 但可见性 set 必须在，否则元素根本不会出现
+    expect(appearTiming).toContain('<p:strVal val="visible"/>');
   });
 
   it('每个 spid 都能在 spTree 的 cNvPr 里找到（否则 PowerPoint 报修复）', () => {

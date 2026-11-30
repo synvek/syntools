@@ -19,6 +19,7 @@ import type {
   ShapeElement,
   SlideElement,
 } from '../model/types';
+import { columnOffsets, resizeTableColumns, resizeTableRows, rowOffsets } from '../model/table';
 import { reshapeShapeNode } from './nodes';
 
 /**
@@ -45,6 +46,8 @@ export interface AdjustHandleCallbacks {
   onPathActive: (index: number | null) => void;
   /** Node editing: double-click toggled the anchor between smooth and corner */
   onPathToggleSmooth: (id: string, index: number) => void;
+  /** M2-3: a table row / column boundary drag finished (one undo step) */
+  onTableResize: (id: string, size: { colWidths?: number[]; rowHeights?: number[] }) => void;
 }
 
 export interface AdjustHandleOptions {
@@ -91,6 +94,8 @@ export function renderAdjustHandles(
       drawShapeHandles(layer, element, radius, scale, callbacks);
     } else if (element.type === 'line') {
       drawLineHandles(layer, element, elements, radius, scale, callbacks);
+    } else if (element.type === 'table') {
+      drawTableHandles(layer, element, radius, scale, callbacks);
     }
   }
   layer.batchDraw();
@@ -211,6 +216,101 @@ function drawLineHandles(
 
     layer.add(circle);
   });
+}
+
+const TABLE_GRIP_FILL = '#2563EB';
+
+/**
+ * M2-3：表格的行 / 列边界手柄。
+ *
+ * 手柄放在表格外侧（列边界在上沿之上、行边界在左沿之左），因为表格内部每一格都要能被点中
+ * 去编辑文字和边框——把抓手压在单元格上会抢掉 `cell` 的命中。
+ *
+ * 拖动过程中只移动手柄与虚线，表格本身等 `dragend` 提交后由 store 重绘：
+ * 这样一次拖拽恰好一步撤销，也不会在拖动时反复重建整棵表格节点。
+ */
+function drawTableHandles(
+  layer: Konva.Layer,
+  element: Extract<SlideElement, { type: 'table' }>,
+  radius: number,
+  scale: number,
+  callbacks: AdjustHandleCallbacks,
+): void {
+  const gripRadius = Math.max(3, radius * 0.85);
+  const stroke = 1 / scale;
+  const columnStarts = columnOffsets(element.colWidths);
+  const rowStarts = rowOffsets(element.rowHeights);
+
+  const addGuide = (points: number[]): Konva.Line => {
+    const guide = new Konva.Line({
+      points,
+      stroke: TABLE_GRIP_FILL,
+      strokeWidth: stroke,
+      dash: [4 / scale, 3 / scale],
+      listening: false,
+      opacity: 0.7,
+      name: HANDLE_NAME,
+    });
+    layer.add(guide);
+    return guide;
+  };
+
+  const addGrip = (x: number, y: number): Konva.Circle => {
+    const grip = new Konva.Circle({
+      x,
+      y,
+      radius: gripRadius,
+      fill: TABLE_GRIP_FILL,
+      stroke: '#FFFFFF',
+      strokeWidth: stroke,
+      draggable: true,
+      name: HANDLE_NAME,
+      hitStrokeWidth: 10,
+    });
+    layer.add(grip);
+    return grip;
+  };
+
+  for (let boundary = 1; boundary < element.colWidths.length; boundary += 1) {
+    const x = element.x + columnStarts[boundary];
+    const guide = addGuide([x, element.y, x, element.y + element.height]);
+    const grip = addGrip(x, element.y - gripRadius * 1.8);
+
+    grip.on('dragmove', () => {
+      if (!resizeTableColumns(element, boundary, grip.x() - x)) {
+        // 已经压到最小尺寸：手柄回弹，避免看起来"还能继续拖"
+        grip.x(x);
+        return;
+      }
+      guide.points([grip.x(), element.y, grip.x(), element.y + element.height]);
+      layer.batchDraw();
+    });
+
+    grip.on('dragend', () => {
+      const next = resizeTableColumns(element, boundary, grip.x() - x);
+      if (next) callbacks.onTableResize(element.id, { colWidths: next });
+    });
+  }
+
+  for (let boundary = 1; boundary < element.rowHeights.length; boundary += 1) {
+    const y = element.y + rowStarts[boundary];
+    const guide = addGuide([element.x, y, element.x + element.width, y]);
+    const grip = addGrip(element.x - gripRadius * 1.8, y);
+
+    grip.on('dragmove', () => {
+      if (!resizeTableRows(element, boundary, grip.y() - y)) {
+        grip.y(y);
+        return;
+      }
+      guide.points([element.x, grip.y(), element.x + element.width, grip.y()]);
+      layer.batchDraw();
+    });
+
+    grip.on('dragend', () => {
+      const next = resizeTableRows(element, boundary, grip.y() - y);
+      if (next) callbacks.onTableResize(element.id, { rowHeights: next });
+    });
+  }
 }
 
 const PATH_ANCHOR_FILL = '#FFFFFF';

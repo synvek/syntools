@@ -1,9 +1,32 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@/core/components/Icon';
 import { backgroundToColor } from '../core';
 import { shapeAdjustValues, shapeAdjustments } from '../../../core/drawing/shapeDefs';
-import type { Fill, RunStyle, SlideElement, Stroke } from '../model/types';
+import type {
+  AudioElement,
+  Fill,
+  ImageClipShape,
+  MediaPlayTrigger,
+  RunStyle,
+  SlideElement,
+  Stroke,
+  TableStyleId,
+  VideoElement,
+} from '../model/types';
+import { TABLE_STYLES } from '../model/tableStyle';
+import { actionOf, actionPatch, type ElementAction } from '../model/action';
+import { IMAGE_CLIP_SHAPES } from '../model/imageClip';
+import {
+  COMPRESS_DPI_OPTIONS,
+  formatBytes,
+  planImageCompression,
+  type CompressDpi,
+} from '../model/imageCompress';
+import { compressImageAsset } from '../io/imageCompress';
+import { SHAPE_PRESETS } from '../model/shapes';
 import { fillColorOf, fillPatch, supportsFill } from '../model/format';
+import { PAGE_SIZES, resolvePageSizeId, type PageSizeId } from '../model/factory';
 import { createMediaFromFile } from '../model/media';
 import { PATTERN_PRESETS } from '../model/patterns';
 import { patternTileUrl } from '../render/patternTile';
@@ -21,9 +44,22 @@ import {
   ToggleGroup,
 } from './controls';
 
+/** Page size presets offered in the panel; `custom` is display-only (an imported size that matches no preset) */
+const PAGE_SIZE_OPTIONS: PageSizeId[] = ['16:9', '16:10', '4:3', 'a4', 'a4-landscape'];
+/** Size text is locale-independent, so the option labels come from the preset table itself */
+const PAGE_SIZE_LABELS = PAGE_SIZE_OPTIONS.map(
+  (id) => `${PAGE_SIZES[id].width}×${PAGE_SIZES[id].height}`,
+);
+
+/** 逐边边框按钮的图标：语言无关，省掉四个方向 × 9 语言的文案 */
+const sideArrow = { top: '↑', right: '→', bottom: '↓', left: '←' } as const;
+
 /** Right-side property panel: edits the slide when nothing is selected, the element (position/fill/text/z-order) when something is */
 export function PropertyPanel() {
   const { t } = useTranslation();
+  /** 压缩档位（PPI）与最近一次压缩结果；提示带上 mediaId，切换元素后自动失效 */
+  const [compressDpi, setCompressDpi] = useState<CompressDpi>(150);
+  const [compressNote, setCompressNote] = useState<{ mediaId: string; text: string } | null>(null);
   const doc = useSlideStore((s) => s.doc);
   const slideIndex = useSlideStore((s) => s.slideIndex);
   const viewMode = useSlideStore((s) => s.viewMode);
@@ -40,11 +76,16 @@ export function PropertyPanel() {
   const element = containerElements({ doc, viewMode, slideIndex, masterKind, masterIndex }).find(
     (item) => item.id === selection[selection.length - 1],
   );
+  const setPageSize = useSlideStore((s) => s.setPageSize);
+  const pageSizeId = resolvePageSizeId(doc.width, doc.height);
   const activeCell = useSlideStore((s) => s.activeCell);
   const setTableSize = useSlideStore((s) => s.setTableSize);
   const patchTableCell = useSlideStore((s) => s.patchTableCell);
   const mergeCellRight = useSlideStore((s) => s.mergeCellRight);
+  const mergeCellDown = useSlideStore((s) => s.mergeCellDown);
   const splitCell = useSlideStore((s) => s.splitCell);
+  const setTableStyle = useSlideStore((s) => s.setTableStyle);
+  const toggleCellBorder = useSlideStore((s) => s.toggleCellBorder);
 
   // Slide-level background/notes always come from the "current slide", whatever the container (neither shows in master view)
   const currentSlide = doc.slides[slideIndex];
@@ -57,6 +98,18 @@ export function PropertyPanel() {
     return (
       <div className="flex flex-col gap-3">
         <Section title={t('tools.slide.panelPage')}>
+          <Field label={t('tools.slide.pageSize')}>
+            <SelectInput
+              ariaLabel={t('tools.slide.pageSize')}
+              value={pageSizeId}
+              options={PAGE_SIZE_OPTIONS}
+              labels={PAGE_SIZE_LABELS}
+              onChange={(id) => {
+                const preset = PAGE_SIZES[id as PageSizeId];
+                if (preset) setPageSize(preset.width, preset.height);
+              }}
+            />
+          </Field>
           <Field label={t('tools.slide.background')}>
             <ColorInput
               ariaLabel={t('tools.slide.background')}
@@ -112,6 +165,94 @@ export function PropertyPanel() {
     applyFill({ type: 'image', mediaId: asset.id, mode: 'stretch' });
   };
 
+  /** M2-2：替换图片的位图，框体与裁剪保持原样（只换 mediaId） */
+  const chooseReplacementImage = async (file: File) => {
+    if (element.type !== 'image') return;
+    const result = await createMediaFromFile(file);
+    if (!result.ok) return;
+    useSlideStore.getState().replaceImageMedia(element.id, result.value);
+  };
+
+  /** M2-6：当前动作与可选目标；旧字段（hyperlink / linkToSlideId）由 actionOf 统一解析 */
+  const action = actionOf(element);
+  const actionType = action?.type ?? 'none';
+  /** 「播放媒体」只列本页的音视频：跨页播放导出后不可能生效 */
+  const mediaChoices = (currentSlide?.elements ?? [])
+    .filter(
+      (item): item is VideoElement | AudioElement => item.type === 'video' || item.type === 'audio',
+    )
+    .map((item) => ({
+      id: item.mediaId,
+      label: `${t(
+        item.type === 'video' ? 'tools.slide.videoElement' : 'tools.slide.audioElement',
+      )} · ${doc.media[item.mediaId]?.mime ?? ''}`.trim(),
+    }));
+
+  const patchAction = (next: ElementAction | undefined) => {
+    apply(actionPatch(next) as Partial<SlideElement>);
+  };
+
+  /** 切类型时尽量保留原值（URL 改类型再改回来不会丢） */
+  const changeActionType = (value: string) => {
+    switch (value) {
+      case 'none':
+        patchAction(undefined);
+        return;
+      case 'url':
+        patchAction({ type: 'url', url: action?.type === 'url' ? action.url : '' });
+        return;
+      case 'slide':
+        patchAction({
+          type: 'slide',
+          slideId: action?.type === 'slide' ? action.slideId : (doc.slides[0]?.id ?? ''),
+        });
+        return;
+      case 'playMedia':
+        patchAction({
+          type: 'playMedia',
+          mediaId: action?.type === 'playMedia' ? action.mediaId : (mediaChoices[0]?.id ?? ''),
+        });
+        return;
+      default:
+        patchAction({ type: value as 'first' | 'last' | 'next' | 'prev' });
+    }
+  };
+
+  /** M2-1：更换视频 / 音频，框体与播放参数保持（只换 mediaId） */
+  const chooseReplacementMedia = async (file: File) => {
+    if (element.type !== 'video' && element.type !== 'audio') return;
+    const result = await createMediaFromFile(file);
+    if (!result.ok) return;
+    useSlideStore.getState().replaceElementMedia(element.id, result.value);
+  };
+
+  /** M2-2：当前图片的素材与压缩参数（按显示尺寸 × PPI 换算，只缩不放） */
+  const imageMedia = element.type === 'image' ? doc.media[element.mediaId] : undefined;
+  const compressPlan =
+    element.type === 'image' && imageMedia && imageMedia.width > 0
+      ? planImageCompression(
+          imageMedia,
+          { width: element.width, height: element.height },
+          compressDpi,
+        )
+      : null;
+
+  const runCompressImage = async () => {
+    if (!imageMedia || !compressPlan?.worthwhile) return;
+    const before = imageMedia.bytes?.length ?? 0;
+    const result = await compressImageAsset(imageMedia, compressPlan);
+    if (!result.ok) {
+      setCompressNote({ mediaId: imageMedia.id, text: t('tools.slide.compressFailed') });
+      return;
+    }
+    const after = result.value.bytes?.length ?? 0;
+    useSlideStore.getState().updateImageMedia(imageMedia.id, result.value);
+    setCompressNote({
+      mediaId: imageMedia.id,
+      text: `${formatBytes(before)} → ${formatBytes(after)}`,
+    });
+  };
+
   const stroke =
     element.type === 'shape' || element.type === 'text' || element.type === 'image'
       ? element.stroke
@@ -128,6 +269,19 @@ export function PropertyPanel() {
     if (element.type !== 'image') return;
     apply({
       crop: { left: 0, top: 0, right: 0, bottom: 0, ...element.crop, [side]: value },
+    } as Partial<SlideElement>);
+  };
+
+  /** 图片色调（M2-2）：只在非 0 时保留字段，避免文档里堆满 `brightness: 0` */
+  const patchImageAdjust = (patch: { brightness?: number; contrast?: number }) => {
+    if (element.type !== 'image') return;
+    const next = { ...element.adjust, ...patch };
+    const cleaned = {
+      ...(next.brightness ? { brightness: next.brightness } : {}),
+      ...(next.contrast ? { contrast: next.contrast } : {}),
+    };
+    apply({
+      adjust: Object.keys(cleaned).length > 0 ? cleaned : undefined,
     } as Partial<SlideElement>);
   };
 
@@ -253,6 +407,15 @@ export function PropertyPanel() {
               onChange={(cols) => setTableSize(element.rows.length, cols)}
             />
           </Field>
+          <Field label={t('tools.slide.tableStyle')}>
+            <SelectInput
+              ariaLabel={t('tools.slide.tableStyle')}
+              value={element.style ?? 'office'}
+              options={TABLE_STYLES.map((style) => style.id)}
+              labels={TABLE_STYLES.map((style) => t(`tools.slide.${style.labelKey}`))}
+              onChange={(value) => setTableStyle(value as TableStyleId)}
+            />
+          </Field>
           <ActionRow>
             <ActionButton
               label={t('tools.slide.headerRow')}
@@ -284,10 +447,32 @@ export function PropertyPanel() {
                   onClick={mergeCellRight}
                 />
                 <ActionButton
+                  label={t('tools.slide.mergeDown')}
+                  disabled={activeCell.row >= element.rows.length - 1}
+                  onClick={mergeCellDown}
+                />
+                <ActionButton
                   label={t('tools.slide.splitCell')}
-                  disabled={(element.rows[activeCell.row]?.[activeCell.col]?.colSpan ?? 1) <= 1}
+                  disabled={
+                    (element.rows[activeCell.row]?.[activeCell.col]?.colSpan ?? 1) <= 1 &&
+                    (element.rows[activeCell.row]?.[activeCell.col]?.rowSpan ?? 1) <= 1
+                  }
                   onClick={splitCell}
                 />
+              </ActionRow>
+              {/* M2-3：逐边边框。边框属于单元格，共享边要两侧都关掉才会消失 */}
+              <ActionRow>
+                {(['top', 'right', 'bottom', 'left'] as const).map((side) => {
+                  const cell = element.rows[activeCell.row]?.[activeCell.col];
+                  const off = cell?.borders?.[side] === null;
+                  return (
+                    <ActionButton
+                      key={side}
+                      label={`${sideArrow[side]}${off ? ' ✕' : ''}`}
+                      onClick={() => toggleCellBorder(side)}
+                    />
+                  );
+                })}
               </ActionRow>
             </>
           ) : null}
@@ -300,6 +485,59 @@ export function PropertyPanel() {
       */}
       {element.type === 'image' ? (
         <Section title={t('tools.slide.panelImage')}>
+          <ActionRow>
+            <label className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-gray-300 px-2 text-[11px] text-gray-600 transition-colors hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800">
+              {t('tools.slide.replacePicture')}
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,image/svg+xml"
+                className="hidden"
+                data-testid="image-replace-input"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (file) void chooseReplacementImage(file);
+                }}
+              />
+            </label>
+          </ActionRow>
+          <Field label={t('tools.slide.imageBrightness')}>
+            <NumberInput
+              ariaLabel={t('tools.slide.imageBrightness')}
+              value={element.adjust?.brightness ?? 0}
+              min={-100}
+              max={100}
+              suffix="%"
+              onChange={(value) => patchImageAdjust({ brightness: value })}
+            />
+          </Field>
+          <Field label={t('tools.slide.clipShape')}>
+            <SelectInput
+              ariaLabel={t('tools.slide.clipShape')}
+              value={element.clipShape ?? 'none'}
+              options={['none', ...IMAGE_CLIP_SHAPES]}
+              labels={['none', ...IMAGE_CLIP_SHAPES].map((id) => {
+                if (id === 'none') return t('tools.slide.clipNone');
+                const preset = SHAPE_PRESETS.find((item) => item.prst === id);
+                return preset ? t(`tools.slide.${preset.labelKey}`) : id;
+              })}
+              onChange={(value) =>
+                apply({
+                  clipShape: value === 'none' ? undefined : (value as ImageClipShape),
+                } as Partial<SlideElement>)
+              }
+            />
+          </Field>
+          <Field label={t('tools.slide.imageContrast')}>
+            <NumberInput
+              ariaLabel={t('tools.slide.imageContrast')}
+              value={element.adjust?.contrast ?? 0}
+              min={-100}
+              max={100}
+              suffix="%"
+              onChange={(value) => patchImageAdjust({ contrast: value })}
+            />
+          </Field>
           {(['left', 'top', 'right', 'bottom'] as const).map((side) => (
             <Field key={side} label={`${t('tools.slide.crop')}·${sideLabel(side)}`}>
               <NumberInput
@@ -312,6 +550,100 @@ export function PropertyPanel() {
               />
             </Field>
           ))}
+          <Field label={t('tools.slide.compressTarget')}>
+            <SelectInput
+              ariaLabel={t('tools.slide.compressTarget')}
+              value={String(compressDpi)}
+              options={COMPRESS_DPI_OPTIONS.map(String)}
+              labels={COMPRESS_DPI_OPTIONS.map((dpi) => `${dpi} PPI`)}
+              onChange={(value) => setCompressDpi(Number(value) as CompressDpi)}
+            />
+          </Field>
+          <ActionRow>
+            <button
+              type="button"
+              data-testid="image-compress"
+              disabled={!compressPlan?.worthwhile}
+              onClick={() => void runCompressImage()}
+              className="inline-flex h-7 items-center rounded-md border border-gray-300 px-2 text-[11px] text-gray-600 transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+            >
+              {t('tools.slide.compressImage')}
+            </button>
+            {imageMedia ? (
+              <span className="text-[11px] text-gray-400 dark:text-gray-500">
+                {`${imageMedia.width}×${imageMedia.height}`}
+              </span>
+            ) : null}
+          </ActionRow>
+          {compressPlan && !compressPlan.worthwhile ? (
+            <p className="text-[11px] text-gray-400 dark:text-gray-500">
+              {t('tools.slide.compressNoGain')}
+            </p>
+          ) : null}
+          {compressNote && compressNote.mediaId === imageMedia?.id ? (
+            <p
+              className="text-[11px] text-emerald-600 dark:text-emerald-400"
+              data-testid="image-compress-note"
+            >
+              {compressNote.text}
+            </p>
+          ) : null}
+        </Section>
+      ) : null}
+
+      {/* M2-1：视频 / 音频只有播放参数与替换入口，没有填充与描边 */}
+      {element.type === 'video' || element.type === 'audio' ? (
+        <Section title={t('tools.slide.panelMedia')}>
+          <Field label={t('tools.slide.mediaTrigger')}>
+            <SelectInput
+              ariaLabel={t('tools.slide.mediaTrigger')}
+              value={element.playTrigger ?? 'click'}
+              options={['click', 'auto', 'across']}
+              labels={[
+                t('tools.slide.mediaTriggerClick'),
+                t('tools.slide.mediaTriggerAuto'),
+                t('tools.slide.mediaTriggerAcross'),
+              ]}
+              onChange={(value) =>
+                apply({ playTrigger: value as MediaPlayTrigger } as Partial<SlideElement>)
+              }
+            />
+          </Field>
+          <ActionRow>
+            <button
+              type="button"
+              aria-pressed={Boolean(element.loop)}
+              onClick={() =>
+                apply({ loop: element.loop ? undefined : true } as Partial<SlideElement>)
+              }
+              className={`inline-flex h-7 items-center rounded-md border px-2 text-[11px] transition-colors ${
+                element.loop
+                  ? 'border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-400 dark:bg-blue-900/40 dark:text-blue-200'
+                  : 'border-gray-300 text-gray-600 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800'
+              }`}
+            >
+              {t('tools.slide.mediaLoop')}
+            </button>
+            <label className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-gray-300 px-2 text-[11px] text-gray-600 transition-colors hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800">
+              {t('tools.slide.replaceMedia')}
+              <input
+                type="file"
+                accept="video/mp4,video/webm,audio/mpeg,audio/mp4,audio/ogg,audio/wav"
+                className="hidden"
+                data-testid="media-replace-input"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (file) void chooseReplacementMedia(file);
+                }}
+              />
+            </label>
+          </ActionRow>
+          {doc.media[element.mediaId] ? (
+            <p className="text-[11px] text-gray-400 dark:text-gray-500">
+              {doc.media[element.mediaId].mime}
+            </p>
+          ) : null}
         </Section>
       ) : null}
 
@@ -455,29 +787,65 @@ export function PropertyPanel() {
         </Section>
       ) : null}
 
-      {/* Element-level hyperlink (DrawingML a:hlinkClick): written by the pptxgen channel on export */}
-      <Section title={t('tools.slide.panelLink')}>
-        <Field label={t('tools.slide.hyperlink')}>
-          <TextInput
-            ariaLabel={t('tools.slide.hyperlink')}
-            value={element.hyperlink ?? ''}
-            placeholder={t('tools.slide.hyperlinkHint')}
-            onChange={(hyperlink) => apply({ hyperlink: hyperlink || undefined })}
-          />
-        </Field>
-        {/* Internal jump used by summary tiles (S6.3): follows in presentation mode, reported on export */}
-        <Field label={t('tools.slide.slideLink')}>
+      {/* M2-6：单击动作。hyperlinks / 内部跳转都归到同一份 action 上，导出与放映共用口径 */}
+      <Section title={t('tools.slide.panelAction')}>
+        <Field label={t('tools.slide.actionType')}>
           <SelectInput
-            ariaLabel={t('tools.slide.slideLink')}
-            value={element.linkToSlideId ?? ''}
-            options={['', ...doc.slides.map((slide) => slide.id)]}
+            ariaLabel={t('tools.slide.actionType')}
+            value={actionType}
+            options={['none', 'url', 'slide', 'first', 'prev', 'next', 'last', 'playMedia']}
             labels={[
-              t('tools.slide.slideLinkNone'),
-              ...doc.slides.map((_, index) => String(index + 1)),
+              t('tools.slide.actionNone'),
+              t('tools.slide.actionUrl'),
+              t('tools.slide.actionSlide'),
+              t('tools.slide.actionFirst'),
+              t('tools.slide.actionPrev'),
+              t('tools.slide.actionNext'),
+              t('tools.slide.actionLast'),
+              t('tools.slide.actionPlayMedia'),
             ]}
-            onChange={(value) => apply({ linkToSlideId: value || undefined })}
+            onChange={changeActionType}
           />
         </Field>
+        {action?.type === 'url' ? (
+          <Field label={t('tools.slide.hyperlink')}>
+            <TextInput
+              ariaLabel={t('tools.slide.hyperlink')}
+              value={action.url}
+              placeholder={t('tools.slide.hyperlinkHint')}
+              onChange={(url) =>
+                patchAction(url.trim() ? { type: 'url', url: url.trim() } : undefined)
+              }
+            />
+          </Field>
+        ) : null}
+        {action?.type === 'slide' ? (
+          <Field label={t('tools.slide.slideLink')}>
+            <SelectInput
+              ariaLabel={t('tools.slide.slideLink')}
+              value={action.slideId}
+              options={doc.slides.map((slide) => slide.id)}
+              labels={doc.slides.map((_, index) => String(index + 1))}
+              onChange={(slideId) => patchAction({ type: 'slide', slideId })}
+            />
+          </Field>
+        ) : null}
+        {action?.type === 'playMedia' ? (
+          <Field label={t('tools.slide.actionMedia')}>
+            <SelectInput
+              ariaLabel={t('tools.slide.actionMedia')}
+              value={action.mediaId}
+              options={mediaChoices.map((choice) => choice.id)}
+              labels={mediaChoices.map((choice) => choice.label)}
+              onChange={(mediaId) => patchAction({ type: 'playMedia', mediaId })}
+            />
+          </Field>
+        ) : null}
+        {action?.type === 'playMedia' && mediaChoices.length === 0 ? (
+          <p className="text-[11px] text-gray-400 dark:text-gray-500">
+            {t('tools.slide.actionMediaEmpty')}
+          </p>
+        ) : null}
       </Section>
 
       {/* P2-S4: 图案填充。纯色/无填充留在工具栏（高频），图案属于低频、需要预览的操作 */}

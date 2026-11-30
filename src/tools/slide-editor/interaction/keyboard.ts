@@ -27,6 +27,21 @@ export interface KeyboardCallbacks {
   onPasteFormat: () => void;
   /** ⌘/Ctrl + M: toggle between normal and master view */
   onToggleMaster: () => void;
+  /** ⌘/Ctrl + S: save the project file (wins even inside a text field) */
+  onSave: () => void;
+  /** ⌘/Ctrl + ] and ⌘/Ctrl + [ : layer order, with Shift for front/back */
+  onBringForward: () => void;
+  onSendBackward: () => void;
+  onBringToFront: () => void;
+  onSendToBack: () => void;
+  /** Tab / Shift+Tab: cycle through the objects on the current slide */
+  onCycleSelection: (backward: boolean) => void;
+  /** Enter: start editing the selected element's text */
+  onEnterEdit: () => void;
+  /** ⌘/Ctrl + B / I / U: toggle bold / italic / underline on the selection */
+  onToggleBold: () => void;
+  onToggleItalic: () => void;
+  onToggleUnderline: () => void;
 }
 
 const EDIT_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
@@ -38,6 +53,12 @@ function isEditing(target: EventTarget | null): boolean {
 }
 
 export function handleShortcut(event: KeyboardEvent, callbacks: KeyboardCallbacks): boolean {
+  // ⌘S is checked before the "is editing" guard: a text field must not let the browser's save dialog win
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+    event.preventDefault();
+    callbacks.onSave();
+    return true;
+  }
   if (isEditing(event.target)) return false;
   // A popup (context menu, ribbon menu) consumed the key in the capture phase. Without this the
   // editor would ALSO act on it — closing a menu with Esc would clear the selection as well.
@@ -107,6 +128,35 @@ export function handleShortcut(event: KeyboardEvent, callbacks: KeyboardCallback
     callbacks.onToggleMaster();
     return true;
   }
+  // Layer order: same keys as PowerPoint (Shift jumps to front/back)
+  if (meta && (event.code === 'BracketRight' || event.key === ']' || event.key === '}')) {
+    event.preventDefault();
+    if (event.shiftKey) callbacks.onBringToFront();
+    else callbacks.onBringForward();
+    return true;
+  }
+  if (meta && (event.code === 'BracketLeft' || event.key === '[' || event.key === '{')) {
+    event.preventDefault();
+    if (event.shiftKey) callbacks.onSendToBack();
+    else callbacks.onSendBackward();
+    return true;
+  }
+  // Character style toggles
+  if (meta && event.key.toLowerCase() === 'b') {
+    event.preventDefault();
+    callbacks.onToggleBold();
+    return true;
+  }
+  if (meta && event.key.toLowerCase() === 'i') {
+    event.preventDefault();
+    callbacks.onToggleItalic();
+    return true;
+  }
+  if (meta && event.key.toLowerCase() === 'u') {
+    event.preventDefault();
+    callbacks.onToggleUnderline();
+    return true;
+  }
   if (event.key === 'Delete' || event.key === 'Backspace') {
     event.preventDefault();
     callbacks.onDelete();
@@ -114,6 +164,17 @@ export function handleShortcut(event: KeyboardEvent, callbacks: KeyboardCallback
   }
   if (event.key === 'Escape') {
     callbacks.onEscape();
+    return true;
+  }
+  // Tab cycles objects in z-order (Shift reverses); Enter opens the text editor like PowerPoint
+  if (event.key === 'Tab') {
+    event.preventDefault();
+    callbacks.onCycleSelection(event.shiftKey);
+    return true;
+  }
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    callbacks.onEnterEdit();
     return true;
   }
   if (event.key === 'ArrowLeft') {

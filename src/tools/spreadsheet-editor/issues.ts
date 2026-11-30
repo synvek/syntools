@@ -57,7 +57,7 @@ const logged = new Set<string>();
 function logOnce(key: string, issue: SheetIssue): void {
   if (!issue.detail || logged.has(key)) return;
   logged.add(key);
-  // eslint-disable-next-line no-console -- the only breadcrumb once the inline notice is dismissed
+  // 唯一的现场线索：内联提示被关掉后，控制台是最后一个能看到原因的地方
   console.debug(`[sheet] ${issue.code}: ${issue.detail}`);
 }
 

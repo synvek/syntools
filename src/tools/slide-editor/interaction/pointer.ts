@@ -1,5 +1,5 @@
 import Konva from 'konva';
-import { computeSnap, type Guide, type SnapCandidate } from '../core';
+import { computeGapHints, computeSnap, type Guide, type SnapCandidate } from '../core';
 import { CONNECTOR_SITES, lineGeometryFromPoints } from '../model/connectors';
 import type { LineElement, PathCommand } from '../model/types';
 import type { StageHandle } from '../render/stage';
@@ -28,6 +28,11 @@ export interface StageCallbacks {
   onDragStart: () => void;
   onDragMove: (id: string, x: number, y: number, guides: Guide[]) => void;
   onDragEnd: (id: string, x: number, y: number) => void;
+  /**
+   * ⌘/Ctrl-drag copy (M1-3): called right after `onDragEnd`, with the pre-drag positions, so the
+   * caller can put a duplicate back where the element was dragged from.
+   */
+  onDragCopy?: (origin: { id: string; x: number; y: number }[]) => void;
   onTransformEnd: (changes: TransformChange[]) => void;
   onBackgroundClick: () => void;
   onTextEdit: (id: string) => void;
@@ -42,6 +47,8 @@ export interface StageCallbacks {
   onPan: (dx: number, dy: number) => void;
   /** Adjustment handle committed (one undo step per drag) */
   onShapeAdjust: (id: string, adj: Record<string, number>) => void;
+  /** M2-3: table row / column boundary committed (one undo step per drag) */
+  onTableResize: (id: string, size: { colWidths?: number[]; rowHeights?: number[] }) => void;
   /** Connector endpoint committed: `end` non-null binds to a site, null detaches with free geometry */
   onConnectorEnd: (
     id: string,
@@ -96,6 +103,8 @@ export function attachInteraction(handle: StageHandle): void {
   /** Whether this frame ended with a marquee; suppresses the stray background click that clears the selection */
   let marqueeJustEnded = false;
   let dragOrigin = new Map<string, { x: number; y: number }>();
+  /** ⌘/Ctrl held at dragstart: the selection is copied back to where it started (M1-3) */
+  let copyDrag = false;
 
   const pointerPosition = (): { x: number; y: number } => {
     const point = stage.getPointerPosition();
@@ -315,6 +324,13 @@ export function attachInteraction(handle: StageHandle): void {
       if (!selected.has(child.id())) continue;
       dragOrigin.set(child.id(), { x: child.x(), y: child.y() });
     }
+    // Copy-drag only for a single top-level element: multi-select siblings are moved visually but not
+    // written to the store, so duplicating them here would copy stale positions
+    const pointerEvent = event.evt as MouseEvent | undefined;
+    copyDrag =
+      dragOrigin.size === 1 &&
+      parent === contentLayer &&
+      Boolean(pointerEvent && (pointerEvent.metaKey || pointerEvent.ctrlKey));
     callbacks.onDragStart();
   });
 
@@ -327,7 +343,10 @@ export function attachInteraction(handle: StageHandle): void {
     const moving = nested
       ? { x: node.x(), y: node.y(), guides: [] as Guide[] }
       : snapNode(node, context, handle);
-    if (nested) handle.hideGuides();
+    if (nested) {
+      handle.hideGuides();
+      handle.hideGapHints();
+    }
     const origin = dragOrigin.get(node.id());
     const dx = origin ? moving.x - origin.x : 0;
     const dy = origin ? moving.y - origin.y : 0;
@@ -339,13 +358,37 @@ export function attachInteraction(handle: StageHandle): void {
     updateBoundConnectors(contentLayer, node.id());
     contentLayer.batchDraw();
     callbacks.onDragMove(node.id(), moving.x, moving.y, moving.guides);
+    if (!nested) {
+      // Group nodes report width 0, so measure the real bounds instead of trusting node.width()
+      const bounds = node.getClientRect({ relativeTo: contentLayer, skipShadow: true });
+      handle.showGapHints(
+        computeGapHints(
+          { x: moving.x, y: moving.y, width: bounds.width, height: bounds.height },
+          context.others,
+        ),
+        stage.scaleX(),
+      );
+    }
   });
 
   contentLayer.on('dragend', (event) => {
     const node = event.target;
     const id = node.id();
+    // Snapshot the start positions before `onDragEnd` clears/rebuilds anything
+    const copying = copyDrag && Boolean(id) && dragOrigin.size === 1;
+    const origin = copying
+      ? [...dragOrigin.entries()].map(([key, start]) => ({
+          id: key,
+          x: Math.round(start.x),
+          y: Math.round(start.y),
+        }))
+      : [];
     if (id) callbacks.onDragEnd(id, Math.round(node.x()), Math.round(node.y()));
+    // The dragged element keeps the new position; a copy stays where the drag began
+    if (copying && callbacks.onDragCopy) callbacks.onDragCopy(origin);
+    copyDrag = false;
     handle.hideGuides();
+    handle.hideGapHints();
     dragOrigin = new Map();
     contentLayer.batchDraw();
   });

@@ -33,10 +33,10 @@ export const DEFAULT_WIDTH = 1280;
 export const DEFAULT_HEIGHT = 720;
 
 /** Document schema version: kept in sync with `CURRENT_SCHEMA_VERSION` in `model/migrate.ts` */
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 /** Page size preset id */
-export type PageSizeId = '16:9' | '16:10' | '4:3' | 'a4' | 'custom';
+export type PageSizeId = '16:9' | '16:10' | '4:3' | 'a4' | 'a4-landscape' | 'custom';
 
 export interface PageSizePreset {
   id: PageSizeId;
@@ -50,6 +50,7 @@ export const PAGE_SIZES: Record<PageSizeId, PageSizePreset> = {
   '16:10': { id: '16:10', width: 1280, height: 800 },
   '4:3': { id: '4:3', width: 960, height: 720 },
   a4: { id: 'a4', width: 794, height: 1123 },
+  'a4-landscape': { id: 'a4-landscape', width: 1123, height: 794 },
   custom: { id: 'custom', width: DEFAULT_WIDTH, height: DEFAULT_HEIGHT },
 };
 
@@ -235,6 +236,51 @@ export function createImageElement(doc: SlideDoc, media: MediaAsset): SlideEleme
     type: 'image',
     ...centerRect(doc, width, height),
     mediaId: media.id,
+  };
+}
+
+/** 视频读不到元数据时的 16:9 兜底尺寸 */
+const VIDEO_FALLBACK_SIZE = { width: 640, height: 360 };
+/** 音频在画布上的条状占位尺寸 */
+const AUDIO_BOX_SIZE = { width: 280, height: 72 };
+
+/** 媒体元素初始尺寸：等比缩到页面的 70% 以内，不放大（与 `createImageElement` 同一口径） */
+function fitMediaBox(
+  doc: SlideDoc,
+  width: number,
+  height: number,
+): { width: number; height: number } {
+  const ratio = Math.min((doc.width * 0.7) / width, (doc.height * 0.7) / height, 1);
+  return {
+    width: Math.max(80, Math.round(width * ratio)),
+    height: Math.max(48, Math.round(height * ratio)),
+  };
+}
+
+/** 视频元素（M2-1）：默认单击播放，与 PowerPoint 的默认行为一致 */
+export function createVideoElement(doc: SlideDoc, media: MediaAsset): SlideElement {
+  const source =
+    media.width > 0 && media.height > 0
+      ? { width: media.width, height: media.height }
+      : VIDEO_FALLBACK_SIZE;
+  const box = fitMediaBox(doc, source.width, source.height);
+  return {
+    id: createId('el'),
+    type: 'video',
+    ...centerRect(doc, box.width, box.height),
+    mediaId: media.id,
+    playTrigger: 'click',
+  };
+}
+
+/** 音频元素（M2-1）：固定条状占位，导出的 pptx 里是 PowerPoint 自己的喇叭图标 */
+export function createAudioElement(doc: SlideDoc, media: MediaAsset): SlideElement {
+  return {
+    id: createId('el'),
+    type: 'audio',
+    ...centerRect(doc, AUDIO_BOX_SIZE.width, AUDIO_BOX_SIZE.height),
+    mediaId: media.id,
+    playTrigger: 'click',
   };
 }
 

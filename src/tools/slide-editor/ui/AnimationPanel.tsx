@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import {
+  ANIMATION_EFFECTS,
   ANIMATION_TRIGGERS,
   TRANSITION_TYPES,
   addAnimationStep,
@@ -8,7 +9,7 @@ import {
   updateAnimationStep,
 } from '../model/animation';
 import { flattenElements } from '../model/tree';
-import type { AnimationTrigger, SlideTransitionType } from '../model/types';
+import type { AnimationEffect, AnimationTrigger, SlideTransitionType } from '../model/types';
 import { useSlideStore } from '../store';
 import { Section } from './controls';
 import { elementLabel } from './elementLabel';
@@ -16,7 +17,7 @@ import { elementLabel } from './elementLabel';
 /**
  * 动画窗格（P2-5.3 的最小可用版）。
  *
- * 只暴露模型真正支持的两种入场（淡入/飞入）与两种切换（淡出/推入）：
+ * 只暴露模型真正支持的 4 种入场（淡入/飞入/擦除/出现）与 6 种切换（淡出/推入/擦除/拆分/覆盖/缩放）：
  * 下拉里没有的效果，导出与放映都不会"看起来支持"。列表顺序就是播放顺序，
  * 触发方式交给模型层的时间线（单击 / 与上一动画同时 / 上一动画之后）。
  */
@@ -31,6 +32,17 @@ const TRANSITION_KEYS: Record<SlideTransitionType, string> = {
   none: 'tools.slide.transitionNone',
   fade: 'tools.slide.transitionFade',
   push: 'tools.slide.transitionPush',
+  wipe: 'tools.slide.transitionWipe',
+  split: 'tools.slide.transitionSplit',
+  cover: 'tools.slide.transitionCover',
+  zoom: 'tools.slide.transitionZoom',
+};
+/** 入场效果 → 按钮文案键与展示顺序（列表顺序与 `ANIMATION_EFFECTS` 一致） */
+const EFFECT_KEYS: Record<AnimationEffect, string> = {
+  fadeIn: 'tools.slide.animationFadeIn',
+  flyIn: 'tools.slide.animationFlyIn',
+  wipeIn: 'tools.slide.animationWipeIn',
+  appear: 'tools.slide.animationAppear',
 };
 
 export function AnimationPanel() {
@@ -83,27 +95,20 @@ export function AnimationPanel() {
         title={t('tools.slide.animationEffects')}
         action={<span className="text-[11px] text-gray-400">{animations.length}</span>}
       >
-        <div className="flex gap-1">
-          <button
-            type="button"
-            disabled={!selected}
-            onClick={() =>
-              selected && writeAnimations(addAnimationStep(animations, selected.id, 'fadeIn'))
-            }
-            className="h-7 flex-1 rounded-md border border-gray-300 text-[11px] hover:bg-gray-100 disabled:opacity-50 dark:border-gray-600 dark:hover:bg-gray-800"
-          >
-            {t('tools.slide.animationFadeIn')}
-          </button>
-          <button
-            type="button"
-            disabled={!selected}
-            onClick={() =>
-              selected && writeAnimations(addAnimationStep(animations, selected.id, 'flyIn'))
-            }
-            className="h-7 flex-1 rounded-md border border-gray-300 text-[11px] hover:bg-gray-100 disabled:opacity-50 dark:border-gray-600 dark:hover:bg-gray-800"
-          >
-            {t('tools.slide.animationFlyIn')}
-          </button>
+        <div className="grid grid-cols-2 gap-1">
+          {ANIMATION_EFFECTS.map((effect) => (
+            <button
+              key={effect}
+              type="button"
+              disabled={!selected}
+              onClick={() =>
+                selected && writeAnimations(addAnimationStep(animations, selected.id, effect))
+              }
+              className="h-7 rounded-md border border-gray-300 text-[11px] hover:bg-gray-100 disabled:opacity-50 dark:border-gray-600 dark:hover:bg-gray-800"
+            >
+              {t(EFFECT_KEYS[effect])}
+            </button>
+          ))}
         </div>
 
         {animations.length === 0 ? (

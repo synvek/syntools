@@ -60,6 +60,7 @@ export default {
   },
   common: {
     fidelityTitle: '保真度报告',
+    fidelityScore: '保真度 {{score}}/100',
     fidelityImport: '导入',
     fidelityExport: '导出',
     fidelityInfo: '信息',

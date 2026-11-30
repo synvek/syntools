@@ -3,7 +3,7 @@ import type { ToolResult } from '@/core/types';
 import { normalizeBackground } from '../core';
 import { createLayout, createMaster } from '../model/factory';
 import { hasSections as documentHasSections } from '../model/sections';
-import { extensionForMime } from '../model/media';
+import { extensionForMime, mediaKind } from '../model/media';
 import type { SlideDoc, SlideElement } from '../model/types';
 import {
   appXml,
@@ -20,7 +20,17 @@ import {
   slideMasterXml,
   themeXml,
 } from './templates';
-import { elementXml, resetShapeIds, slideRelsXml, slideXml } from './write';
+import {
+  MEDIA_POSTER_FALLBACK_ID,
+  type ElementLink,
+  elementXml,
+  resetShapeIds,
+  setElementLinks,
+  slideRelsXml,
+  slideXml,
+} from './write';
+import { actionOf } from '../model/action';
+import { attachCommentsToPackage } from './comments';
 
 /**
  * PPTX export dispatcher: SlideDoc → an OPC package that PowerPoint / WPS / LibreOffice can open.
@@ -48,7 +58,20 @@ interface MediaEntry {
   mediaId: string;
   fileName: string;
   bytes: Uint8Array;
+  /** 写入 slide rels 的关系类型：图片、视频、音频各有自己的 Type */
+  type: 'image' | 'video' | 'audio';
 }
+
+/**
+ * 1×1 透明 PNG：没有封面的视频也要有 `a:blip`，否则 `p:pic` 不合法。
+ * 约 70 字节，每份含无封面视频的文档只多一个部件。
+ */
+const FALLBACK_POSTER_BYTES = Uint8Array.from(
+  atob(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==',
+  ),
+  (char) => char.charCodeAt(0),
+);
 
 /**
  * Media ids an element tree references: `p:pic` images *and* picture fills (P2-S4.2).
@@ -59,6 +82,11 @@ interface MediaEntry {
 function referencedMediaIds(elements: SlideElement[], into = new Set<string>()): Set<string> {
   for (const element of elements) {
     if (element.type === 'image') into.add(element.mediaId);
+    if (element.type === 'video' || element.type === 'audio') {
+      into.add(element.mediaId);
+      // 视频的封面（缺省用兜底透明 PNG）也要进包，p:pic 的 blipFill 不能为空
+      if (element.type === 'video') into.add(element.posterMediaId ?? MEDIA_POSTER_FALLBACK_ID);
+    }
     if (element.type === 'group') referencedMediaIds(element.children, into);
     if ((element.type === 'shape' || element.type === 'text') && element.fill?.type === 'image') {
       into.add(element.fill.mediaId);
@@ -76,11 +104,88 @@ function collectMedia(doc: SlideDoc): MediaEntry[] {
   for (const [mediaId, asset] of Object.entries(doc.media)) {
     if (!used.has(mediaId)) continue;
     if (!asset.bytes) continue;
+    const kind = mediaKind(asset);
     const ext = extensionForMime(asset.mime);
-    entries.push({ mediaId, fileName: `image${index}.${ext}`, bytes: asset.bytes });
+    entries.push({
+      mediaId,
+      // 图片沿用 imageN 的既有命名（外部脚本和测试都按它找文件）；音视频用 mediaN 更好辨认
+      fileName: `${kind === 'image' ? 'image' : 'media'}${index}.${ext}`,
+      bytes: asset.bytes,
+      type: kind,
+    });
     index += 1;
   }
+  // 兜底封面不在 doc.media 里：只有真的被无封面视频引用时才追加
+  if (used.has(MEDIA_POSTER_FALLBACK_ID)) {
+    entries.push({
+      mediaId: MEDIA_POSTER_FALLBACK_ID,
+      fileName: `image${index}.png`,
+      bytes: FALLBACK_POSTER_BYTES,
+      type: 'image',
+    });
+  }
   return entries;
+}
+
+/** 导航类动作 → `ppaction://hlinkshowjump?jump=…`（PowerPoint 的固定取值） */
+const NAV_JUMP: Record<'first' | 'last' | 'next' | 'prev', string> = {
+  first: 'firstslide',
+  last: 'lastslide',
+  next: 'nextslide',
+  prev: 'previousslide',
+};
+
+/**
+ * M2-6：把元素的单击动作翻译成 `cNvPr/a:hlinkClick` 与 slide 关系。
+ *
+ * - `url` → 外部 hyperlink 关系；
+ * - `slide` → 内部 slide 关系 + `ppaction://hlinksldjump`（PowerPoint 真的会跳）；
+ * - 导航 → 只有 action，没有关系；
+ * - `playMedia` → 不写：没有 `p:timing` 时 PowerPoint 点了不会有任何反应，写出来只是一个死动作。
+ */
+function planActionLinks(
+  elements: SlideElement[],
+  slides: SlideDoc['slides'],
+  firstRId: number,
+): {
+  links: Map<string, ElementLink>;
+  rels: { rId: string; target: string; slide?: boolean }[];
+  playMedia: number;
+} {
+  const links = new Map<string, ElementLink>();
+  const rels: { rId: string; target: string; slide?: boolean }[] = [];
+  let next = firstRId;
+  let playMedia = 0;
+
+  const walk = (list: SlideElement[]) => {
+    for (const element of list) {
+      const action = actionOf(element);
+      if (action) {
+        if (action.type === 'url' && action.url.trim()) {
+          const rId = `rId${next++}`;
+          links.set(element.id, { rId });
+          rels.push({ rId, target: action.url.trim() });
+        } else if (action.type === 'slide') {
+          const target = slides.findIndex((slide) => slide.id === action.slideId);
+          if (target >= 0) {
+            const rId = `rId${next++}`;
+            links.set(element.id, { rId, action: 'ppaction://hlinksldjump' });
+            rels.push({ rId, target: `slide${target + 1}.xml`, slide: true });
+          }
+        } else if (action.type === 'playMedia') {
+          playMedia += 1;
+        } else if (action.type !== 'url') {
+          links.set(element.id, {
+            action: `ppaction://hlinkshowjump?jump=${NAV_JUMP[action.type]}`,
+          });
+        }
+      }
+      if (element.type === 'group') walk(element.children);
+    }
+  };
+
+  walk(elements);
+  return { links, rels, playMedia };
 }
 
 /** mediaId used by each slide → rId (from rId2; rId1 is always the layout) */
@@ -153,6 +258,11 @@ function requiresLegacy(doc: SlideDoc): boolean {
   };
   const walk = (elements: SlideElement[]): boolean =>
     elements.some((element) => {
+      // pptxgenjs 没有媒体 API（只有 addImage）：走它等于把视频静默丢掉，必须强制手写通道
+      if (element.type === 'video' || element.type === 'audio') return true;
+      // M2-6：pptxgenjs 的外链 API 只认 URL；跳转页 / 导航 / 播放媒体它一律不认识，会静默变成没动作
+      const action = actionOf(element);
+      if (action && action.type !== 'url') return true;
       // pptxgenjs has no glow/effect API beyond a single shadow; a glow would silently disappear
       if (element.glow) return true;
       // pptxgenjs cannot express a soft edge either: same silent-loss trap as glow
@@ -171,6 +281,8 @@ function requiresLegacy(doc: SlideDoc): boolean {
       if (element.type === 'group') return walk(element.children);
       return false;
     });
+  // pptxgenjs has no API for `p:sld@show`, so a hidden slide would come back visible
+  if (doc.slides.some((slide) => slide.hidden)) return true;
   return [...doc.slides, ...doc.masters, ...doc.layouts].some(
     (container) =>
       walk(container.elements) || normalizeBackground(container.background)?.type === 'pattern',
@@ -183,6 +295,18 @@ function requiresLegacy(doc: SlideDoc): boolean {
  * `channel` defaults to `pptxgen`; when that channel returns EXPORT_FAILED it falls back to legacy automatically.
  * Both channels share the `EMPTY` check: an empty document has nothing to export either way.
  */
+/**
+ * Comments are written after the channel finishes: neither pptxgenjs nor the hand-written writer knows
+ * about `p:cmLst`, and doing it once here keeps both channels consistent (M0-6).
+ */
+async function withComments(
+  result: ToolResult<Uint8Array>,
+  doc: SlideDoc,
+): Promise<ToolResult<Uint8Array>> {
+  if (!result.ok) return result;
+  return { ok: true, value: await attachCommentsToPackage(result.value, doc) };
+}
+
 export async function exportPptx(
   doc: SlideDoc,
   options: PptxExportOptions = {},
@@ -197,12 +321,12 @@ export async function exportPptx(
   ) {
     const { exportPptxPptxGen } = await import('./exportPptxgen');
     const result = await exportPptxPptxGen(doc);
-    if (result.ok) return result;
+    if (result.ok) return withComments(result, doc);
     // An empty document needs no fallback (legacy returns EMPTY too); other failures fall back
-    if (result.error !== 'EMPTY') return exportPptxLegacy(doc);
+    if (result.error !== 'EMPTY') return withComments(await exportPptxLegacy(doc), doc);
     return result;
   }
-  return exportPptxLegacy(doc);
+  return withComments(await exportPptxLegacy(doc), doc);
 }
 
 /** Hand-written channel: explicit DrawingML (compatibility mode) */
@@ -279,23 +403,40 @@ export async function exportPptxLegacy(doc: SlideDoc): Promise<ToolResult<Uint8A
     const relMap = relMapFor(elements, mediaEntries);
     const rels = mediaEntries
       .filter((entry) => relMap.has(entry.mediaId))
-      .map((entry) => ({ rId: relMap.get(entry.mediaId) as string, target: entry.fileName }));
+      .map((entry) => ({
+        rId: relMap.get(entry.mediaId) as string,
+        target: entry.fileName,
+        type: entry.type,
+      }));
+    // M2-6：动作关系排在媒体之后，notes 再排在动作之后，三段 rId 不能重叠
+    const actionLinks = planActionLinks(elements, doc.slides, rels.length + 2);
     const notes = slide.notes?.trim()
-      ? // Image rels occupy rId2..rId(n+1); notes take the next free slot to avoid a clash
-        { rId: `rId${rels.length + 2}`, target: `notesSlide${index + 1}.xml` }
+      ? {
+          rId: `rId${rels.length + actionLinks.rels.length + 2}`,
+          target: `notesSlide${index + 1}.xml`,
+        }
       : null;
+    setElementLinks(actionLinks.links);
     zip.file(
       `ppt/slides/slide${index + 1}.xml`,
-      slideXml(elements, relMap, slide.background, {
-        transition: slide.transition,
-        animations: slide.animations,
-      }),
+      slideXml(
+        elements,
+        relMap,
+        slide.background,
+        {
+          transition: slide.transition,
+          animations: slide.animations,
+        },
+        slide.hidden,
+      ),
     );
     zip.file(
       `ppt/slides/_rels/slide${index + 1}.xml.rels`,
-      slideRelsXml(rels, layoutIndexById.get(slide.layoutId ?? '') ?? 0, notes),
+      slideRelsXml(rels, layoutIndexById.get(slide.layoutId ?? '') ?? 0, notes, actionLinks.rels),
     );
   });
+  // 动作关系是"当前页"的临时状态，导出结束必须清掉，避免影响后续单元素写入
+  setElementLinks(undefined);
 
   for (const entry of notesSlides) {
     zip.file(

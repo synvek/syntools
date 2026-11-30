@@ -1,4 +1,5 @@
 dist
+dist-verify
 coverage
 node_modules
 playwright-report

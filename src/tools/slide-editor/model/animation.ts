@@ -11,8 +11,10 @@ import type {
  * 动画/切换的**纯数据层**（P2-5.1）。
  *
  * 设计口径：
- * - 只做两种入场效果（淡入/飞入）与两种切换（淡出/推入）。其余效果不假装支持，
- *   导入时列进保真提示（P2-5.5），避免"模型说有、播放不出来"。
+ * - 入场 4 种（淡入/飞入/擦除/出现）、切换 6 种（淡出/推入/擦除/拆分/覆盖/缩放）。其余效果不假装
+ *   支持，导入时列进保真提示（P2-5.5），避免"模型说有、播放不出来"。
+ * - 每种效果都必须同时具备三端实现：模型枚举、播放层 tween、`p:transition` / `p:timing` 输出与回读。
+ *   只有"导出写得出、放映看不出来"的效果不要加——那是能力虚标（M2-5 的取舍见计划文档）。
  * - 时间线是纯函数：`buildTimeline` 把"单击/与上一动画同时/上一动画之后"翻译成
  *   每组内的相对开始时间；播放层只按时间走 tween，导出层（`p:timing`）也能复用它。
  * - 动画挂在元素 id 上，不嵌在元素里：元素复制/删除时不会带着一串副作用数据跑，
@@ -27,13 +29,26 @@ export const MAX_ANIMATION_DELAY = 10000;
 /** 飞入起点相对终点的水平偏移（slide 坐标系 px） */
 export const FLY_OFFSET = 64;
 
-export const ANIMATION_EFFECTS: readonly AnimationEffect[] = ['fadeIn', 'flyIn'];
+export const ANIMATION_EFFECTS: readonly AnimationEffect[] = [
+  'fadeIn',
+  'flyIn',
+  'wipeIn',
+  'appear',
+];
 export const ANIMATION_TRIGGERS: readonly AnimationTrigger[] = [
   'onClick',
   'withPrevious',
   'afterPrevious',
 ];
-export const TRANSITION_TYPES: readonly SlideTransitionType[] = ['none', 'fade', 'push'];
+export const TRANSITION_TYPES: readonly SlideTransitionType[] = [
+  'none',
+  'fade',
+  'push',
+  'wipe',
+  'split',
+  'cover',
+  'zoom',
+];
 
 const FALLBACK_ANIMATION_DURATION = DEFAULT_ANIMATION_DURATION;
 
@@ -47,9 +62,10 @@ function clamp(value: unknown, min: number, max: number, fallback: number): numb
 export function normalizeTransition(input: unknown): SlideTransition | undefined {
   if (!input || typeof input !== 'object') return undefined;
   const raw = input as Partial<SlideTransition>;
-  if (raw.type !== 'fade' && raw.type !== 'push') return undefined;
+  if (!TRANSITION_TYPES.includes(raw.type as SlideTransitionType)) return undefined;
+  if (raw.type === 'none') return undefined;
   return {
-    type: raw.type,
+    type: raw.type as SlideTransitionType,
     duration: clamp(
       raw.duration,
       MIN_ANIMATION_DURATION,

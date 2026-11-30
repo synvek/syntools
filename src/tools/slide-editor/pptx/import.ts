@@ -3,9 +3,11 @@ import JSZip from 'jszip';
 import { emuToPx, ptToPx, pxToEmu } from '../../../core/drawing/geometry';
 import { createDoc, createId, SCHEMA_VERSION } from '../model/factory';
 import { withResolvedConnectors } from '../model/connectors';
-import { createMediaFromBytes, mimeFromFilename } from '../model/media';
+import { createMediaFromBytes, detectMediaMime, mimeFromFilename } from '../model/media';
 import { normalizeChartData } from '../model/chart';
 import { isPatternPreset } from '../model/patterns';
+import { isImageClipShape } from '../model/imageClip';
+import type { ElementAction } from '../model/action';
 import type {
   ChartElement,
   ChartOptions,
@@ -25,6 +27,7 @@ import type {
   SlideTheme,
   Stroke,
   TableCell,
+  TableCellBorders,
   TableElement,
   TextAlign,
   TextBody,
@@ -35,6 +38,9 @@ import type {
 import type { ImportReport } from '../store';
 import { DEFAULT_SECTION_NAME, hasSections } from '../model/sections';
 import { readSections, sectionsFromStarts } from './sections';
+import { importPptxInWorker } from './importClient';
+import { readCommentAuthors, readSlideComments } from './comments';
+import type { CommentThread } from '../../../core/comments/model';
 import { parseSlideMotion } from './timingImport';
 import {
   parseGlow,
@@ -47,8 +53,8 @@ import {
   type Palette,
 } from './color';
 import {
-  loadZip,
   normalizePartPath,
+  readFileBuffer,
   readBinaryPart,
   readRels,
   readTextPart,
@@ -76,7 +82,12 @@ import {
 
 /** PPTX import: OPC unpacking → DrawingML parsing → SlideDoc (unsupported elements degrade to placeholder boxes) */
 
-export const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
+/**
+ * 300 MB (M0-5). Real decks in the wild routinely carry 100 MB+ of imagery, so the old 50 MB ceiling
+ * rejected valid files. Parsing now runs in a worker when one is available, so the larger ceiling does
+ * not block the UI thread.
+ */
+export const MAX_IMPORT_BYTES = 300 * 1024 * 1024;
 
 export type SlideImportErrorCode =
   'EMPTY' | 'NOT_PPTX' | 'UNSUPPORTED_LEGACY_PPT' | 'TOO_LARGE' | 'IMPORT_FAILED';
@@ -127,6 +138,8 @@ interface ImportContext {
   }[];
   /** Relationships of the part being parsed: hyperlinks live in a rel (`r:id`), not inline */
   rels: Map<string, Relationship>;
+  /** 当前解析的 part 路径：内部跳转的目标是相对路径，需要它来拼绝对路径 */
+  part: string;
 }
 
 function nextId(ctx: ImportContext, prefix: string): string {
@@ -184,6 +197,44 @@ function hyperlinkOf(node: XmlNode | undefined, ctx: ImportContext): string | un
   if (!rel || !rel.external) return undefined;
   const url = rel.target.trim();
   return url.length > 0 ? url : undefined;
+}
+
+/** `ppaction://hlinkshowjump?jump=…` 的取值 → 导航动作 */
+const NAV_JUMP_ACTIONS: Record<string, ElementAction> = {
+  nextslide: { type: 'next' },
+  previousslide: { type: 'prev' },
+  firstslide: { type: 'first' },
+  lastslide: { type: 'last' },
+};
+
+/**
+ * M2-6：元素级 `cNvPr/a:hlinkClick` → 动作。
+ *
+ * 与 `hyperlinkOf` 的区别是不再"只认外链"：跳转页（`ppaction://hlinksldjump` + slide 关系）
+ * 与导航（`ppaction://hlinkshowjump?jump=…`，无关系）都要还原，否则一存一开就变成没动作。
+ * 内部跳转的 slide id 直接用规范化后的 part 路径 —— 导入侧 slide 的 id 就是 part 路径。
+ */
+function elementActionOf(node: XmlNode | undefined, ctx: ImportContext): ElementAction | undefined {
+  const click = childOf(node, 'hlinkClick');
+  if (!click) return undefined;
+  const action = attr(click, 'action') ?? '';
+  // 视频/音频的 cNvPr 一定带这个标记，它不是用户动作
+  if (action === 'ppaction://media') return undefined;
+
+  const jump = /hlinkshowjump\?jump=(\w+)/.exec(action);
+  const nav = jump ? NAV_JUMP_ACTIONS[jump[1]] : undefined;
+  if (nav) return nav;
+
+  const rId = attr(click, 'r:id');
+  const rel = rId ? ctx.rels.get(rId) : undefined;
+  if (!rel) return undefined;
+  if (action === 'ppaction://hlinksldjump') {
+    if (rel.external) return undefined;
+    return { type: 'slide', slideId: normalizePartPath(ctx.part, rel.target) };
+  }
+  if (!rel.external) return undefined;
+  const url = rel.target.trim();
+  return url ? { type: 'url', url } : undefined;
 }
 
 /** rPr → RunStyle */
@@ -393,7 +444,7 @@ async function parseShape(
   const ph = childOf(childOf(nvSpPr, 'nvPr'), 'ph');
   const placeholder = ph ? { kind: attr(ph, 'type') ?? 'body', index: attr(ph, 'idx') } : undefined;
   const name = nameOf(node, 'nvSpPr');
-  const hyperlink = hyperlinkOf(childOf(nvSpPr, 'cNvPr'), ctx);
+  const action = elementActionOf(childOf(nvSpPr, 'cNvPr'), ctx);
 
   // Without its own geometry, keep baseRect's zero size; mergeInheritedGeometry fills it from the layout later
   const base = {
@@ -401,7 +452,7 @@ async function parseShape(
     ...baseRect(xfrm),
     placeholder,
     ...(name ? { name } : {}),
-    ...(hyperlink ? { hyperlink } : {}),
+    ...(action ? { action } : {}),
     ...(hiddenOf(node, 'nvSpPr') ? { visible: false } : {}),
     ...(shadow ? { shadow } : {}),
     ...(glow ? { glow } : {}),
@@ -409,6 +460,20 @@ async function parseShape(
     ...(innerShadow ? { innerShadow } : {}),
   };
   let element: SlideElement;
+  // M2-2：图片填充 + 受支持的 prstGeom = "裁剪为形状"的图片，还原成 ImageElement 而不是形状
+  if (fill?.type === 'image' && isImageClipShape(geometry.prst) && !body) {
+    const image: ImageElement = {
+      type: 'image',
+      ...base,
+      mediaId: fill.mediaId,
+      clipShape: geometry.prst,
+      ...(fill.alpha !== undefined ? { opacity: fill.alpha } : {}),
+      ...(stroke ? { stroke } : {}),
+    };
+    const imageRef = attr(childOf(nvSpPr, 'cNvPr'), 'id');
+    if (imageRef) ctx.shapeIdMap.set(imageRef, image.id);
+    return image;
+  }
   if (body && geometry.kind === 'rect' && !fill && !stroke) {
     // A rounded text box is written as prstGeom roundRect + adj1, so the corner radius has to be
     // reconstructed from the adjustment value (adj1 is a fraction of the shorter side)
@@ -446,6 +511,15 @@ async function parsePicture(
   rels: Map<string, Relationship>,
   palette: Palette,
 ): Promise<SlideElement | undefined> {
+  // 音视频在 PowerPoint 里同样是 p:pic，靠 nvPr 下的 a:videoFile / a:audioFile 区分（M2-1）
+  const avPr = childOf(childOf(node, 'nvPicPr'), 'nvPr');
+  const avKind = childOf(avPr, 'audioFile')
+    ? 'audio'
+    : childOf(avPr, 'videoFile')
+      ? 'video'
+      : undefined;
+  if (avKind) return await parseMediaPicture(node, ctx, slidePart, rels, avKind);
+
   const spPr = childOf(node, 'spPr');
   const xfrm = readXfrm(childOf(spPr, 'xfrm'));
   const blipFill = childOf(node, 'blipFill');
@@ -456,7 +530,7 @@ async function parsePicture(
   const alphaAmt = numAttr(childOf(blip, 'alphaModFix'), 'amt');
   const opacity = alphaAmt === undefined ? undefined : Math.min(1, Math.max(0, alphaAmt / 100000));
   const name = nameOf(node, 'nvPicPr');
-  const hyperlink = hyperlinkOf(cNvPrOf(node, 'nvPicPr'), ctx);
+  const action = elementActionOf(cNvPrOf(node, 'nvPicPr'), ctx);
   // Pictures can carry a frame line and a rounding radius too; both were dropped on import
   const stroke = parseStroke(childOf(spPr, 'ln'), palette);
   const pictureGeom = parseShapeGeometry(spPr);
@@ -479,17 +553,30 @@ async function parsePicture(
         }
       : undefined;
 
+  // 亮度 / 对比度（M2-2）：a:lum 是 blip 上的色彩调整节点
+  const lum = childOf(blip, 'lum');
+  const brightness = percentAttr(lum, 'bright');
+  const contrast = percentAttr(lum, 'contrast');
+  const adjust =
+    brightness !== undefined || contrast !== undefined
+      ? {
+          ...(brightness !== undefined ? { brightness } : {}),
+          ...(contrast !== undefined ? { contrast } : {}),
+        }
+      : undefined;
+
   const element: SlideElement = {
     id: nextId(ctx, 'el'),
     type: 'image',
     ...baseRect(xfrm),
     mediaId: mediaId ?? '',
+    ...(adjust ? { adjust } : {}),
     ...(crop ? { crop } : {}),
     ...(opacity !== undefined && opacity < 1 ? { opacity } : {}),
     ...(cornerRadius > 0 ? { cornerRadius } : {}),
     ...(stroke ? { stroke } : {}),
     ...(name ? { name } : {}),
-    ...(hyperlink ? { hyperlink } : {}),
+    ...(action ? { action } : {}),
     ...(hiddenOf(node, 'nvPicPr') ? { visible: false } : {}),
   } as ImageElement;
   if (!mediaId) {
@@ -497,6 +584,63 @@ async function parsePicture(
     return withPlaceholderFallback(element, '图片');
   }
   return element;
+}
+
+/**
+ * `p:pic` + `a:videoFile` / `a:audioFile` → VideoElement / AudioElement（M2-1）。
+ *
+ * - 媒体字节走 `ensureMedia`，rels 的 Target 决定扩展名；
+ * - 封面是 `p:blipFill/a:blip`，但导出侧给无封面视频写的是 1×1 兜底 PNG，
+ *   导入时按尺寸过滤掉，避免文档里多一个无意义素材；
+ * - 播放触发方式不读 `p:timing`（本轮只保证点击播放），一律按 `click` 还原。
+ */
+async function parseMediaPicture(
+  node: XmlNode,
+  ctx: ImportContext,
+  slidePart: string,
+  rels: Map<string, Relationship>,
+  kind: 'video' | 'audio',
+): Promise<SlideElement | undefined> {
+  const spPr = childOf(node, 'spPr');
+  const xfrm = readXfrm(childOf(spPr, 'xfrm'));
+  const nvPr = childOf(childOf(node, 'nvPicPr'), 'nvPr');
+  const fileNode = childOf(nvPr, kind === 'audio' ? 'audioFile' : 'videoFile');
+  const ref = relAttr(fileNode, 'link') ?? relAttr(fileNode, 'embed');
+  const mediaId = ref ? await ensureMedia(ctx, slidePart, ref, rels) : undefined;
+  const rect = baseRect(xfrm);
+  const name = nameOf(node, 'nvPicPr');
+  const hidden = hiddenOf(node, 'nvPicPr');
+
+  if (!mediaId) {
+    ctx.skipped.add(kind);
+    return {
+      id: nextId(ctx, 'ph'),
+      type: 'placeholder',
+      ...rect,
+      sourceKind: kind,
+      label: kind === 'audio' ? 'Audio' : 'Video',
+    };
+  }
+
+  let posterMediaId: string | undefined;
+  if (kind === 'video') {
+    const posterRef = relAttr(childOf(childOf(node, 'blipFill'), 'blip'), 'embed');
+    const candidate = posterRef ? await ensureMedia(ctx, slidePart, posterRef, rels) : undefined;
+    const poster = candidate ? ctx.media[candidate] : undefined;
+    // 1×1 是导出侧补的占位封面，不是用户选的图
+    if (candidate && poster && poster.width > 1 && poster.height > 1) posterMediaId = candidate;
+  }
+
+  const base = {
+    id: nextId(ctx, 'el'),
+    ...rect,
+    mediaId,
+    playTrigger: 'click' as const,
+    ...(posterMediaId ? { posterMediaId } : {}),
+    ...(name ? { name } : {}),
+    ...(hidden ? { visible: false } : {}),
+  };
+  return kind === 'audio' ? { ...base, type: 'audio' } : { ...base, type: 'video' };
 }
 
 function withPlaceholderFallback(element: SlideElement, label: string): SlideElement {
@@ -587,6 +731,45 @@ function parseConnector(
 }
 
 /** a:tbl → the cell part of a TableElement */
+/**
+ * `a:lum` 的百分比属性（M2-2）：PowerPoint 写 `"20%"`，也有实现写千分比整数 `20000`。
+ * 两种都归一到 -100~100 的百分比。
+ */
+export function percentAttr(node: XmlNode | undefined, name: string): number | undefined {
+  const raw = attr(node, name);
+  if (raw === undefined) return undefined;
+  const text = String(raw).trim();
+  if (!text) return undefined;
+  const hasPercentSign = text.endsWith('%');
+  const value = Number(hasPercentSign ? text.slice(0, -1) : text);
+  if (!Number.isFinite(value)) return undefined;
+  // 无百分号且绝对值超过 100 时按千分比处理
+  const percent = hasPercentSign || Math.abs(value) <= 100 ? value : value / 1000;
+  return Math.round(percent);
+}
+
+/** `a:tcPr` 里的四条边 → 逐边边框（M2-3）；`<a:noFill/>` 记为显式"不画" */
+const TABLE_BORDER_SIDES = [
+  ['lnL', 'left'],
+  ['lnR', 'right'],
+  ['lnT', 'top'],
+  ['lnB', 'bottom'],
+] as const;
+
+function cellBordersOf(tcPr: XmlNode | undefined, palette: Palette): TableCellBorders | undefined {
+  if (!tcPr) return undefined;
+  const borders: TableCellBorders = {};
+  let found = false;
+  for (const [tag, side] of TABLE_BORDER_SIDES) {
+    const line = childOf(tcPr, tag);
+    if (!line) continue;
+    found = true;
+    // noFill（或无法解析的颜色）= 这条边不画
+    borders[side] = resolveColorNode(childOf(line, 'solidFill'), palette)?.color ?? null;
+  }
+  return found ? borders : undefined;
+}
+
 function parseTableCells(
   node: XmlNode,
   palette: Palette,
@@ -612,6 +795,7 @@ function parseTableCells(
         valign: ANCHOR_MAP[attr(tcPr, 'anchor') ?? ''] ?? 'middle',
         colSpan: numAttr(tcNode, 'gridSpan'),
         rowSpan: numAttr(tcNode, 'rowSpan'),
+        borders: cellBordersOf(tcPr, palette),
         // hMerge / vMerge mark this cell as covered by the top-left merged cell, so it isn't painted
         ...(boolAttr(tcNode, 'hMerge') || boolAttr(tcNode, 'vMerge')
           ? {
@@ -686,7 +870,8 @@ async function ensureMedia(
   if (cached) return cached;
   const bytes = await readBinaryPart(ctx.zip, path);
   if (!bytes) return undefined;
-  const mime = mimeFromFilename(path) ?? 'image/png';
+  // 扩展名不可信（mp4 被命名为 image1.png 的包确实存在）：再按字节签名判一次
+  const mime = mimeFromFilename(path) ?? detectMediaMime(bytes) ?? 'image/png';
   const result = await createMediaFromBytes(bytes, mime);
   if (!result.ok) return undefined;
   ctx.media[result.value.id] = result.value;
@@ -1219,6 +1404,7 @@ async function parseLayoutPart(
   const rels = await readRels(ctx.zip, layoutPart);
   // Hyperlinks inside layout elements resolve against the layout's own rels
   ctx.rels = rels;
+  ctx.part = layoutPart;
   if (!layoutXml) return { layout, placeholders };
   const masterRel = [...rels.values()].find((rel) => rel.type.endsWith('/slideMaster'));
   if (masterRel) layout.masterId = normalizePartPath(layoutPart, masterRel.target);
@@ -1267,6 +1453,7 @@ async function parseMasterPart(
   const rels = await readRels(ctx.zip, masterPart);
   // Hyperlinks inside master elements resolve against the master's own rels
   ctx.rels = rels;
+  ctx.part = masterPart;
   const cSld = childOf(masterXml, 'cSld');
   const spTree = childOf(cSld, 'spTree');
   for (const node of childrenOf(spTree)) {
@@ -1302,14 +1489,30 @@ function mergePlaceholderRects(
   return merged;
 }
 
-/** Main entry: pptx File → SlideDoc */
+/** File entry: validate, read bytes once, then prefer the worker (M0-5) */
 export async function importPptxFile(file: File): Promise<ToolResult<ImportedDeck>> {
   const check = checkImportFile(file);
   if (!check.ok) return check;
 
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(await readFileBuffer(file));
+  } catch {
+    return { ok: false, error: 'IMPORT_FAILED' };
+  }
+
+  const viaWorker = await importPptxInWorker(bytes, file.name);
+  return viaWorker ?? importPptxBytes(bytes, file.name);
+}
+
+/** Byte entry: shared by the main thread and the worker, so both paths behave identically */
+export async function importPptxBytes(
+  bytes: Uint8Array,
+  fileName: string,
+): Promise<ToolResult<ImportedDeck>> {
   let zip: JSZip;
   try {
-    zip = await loadZip(file);
+    zip = await JSZip.loadAsync(bytes);
   } catch {
     return { ok: false, error: 'IMPORT_FAILED' };
   }
@@ -1352,13 +1555,17 @@ export async function importPptxFile(file: File): Promise<ToolResult<ImportedDec
     shapeIdMap: new Map(),
     connectorRefs: [],
     rels: new Map(),
+    part: '',
   };
   /** 未能还原的切换/动画（`p:timing` 子集之外的效果），交给保真报告 */
   const unsupportedMotion: string[] = [];
+  // Comments live in per-slide parts; collect them into the document-level thread list (M0-6)
+  const commentAuthors = await readCommentAuthors(zip);
+  const importedComments: CommentThread[] = [];
 
   const doc: SlideDoc = {
     id: createId('doc'),
-    name: file.name.replace(/\.pptx?$/i, ''),
+    name: fileName.replace(/\.pptx?$/i, ''),
     width,
     height,
     theme: createDoc().theme,
@@ -1379,6 +1586,7 @@ export async function importPptxFile(file: File): Promise<ToolResult<ImportedDec
     const slideXml = await readXmlPart(zip, slidePart);
     if (!slideXml) continue;
     const rels = await readRels(zip, slidePart);
+    importedComments.push(...(await readSlideComments(zip, slidePart, rels, commentAuthors)));
     const { theme, palette, layoutId } = await resolveThemeChain(ctx, slidePart, rels);
     doc.theme = theme;
 
@@ -1405,6 +1613,7 @@ export async function importPptxFile(file: File): Promise<ToolResult<ImportedDec
     ctx.shapeIdMap.clear();
     // Layout/master parsing sets ctx.rels to its own part; restore the slide's rels for hyperlinks
     ctx.rels = rels;
+    ctx.part = slidePart;
     const elements = await parseSpTree(spTree as XmlNode, ctx, slidePart, rels, palette, theme);
     const bgNode = findBackgroundNode(slideXml);
     const background =
@@ -1419,6 +1628,8 @@ export async function importPptxFile(file: File): Promise<ToolResult<ImportedDec
       elements,
       background,
       notes: await parseNotesText(ctx, slidePart, rels),
+      // `p:sld@show="0"` marks a hidden slide (skipped when presenting / printing)
+      ...(attr(slideXml, 'show') === '0' ? { hidden: true } : {}),
       ...(motion.transition ? { transition: motion.transition } : {}),
       ...(motion.animations.length > 0 ? { animations: motion.animations } : {}),
     });
@@ -1436,6 +1647,7 @@ export async function importPptxFile(file: File): Promise<ToolResult<ImportedDec
     DEFAULT_SECTION_NAME,
   );
   if (hasSections(importedSections)) doc.sections = importedSections;
+  if (importedComments.length > 0) doc.comments = importedComments;
 
   return {
     ok: true,

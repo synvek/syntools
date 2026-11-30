@@ -76,6 +76,8 @@ export interface SlideRibbonContext {
   insertTable: () => void;
   insertShape: (geom: ShapeGeometry) => void;
   pickImage: () => void;
+  /** 插入视频 / 音频（M2-1） */
+  pickMedia: () => void;
   openInsertPanel: (panel: 'shape' | 'chart' | 'icon' | 'formula') => void;
   openRightPanel: (tab: SlideRightTab) => void;
   present: () => void;
@@ -621,6 +623,7 @@ export function buildSlideRibbonTabs(ctx: SlideRibbonContext): RibbonTab[] {
           priority: 7,
           items: [
             item('image', t('tools.slide.insertImage'), 'image', ctx.pickImage),
+            item('media', t('tools.slide.insertMedia'), 'film', ctx.pickMedia, { size: 'small' }),
             item('table', t('tools.slide.insertTable'), 'table', ctx.insertTable),
             item('chart', t('tools.slide.insertChart'), 'chart', () =>
               ctx.openInsertPanel('chart'),

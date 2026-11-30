@@ -3,6 +3,8 @@ import {
   computeSnap,
   computeAlign,
   computeDistribute,
+  computeGapHints,
+  scaleDocForSize,
   unionBounds,
   normalizeAngle,
   containInto,
@@ -11,6 +13,7 @@ import {
   type AlignBox,
   type Guide,
 } from './core';
+import { createDoc, createTextElement } from './model/factory';
 
 describe('吸附对齐', () => {
   it('吸附到页面中心线', () => {
@@ -186,5 +189,113 @@ describe('对齐与分布', () => {
     expect(deltas[2].dy).toBe(0);
     expect(targets[1].y + deltas[1].dy).toBe(150);
     expect(deltas.every((item) => item.dx === 0)).toBe(true);
+  });
+});
+
+describe('页面尺寸调整', () => {
+  it('等比缩放内容并保持居中（16:9 → 4:3）', () => {
+    const doc = createDoc('resize');
+    const text = createTextElement(doc, 'hello');
+    doc.slides[0].elements = [text];
+
+    const scaled = scaleDocForSize(doc, 960, 720);
+    expect(scaled.width).toBe(960);
+    expect(scaled.height).toBe(720);
+
+    const after = scaled.slides[0].elements[0];
+    // Contain semantics: min(960/1280, 720/720) = 0.75
+    expect(after.width).toBe(Math.round(text.width * 0.75));
+    expect(after.height).toBe(Math.round(text.height * 0.75));
+    expect(after.x + after.width / 2).toBeCloseTo(960 / 2, 0);
+    expect(after.y + after.height / 2).toBeCloseTo(720 / 2, 0);
+  });
+
+  it('不修改原文档（纯函数）', () => {
+    const doc = createDoc('pure');
+    doc.slides[0].elements = [createTextElement(doc, 'x')];
+    const before = doc.slides[0].elements[0].width;
+
+    scaleDocForSize(doc, 960, 720);
+
+    expect(doc.width).toBe(1280);
+    expect(doc.height).toBe(720);
+    expect(doc.slides[0].elements[0].width).toBe(before);
+  });
+
+  it('母版与版式元素一起缩放', () => {
+    const doc = createDoc('master');
+    doc.masters[0].elements = [createTextElement(doc, 'm')];
+    doc.layouts[0].elements = [createTextElement(doc, 'l')];
+
+    const scaled = scaleDocForSize(doc, 640, 360);
+
+    expect(scaled.masters[0].elements[0].width).toBe(
+      Math.round(doc.masters[0].elements[0].width / 2),
+    );
+    expect(scaled.layouts[0].elements[0].width).toBe(
+      Math.round(doc.layouts[0].elements[0].width / 2),
+    );
+  });
+
+  it('A4 纵向切换到横向时内容不溢出', () => {
+    const doc = createDoc('a4', 'a4'); // 794×1123
+    doc.slides[0].elements = [
+      { ...createTextElement(doc, 'a4'), x: 0, y: 0, width: 794, height: 1123 },
+    ];
+
+    const scaled = scaleDocForSize(doc, 1123, 794);
+    const after = scaled.slides[0].elements[0];
+
+    expect(after.x).toBeGreaterThanOrEqual(0);
+    expect(after.y).toBeGreaterThanOrEqual(0);
+    expect(after.x + after.width).toBeLessThanOrEqual(1123);
+    expect(after.y + after.height).toBeLessThanOrEqual(794);
+  });
+});
+
+describe('拖动间距提示', () => {
+  const box = { x: 100, y: 100, width: 100, height: 60 };
+
+  it('右侧邻居给出水平间距', () => {
+    const hints = computeGapHints(box, [{ x: 250, y: 100, width: 100, height: 60 }]);
+    expect(hints).toHaveLength(1);
+    expect(hints[0].axis).toBe('x');
+    expect(hints[0].distance).toBe(50);
+    expect(hints[0].from.x).toBe(200);
+    expect(hints[0].to.x).toBe(250);
+  });
+
+  it('左侧邻居方向相反', () => {
+    const hints = computeGapHints(box, [{ x: 0, y: 100, width: 60, height: 60 }]);
+    expect(hints[0].distance).toBe(40);
+    expect(hints[0].from.x).toBe(100);
+    expect(hints[0].to.x).toBe(60);
+  });
+
+  it('垂直与水平各最多一条，取最近的那个', () => {
+    const hints = computeGapHints(box, [
+      { x: 400, y: 100, width: 50, height: 60 }, // 右侧 200，超限
+      { x: 250, y: 100, width: 50, height: 60 }, // 右侧 50
+      { x: 150, y: 120, width: 40, height: 20 }, // 完全落在 box 内，重叠忽略
+      { x: 100, y: 200, width: 100, height: 50 }, // 下方 40
+      { x: 100, y: 195, width: 100, height: 50 }, // 下方 35，更近
+    ]);
+
+    expect(hints).toHaveLength(2);
+    expect(hints.find((hint) => hint.axis === 'x')?.distance).toBe(50);
+    expect(hints.find((hint) => hint.axis === 'y')?.distance).toBe(35);
+  });
+
+  it('超过上限或相互重叠时不提示', () => {
+    expect(computeGapHints(box, [{ x: 1000, y: 100, width: 50, height: 60 }])).toHaveLength(0);
+    expect(computeGapHints(box, [{ x: 120, y: 120, width: 50, height: 40 }])).toHaveLength(0);
+  });
+
+  it('没有邻居时返回空数组', () => {
+    expect(computeGapHints(box, [])).toEqual([]);
+  });
+
+  it('自定义上限生效', () => {
+    expect(computeGapHints(box, [{ x: 250, y: 100, width: 50, height: 60 }], 20)).toHaveLength(0);
   });
 });

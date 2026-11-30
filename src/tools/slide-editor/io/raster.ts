@@ -93,3 +93,49 @@ export function disposeRaster(): void {
   layer = null;
   host = null;
 }
+
+/**
+ * Speaker notes → PNG for handout PDFs (M2-4).
+ *
+ * Rasterized rather than drawn with pdf-lib's standard fonts: Helvetica carries no CJK glyphs, so
+ * Chinese notes would print as boxes. A bitmap has no such limit and matches the slide bitmaps
+ * sitting next to it.
+ */
+export function renderNotesToDataUrl(
+  notes: string,
+  width: number,
+  height: number,
+): string | undefined {
+  if (typeof document === 'undefined') return undefined;
+  const text = notes.trim();
+  if (!text || width <= 0 || height <= 0) return undefined;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(width));
+  canvas.height = Math.max(1, Math.round(height));
+  const context = canvas.getContext('2d');
+  if (!context) return undefined;
+
+  const fontSize = Math.max(8, Math.round(canvas.height / 7));
+  const lineHeight = Math.round(fontSize * 1.3);
+  context.font = `${fontSize}px system-ui, -apple-system, sans-serif`;
+  context.fillStyle = '#374151';
+  context.textBaseline = 'top';
+
+  let line = '';
+  let y = 0;
+  for (const char of text) {
+    const candidate = line + char;
+    if (char === '\n' || context.measureText(candidate).width > canvas.width - 4) {
+      context.fillText(line, 2, y);
+      y += lineHeight;
+      line = char === '\n' ? '' : char;
+      // Remaining lines would be clipped anyway; stop before drawing outside the strip
+      if (y > canvas.height - lineHeight) return canvas.toDataURL('image/png');
+    } else {
+      line = candidate;
+    }
+  }
+  if (line && y <= canvas.height - lineHeight) context.fillText(line, 2, y);
+  return canvas.toDataURL('image/png');
+}

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { createDoc, createShapeElement, createSlide, createTextElement } from '../model/factory';
 import type { ShapeElement, TextElement } from '../model/types';
 import { exportPptx } from './export';
-import { importPptxFile } from './import';
+import { importPptxFile, percentAttr } from './import';
+import { parseXml } from './xml';
 
 /**
  * Import-side regressions found by the OOXML round-trip baseline
@@ -100,5 +101,27 @@ describe('导入：节（p14:sectionLst）', () => {
     expect(imported.ok).toBe(true);
     if (!imported.ok) return;
     expect(imported.value.doc.sections ?? []).toEqual([]);
+  });
+});
+
+describe('M2-2 图片光照百分比解析', () => {
+  it('百分号写法与千分比整数都归一到 -100~100', () => {
+    const [node] = parseXml(
+      '<a:lum bright="25%" contrast="20000" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"/>',
+    );
+    expect(percentAttr(node, 'bright')).toBe(25);
+    expect(percentAttr(node, 'contrast')).toBe(20);
+  });
+
+  it('没有百分号且不超过 100 时按百分比读（部分实现直接写整数）', () => {
+    const [node] = parseXml('<a:lum bright="-30" xmlns:a="x"/>');
+    expect(percentAttr(node, 'bright')).toBe(-30);
+  });
+
+  it('缺属性或非数字返回 undefined', () => {
+    const [node] = parseXml('<a:lum xmlns:a="x"/>');
+    expect(percentAttr(node, 'bright')).toBeUndefined();
+    const [bad] = parseXml('<a:lum bright="abc" xmlns:a="x"/>');
+    expect(percentAttr(bad, 'bright')).toBeUndefined();
   });
 });

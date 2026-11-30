@@ -3,7 +3,12 @@ import {
   DEFAULT_TRANSITION_DURATION,
   normalizeAnimationStep,
 } from '../model/animation';
-import type { AnimationEffect, AnimationStep, SlideTransition } from '../model/types';
+import type {
+  AnimationEffect,
+  AnimationStep,
+  SlideTransition,
+  SlideTransitionType,
+} from '../model/types';
 import {
   attr,
   childOf,
@@ -19,8 +24,9 @@ import {
 /**
  * `p:transition` / `p:timing` 回读（P2-5.5）。
  *
- * 只认模型真正能表达的子集：fade/push 切换 + fadeIn/flyIn 入场；其余一律**记进 `unsupported`
+ * 只认模型真正能表达的子集：6 种切换 + 4 种入场（M2-5）；其余一律**记进 `unsupported`
  * 交给保真报告**，不静默丢弃——"导入后动画没了但文档看着没问题"是最难被发现的一类降级。
+ * 擦除/拆分的**方向**不保留（模型里只有"从左擦除""水平拆分"一种），方向差异不单独报降级。
  *
  * 结构上容忍两种写法：PowerPoint 自己产出的 `seq > par > par > par` 深层嵌套，
  * 以及只有一层 `par` 的极简实现。效果节点统一按 `nodeType` 判定，不按嵌套层数判定。
@@ -35,6 +41,24 @@ export interface MotionImport {
 
 const SPEED_TO_MS: Record<string, number> = { fast: 200, med: 400, slow: 800 };
 
+/** `p:transition` 子元素名 → 模型里的切换类型；必须与 `write.ts` 的 `TRANSITION_EFFECT` 一一对应 */
+const TRANSITION_KINDS: readonly SlideTransitionType[] = [
+  'fade',
+  'push',
+  'wipe',
+  'split',
+  'cover',
+  'zoom',
+];
+
+/** PowerPoint 的 `presetID` → 入场效果；必须与 `write.ts` 的 `EFFECT_PRESET` 一一对应 */
+const PRESET_EFFECT: Record<number, AnimationEffect> = {
+  1: 'appear',
+  2: 'flyIn',
+  10: 'fadeIn',
+  22: 'wipeIn',
+};
+
 function transitionOf(slideXml: XmlNode, unsupported: string[]): SlideTransition | undefined {
   const transitionNode = childOf(slideXml, 'transition');
   if (!transitionNode) return undefined;
@@ -42,8 +66,8 @@ function transitionOf(slideXml: XmlNode, unsupported: string[]): SlideTransition
   const kind = localNameOf(effect);
   const duration = SPEED_TO_MS[attr(transitionNode, 'spd') ?? ''] ?? DEFAULT_TRANSITION_DURATION;
   const advanceOnClick = attr(transitionNode, 'advClick') !== '0';
-  if (kind === 'fade' || kind === 'push') {
-    return { type: kind, duration, advanceOnClick };
+  if (TRANSITION_KINDS.includes(kind as SlideTransitionType)) {
+    return { type: kind as SlideTransitionType, duration, advanceOnClick };
   }
   unsupported.push(`transition:${kind || 'unknown'}`);
   return undefined;
@@ -81,8 +105,8 @@ function effectOf(node: XmlNode, unsupported: string[]): AnimationEffect | undef
     return undefined;
   }
   const presetId = numAttr(node, 'presetID');
-  if (presetId === 10) return 'fadeIn';
-  if (presetId === 2) return 'flyIn';
+  const mapped = presetId === undefined ? undefined : PRESET_EFFECT[presetId];
+  if (mapped) return mapped;
   unsupported.push(presetId === undefined ? 'anim:noPreset' : `anim:preset${presetId}`);
   return undefined;
 }

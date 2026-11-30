@@ -137,18 +137,40 @@ describe('往返：自己导出的动画能读回', () => {
 });
 
 describe('降级必须进报告', () => {
-  it('不认识的切换（cover）不写 transition，但报告 transition:cover', () => {
-    const root = slideNode('<p:transition spd="fast"><p:cover/></p:transition>');
+  it('不认识的切换（dissolve）不写 transition，但报告 transition:dissolve', () => {
+    const root = slideNode('<p:transition spd="fast"><p:dissolve/></p:transition>');
     const motion = parseSlideMotion(root, new Map());
     expect(motion.transition).toBeUndefined();
-    expect(motion.unsupported).toContain('transition:cover');
+    expect(motion.unsupported).toContain('transition:dissolve');
   });
 
-  it('不认识的入场预设（presetID=22）记 anim:preset22', () => {
-    const root = slideNode(timingNode(leaf({ spid: '2', preset: 22 })));
+  it('不认识的入场预设（presetID=9）记 anim:preset9', () => {
+    const root = slideNode(timingNode(leaf({ spid: '2', preset: 9 })));
     const motion = parseSlideMotion(root, new Map([['2', 'el_a']]));
     expect(motion.animations).toHaveLength(0);
-    expect(motion.unsupported).toContain('anim:preset22');
+    expect(motion.unsupported).toContain('anim:preset9');
+  });
+
+  it('M2-5: 新增的 4 种切换与 2 种入场都能回读', () => {
+    for (const kind of ['wipe', 'split', 'cover', 'zoom'] as const) {
+      const root = slideNode(`<p:transition spd="med"><p:${kind}/></p:transition>`);
+      const motion = parseSlideMotion(root, new Map());
+      expect(motion.transition?.type).toBe(kind);
+      expect(motion.unsupported).toEqual([]);
+    }
+
+    const root = slideNode(
+      timingNode(leaf({ spid: '2', preset: 22 }) + leaf({ spid: '3', preset: 1 })),
+    );
+    const motion = parseSlideMotion(
+      root,
+      new Map([
+        ['2', 'el_a'],
+        ['3', 'el_b'],
+      ]),
+    );
+    expect(motion.unsupported).toEqual([]);
+    expect(motion.animations.map((step) => step.effect)).toEqual(['wipeIn', 'appear']);
   });
 
   it('退出/强调类动画记 anim:exit / anim:emph，不当成入场', () => {

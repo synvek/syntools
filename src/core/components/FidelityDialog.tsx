@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  fidelityScore,
   hasFidelityIssues,
   SEVERITY_ORDER,
   type FidelityReport,
@@ -57,10 +58,13 @@ export function FidelityDialog({
           <h2 className="text-sm font-semibold text-gray-800 dark:text-gray-100">
             {t('common.fidelityTitle')}
           </h2>
-          <span className="text-[12px] text-gray-500 dark:text-gray-400">
-            {report.operation === 'import'
-              ? t('common.fidelityImport')
-              : t('common.fidelityExport')}
+          <span className="flex items-baseline gap-2 text-[12px] text-gray-500 dark:text-gray-400">
+            <span>{t('common.fidelityScore', { score: fidelityScore(report) })}</span>
+            <span>
+              {report.operation === 'import'
+                ? t('common.fidelityImport')
+                : t('common.fidelityExport')}
+            </span>
           </span>
         </header>
 

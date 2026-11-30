@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { detectImageMime, extensionForMime, measureImageSize, mimeFromFilename } from './media';
+import {
+  detectImageMime,
+  detectMediaMime,
+  extensionForMime,
+  measureImageSize,
+  mediaKind,
+  mediaKindOfMime,
+  mimeFromFilename,
+} from './media';
 import type { MediaAsset } from './types';
 
 /**
@@ -96,5 +104,46 @@ describe('media type detection', () => {
     expect(extensionForMime('image/jpeg')).toBe('jpeg');
     expect(extensionForMime('image/webp')).toBe('png');
     expect(extensionForMime('image/heic')).toBe('png');
+  });
+});
+
+/** M2-1：音视频与图片共用一条媒体链路，但 kind / 扩展名 / 字节签名必须区分清楚 */
+describe('media kind and A/V signatures', () => {
+  it('prefers the persisted kind and falls back to the mime prefix', () => {
+    expect(mediaKind({ mime: 'video/mp4', kind: 'video' })).toBe('video');
+    expect(mediaKind({ mime: 'image/png' })).toBe('image');
+    expect(mediaKind({ mime: 'audio/mpeg' })).toBe('audio');
+    expect(mediaKindOfMime('video/webm')).toBe('video');
+    expect(mediaKindOfMime('application/octet-stream')).toBe('image');
+  });
+
+  it('detects mp4 / m4a / webm / mp3 / wav / ogg by signature', () => {
+    const mp4 = Uint8Array.from([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
+    expect(detectMediaMime(mp4)).toBe('video/mp4');
+    const m4a = Uint8Array.from([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x4d, 0x34, 0x41, 0x20]);
+    expect(detectMediaMime(m4a)).toBe('audio/mp4');
+    expect(detectMediaMime(Uint8Array.from([0x1a, 0x45, 0xdf, 0xa3, 0x01]))).toBe('video/webm');
+    expect(detectMediaMime(Uint8Array.from([0x49, 0x44, 0x33, 0x04]))).toBe('audio/mpeg');
+    expect(
+      detectMediaMime(
+        Uint8Array.from([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45]),
+      ),
+    ).toBe('audio/wav');
+    expect(detectMediaMime(Uint8Array.from([0x4f, 0x67, 0x67, 0x53, 0]))).toBe('audio/ogg');
+  });
+
+  it('never reports an A/V container as an image', () => {
+    const mp4 = Uint8Array.from([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
+    expect(detectImageMime(mp4)).toBeUndefined();
+    expect(detectMediaMime(mp4)).toBe('video/mp4');
+  });
+
+  it('maps A/V mimes to their container extensions', () => {
+    expect(extensionForMime('video/mp4')).toBe('mp4');
+    expect(extensionForMime('video/webm')).toBe('webm');
+    expect(extensionForMime('audio/mpeg')).toBe('mp3');
+    expect(extensionForMime('audio/mp4')).toBe('m4a');
+    expect(mimeFromFilename('clip.MP4')).toBe('video/mp4');
+    expect(mimeFromFilename('voice.mp3')).toBe('audio/mpeg');
   });
 });

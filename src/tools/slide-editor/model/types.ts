@@ -7,6 +7,7 @@
 
 import type { CommentThread } from '../../../core/comments/model';
 import type { ShapeGeometry } from '../../../core/drawing/geometry';
+import type { ElementAction } from './action';
 import type { PatternPreset } from './patterns';
 
 /** Background/fill with no paint */
@@ -219,10 +220,14 @@ interface ElementBase {
   hyperlink?: string;
   /**
    * Internal jump target (S6.3): the id of another slide. Used by summary pages, where each tile
-   * jumps to its section. Presentation mode follows it on click; export cannot express it as a plain
-   * hyperlink, so the export report says so instead of silently shipping a dead tile.
+   * jumps to its section. Presentation mode follows it on click.
+   *
+   * M2-6 起统一走 `action`（`{ type: 'slide' }`），这里保留是因为模板与旧 `.sld` 仍在写；
+   * 读取一律通过 `actionOf()`，它按 `action` > `linkToSlideId` > `hyperlink` 的优先级解析。
    */
   linkToSlideId?: string;
+  /** 单击动作（M2-6）：跳转页 / 导航 / 播放媒体 / 打开链接，导出与放映共用同一份口径 */
+  action?: ElementAction;
   /** Shadow */
   shadow?: ShadowStyle;
   /** Outer glow (P2-S3) */
@@ -249,14 +254,62 @@ export interface ShapeElement extends ElementBase {
   body?: TextBody;
 }
 
+/**
+ * 图片裁剪形状（M2-2）：值就是 DrawingML 的 `a:prstGeom prst`，
+ * 只收录能用多边形稳定近似、且导出成"图片填充形状"后视觉等价的几种。
+ */
+export type ImageClipShape = 'ellipse' | 'roundRect' | 'triangle' | 'diamond' | 'hexagon';
+
 export interface ImageElement extends ElementBase {
   type: 'image';
   /** Points to SlideDoc.media */
   mediaId: string;
   /** Crop ratios 0~1 (fraction cropped from left/top/right/bottom) */
   crop?: { left: number; top: number; right: number; bottom: number };
+  /**
+   * 色调调整（M2-2）：-100 ~ 100，0 = 原样。
+   * 对应 DrawingML `a:lum` 的 `bright` / `contrast`，所以只放这两个能双向表达的值——
+   * 饱和度在 OOXML 里没有等价节点，加了就变成"只在屏幕上生效"。
+   */
+  adjust?: { brightness?: number; contrast?: number };
+  /** 裁剪为形状（M2-2）；缺省 = 矩形 */
+  clipShape?: ImageClipShape;
   cornerRadius?: number;
   stroke?: Stroke;
+}
+
+/**
+ * 媒体播放触发方式（M2-1）。
+ *
+ * - `click`：单击播放（导出后在 PowerPoint 里也是点一下才播）
+ * - `auto`：进入该页自动播放
+ * - `across`：跨幻灯片播放。本地放映与导出都退化为 `auto`（单页宿主没有"上一页继续"的图层，
+ *   导出侧也不写 `p:timing` 的媒体节点），差异记录在计划的 M2-1 偏差里。
+ */
+export type MediaPlayTrigger = 'click' | 'auto' | 'across';
+
+/**
+ * 视频元素（M2-1）：字节放在 `SlideDoc.media`，元素只保存 `mediaId` 与播放参数。
+ *
+ * `posterMediaId` 是封面图；缺省时导出用内置 1×1 透明 PNG 兜底（`a:blip` 是 `p:pic` 的必需子元素）。
+ */
+export interface VideoElement extends ElementBase {
+  type: 'video';
+  mediaId: string;
+  posterMediaId?: string;
+  playTrigger?: MediaPlayTrigger;
+  loop?: boolean;
+  /** 0~100，缺省 100（仅本地放映生效；导出不写音量节点） */
+  volume?: number;
+}
+
+/** 音频元素（M2-1）：画布上是一条带图标的占位条，导出为 PowerPoint 的音频图标 */
+export interface AudioElement extends ElementBase {
+  type: 'audio';
+  mediaId: string;
+  playTrigger?: MediaPlayTrigger;
+  loop?: boolean;
+  volume?: number;
 }
 
 /** Arrow head/tail style (DrawingML `a:headEnd` / `a:tailEnd`). */
@@ -289,6 +342,14 @@ export interface LineElement extends ElementBase {
   route?: 'straight' | 'elbow';
 }
 
+/**
+ * 单元格某条边：颜色字符串 = 该边用这个颜色；`null` = 显式不画这条边；缺省 = 沿用 `TableElement.borderColor`。
+ *
+ * 语义与 PowerPoint 一致：边框属于单元格，共享边由两侧各自决定。所以删掉左邻的右边框后，
+ * 这条线仍会因为本格的左边框存在而可见——要彻底去掉必须两侧都删。
+ */
+export type TableCellBorders = Partial<Record<'top' | 'right' | 'bottom' | 'left', string | null>>;
+
 export interface TableCell {
   text: string;
   fill?: string;
@@ -299,6 +360,8 @@ export interface TableCell {
   valign?: VAlign;
   colSpan?: number;
   rowSpan?: number;
+  /** 逐边边框（M2-3）；未列出的边沿用表格统一边框色 */
+  borders?: TableCellBorders;
   /**
    * Cells covered by a merge (DrawingML hMerge / vMerge="1").
    * OOXML requires these cells to still exist (they just don't paint content), so the model keeps
@@ -309,6 +372,12 @@ export interface TableCell {
   coveredBy?: 'h' | 'v';
 }
 
+/**
+ * 表格配色方案（M2-3）。只决定"没有被单元格显式覆盖"的底色 / 字色 / 边框色，
+ * 具体色值在 `model/tableStyle.ts`，导入的 pptx 没有这个概念时按 `office` 处理。
+ */
+export type TableStyleId = 'office' | 'accent' | 'grid' | 'minimal' | 'sand' | 'dark';
+
 export interface TableElement extends ElementBase {
   type: 'table';
   rows: TableCell[][];
@@ -318,6 +387,8 @@ export interface TableElement extends ElementBase {
   headerRow?: boolean;
   bandRow?: boolean;
   borderColor?: string;
+  /** 配色方案；缺省按 `office` 渲染与导出 */
+  style?: TableStyleId;
 }
 
 /**
@@ -397,6 +468,8 @@ export type SlideElement =
   | TextElement
   | ShapeElement
   | ImageElement
+  | VideoElement
+  | AudioElement
   | LineElement
   | TableElement
   | GroupElement
@@ -405,8 +478,12 @@ export type SlideElement =
   | FormulaElement
   | IconElement;
 
-/** 页面切换效果（P2-5）：只做淡出/推入，其余在导入时降级为"无"并进保真提示 */
-export type SlideTransitionType = 'none' | 'fade' | 'push';
+/**
+ * 页面切换效果（P2-5 / M2-5）：淡出 / 推入 / 擦除 / 拆分 / 覆盖 / 缩放。
+ * 这六种都能直接映射到 ECMA-376 的标准 `p:transition` 子元素，播放层也各有等价实现；
+ * 其余效果导入时降级为"无"并进保真提示。
+ */
+export type SlideTransitionType = 'none' | 'fade' | 'push' | 'wipe' | 'split' | 'cover' | 'zoom';
 
 export interface SlideTransition {
   type: SlideTransitionType;
@@ -415,8 +492,11 @@ export interface SlideTransition {
   advanceOnClick: boolean;
 }
 
-/** 入场效果：只做淡入/飞入，避免"模型说有、播放不出来" */
-export type AnimationEffect = 'fadeIn' | 'flyIn';
+/**
+ * 入场效果（M2-5）：淡入 / 飞入 / 擦除 / 出现。
+ * `appear` 没有补间（PowerPoint 里就是"瞬间出现"），播放层与 `p:timing` 都按"只置可见"处理。
+ */
+export type AnimationEffect = 'fadeIn' | 'flyIn' | 'wipeIn' | 'appear';
 
 /** 触发方式：单击 / 与上一动画同时 / 上一动画之后 */
 export type AnimationTrigger = 'onClick' | 'withPrevious' | 'afterPrevious';
@@ -439,6 +519,11 @@ export interface Slide {
   background?: SlideBackground;
   elements: SlideElement[];
   notes?: string;
+  /**
+   * Hidden slide: still in the deck, still editable, but skipped when presenting and when printing
+   * (PowerPoint's `p:sld@show="0"`). A missing field means visible.
+   */
+  hidden?: boolean;
   /** 页面切换；缺省表示无切换 */
   transition?: SlideTransition;
   /** 入场动画，按顺序播放（顺序即动画窗格里的次序） */
@@ -484,6 +569,13 @@ export interface MediaAsset {
   bytes?: Uint8Array;
   /** Runtime-resolved objectURL (not persisted) */
   url?: string;
+  /**
+   * 媒体类型（M2-1，schema v6）。
+   *
+   * 旧文档没有这个字段，读取侧统一用 `mediaKind()` 判定（缺省按 `mime` 前缀推断），
+   * 迁移只做一次固化，不作为唯一判据。
+   */
+  kind?: 'image' | 'video' | 'audio';
 }
 
 /**

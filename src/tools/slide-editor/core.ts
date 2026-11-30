@@ -363,3 +363,86 @@ export function sanitizeFilename(name: string): string {
 export function buildExportFilename(title: string, ext: 'pptx' | 'pdf' | 'png' | 'sld'): string {
   return `${sanitizeFilename(title)}.${ext}`;
 }
+
+/* ----------------------------- Spacing hints ----------------------------- */
+
+/** One "this gap is N px" annotation shown while dragging (M1-2) */
+export interface GapHint {
+  axis: 'x' | 'y';
+  /** Gap length in page pixels */
+  distance: number;
+  from: { x: number; y: number };
+  to: { x: number; y: number };
+  labelX: number;
+  labelY: number;
+}
+
+/** Only gaps a person would actually read: positive and close enough to be actionable */
+const GAP_HINT_LIMIT = 140;
+
+function overlapSize(aStart: number, aSize: number, bStart: number, bSize: number): number {
+  return Math.min(aStart + aSize, bStart + bSize) - Math.max(aStart, bStart);
+}
+
+/**
+ * Nearest horizontal and vertical gap between the dragged box and its neighbours.
+ *
+ * At most one hint per axis (the smallest positive gap): four numbers at once is noise rather than
+ * help. Zero or negative gaps mean the boxes overlap, so they are skipped.
+ */
+export function computeGapHints(
+  box: AlignBox,
+  others: AlignBox[],
+  limit = GAP_HINT_LIMIT,
+): GapHint[] {
+  let horizontal: GapHint | null = null;
+  let vertical: GapHint | null = null;
+
+  for (const other of others) {
+    // A horizontal gap is only meaningful when the boxes share a vertical band
+    const verticalOverlap = overlapSize(box.y, box.height, other.y, other.height);
+    if (verticalOverlap > 0) {
+      const gapRight = other.x - (box.x + box.width);
+      const gapLeft = box.x - (other.x + other.width);
+      const gap = gapRight > 0 ? gapRight : gapLeft > 0 ? gapLeft : 0;
+      if (gap > 0 && gap <= limit && (!horizontal || gap < horizontal.distance)) {
+        const y = Math.max(box.y, other.y) + verticalOverlap / 2;
+        const fromX = gapRight > 0 ? box.x + box.width : box.x;
+        const toX = gapRight > 0 ? other.x : other.x + other.width;
+        horizontal = {
+          axis: 'x',
+          distance: gap,
+          from: { x: fromX, y },
+          to: { x: toX, y },
+          labelX: (fromX + toX) / 2,
+          labelY: y,
+        };
+      }
+    }
+
+    const horizontalOverlap = overlapSize(box.x, box.width, other.x, other.width);
+    if (horizontalOverlap > 0) {
+      const gapDown = other.y - (box.y + box.height);
+      const gapUp = box.y - (other.y + other.height);
+      const gap = gapDown > 0 ? gapDown : gapUp > 0 ? gapUp : 0;
+      if (gap > 0 && gap <= limit && (!vertical || gap < vertical.distance)) {
+        const x = Math.max(box.x, other.x) + horizontalOverlap / 2;
+        const fromY = gapDown > 0 ? box.y + box.height : box.y;
+        const toY = gapDown > 0 ? other.y : other.y + other.height;
+        vertical = {
+          axis: 'y',
+          distance: gap,
+          from: { x, y: fromY },
+          to: { x, y: toY },
+          labelX: x,
+          labelY: (fromY + toY) / 2,
+        };
+      }
+    }
+  }
+
+  const hints: GapHint[] = [];
+  if (horizontal) hints.push(horizontal);
+  if (vertical) hints.push(vertical);
+  return hints;
+}

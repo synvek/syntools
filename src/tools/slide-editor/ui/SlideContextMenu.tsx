@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@/core/components/Icon';
 import { Z_CONTEXT_MENU } from '@/core/components/ribbon/ribbonTheme';
+import { DIAGRAM_TEMPLATES } from '../model/diagram';
 import { sectionStartingAt } from '../model/sections';
 import { containerElements, useSlideStore } from '../store';
 
@@ -49,7 +50,6 @@ export function SlideContextMenu({
   const masterKind = useSlideStore((s) => s.masterKind);
   const masterIndex = useSlideStore((s) => s.masterIndex);
   const selection = useSlideStore((s) => s.selection);
-  const clipboard = useSlideStore((s) => s.clipboard);
   const gridSnap = useSlideStore((s) => s.gridSnap);
   const showRulers = useSlideStore((s) => s.showRulers);
 
@@ -124,6 +124,8 @@ export function SlideContextMenu({
   const canEditText =
     Boolean(onEditText) && (hit?.type === 'text' || (hit?.type === 'shape' && Boolean(hit.body)));
   const canUngroup = picked.some((element) => element.type === 'group');
+  /** M2-7: only a placeholder box can be swapped for a diagram; charts/formulas keep their own panel */
+  const diagramTarget = hit?.type === 'placeholder' ? hit : undefined;
   const allLocked = hasSelection && picked.every((element) => element.locked);
   const allHidden = hasSelection && picked.every((element) => element.visible === false);
 
@@ -148,19 +150,25 @@ export function SlideContextMenu({
             label={t('tools.slide.cut')}
             hint="Ctrl+X"
             disabled={!hasSelection}
-            onClick={run(() => store().cutSelected())}
+            onClick={run(() => {
+              // Read the selection before removing it
+              void store().copySelectionToSystem();
+              store().cutSelected();
+            })}
           />
           <Row
             label={t('common.copy')}
             hint="Ctrl+C"
             disabled={!hasSelection}
-            onClick={run(() => store().copySelected())}
+            onClick={run(() => {
+              store().copySelected();
+              void store().copySelectionToSystem();
+            })}
           />
           <Row
             label={t('tools.slide.paste')}
             hint="Ctrl+V"
-            disabled={clipboard.length === 0}
-            onClick={run(() => store().pasteClipboard())}
+            onClick={run(() => void store().pasteSmart())}
           />
           <Row
             label={t('tools.slide.duplicateElement')}
@@ -261,6 +269,28 @@ export function SlideContextMenu({
             </>
           ) : null}
 
+          {/* M2-7: SmartArt/未支持对象导入后是虚线占位框，这里给出 6 套可编辑图示作为替代 */}
+          {diagramTarget ? (
+            <>
+              <Separator />
+              <div
+                className="px-2 pb-1 pt-1.5 text-[10px] font-medium uppercase tracking-wide text-gray-400 dark:text-gray-500"
+                aria-hidden="true"
+              >
+                {t('tools.slide.diagramTitle')}
+              </div>
+              {DIAGRAM_TEMPLATES.map((template) => (
+                <Row
+                  key={template.id}
+                  label={t(`tools.slide.${template.labelKey}`)}
+                  onClick={run(() =>
+                    store().replacePlaceholderWithDiagram(diagramTarget.id, template.id),
+                  )}
+                />
+              ))}
+            </>
+          ) : null}
+
           <Separator />
           <Row
             label={t('tools.slide.deleteElement')}
@@ -277,8 +307,7 @@ export function SlideContextMenu({
           <Row
             label={t('tools.slide.paste')}
             hint="Ctrl+V"
-            disabled={clipboard.length === 0}
-            onClick={run(() => store().pasteClipboard())}
+            onClick={run(() => void store().pasteSmart())}
           />
           <Row
             label={t('tools.slide.selectAll')}

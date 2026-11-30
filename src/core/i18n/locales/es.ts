@@ -63,6 +63,7 @@ const es = {
   },
   common: {
     fidelityTitle: 'Informe de fidelidad',
+    fidelityScore: 'Fidelidad {{score}}/100',
     fidelityImport: 'Importar',
     fidelityExport: 'Exportar',
     fidelityInfo: 'Info',

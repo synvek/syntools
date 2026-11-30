@@ -1,5 +1,5 @@
 import Konva from 'konva';
-import type { Guide } from '../core';
+import type { GapHint, Guide } from '../core';
 
 /**
  * Canvas overlays: transform handles (Transformer), alignment guides, marquee rect.
@@ -164,4 +164,50 @@ export function updateMarquee(
     return;
   }
   rect.setAttrs({ ...box, visible: true });
+}
+
+/**
+ * Spacing hints (M1-2): a dashed segment plus the gap length in page pixels.
+ *
+ * Sizes are divided by the canvas scale so the annotation keeps a constant on-screen size — a label
+ * that grows with zoom stops being a hint and starts covering the content.
+ */
+export function drawGapHints(layer: Konva.Layer, hints: GapHint[], scale: number): void {
+  clearGapHints(layer);
+  if (hints.length === 0) return;
+  const safeScale = scale > 0 ? scale : 1;
+  const group = new Konva.Group({ name: 'gapHints', listening: false });
+  for (const hint of hints) {
+    group.add(
+      new Konva.Line({
+        points: [hint.from.x, hint.from.y, hint.to.x, hint.to.y],
+        stroke: '#F59E0B',
+        strokeWidth: 1 / safeScale,
+        dash: [3 / safeScale, 3 / safeScale],
+        listening: false,
+      }),
+    );
+    const text = new Konva.Text({
+      x: hint.labelX,
+      y: hint.labelY,
+      text: `${Math.round(hint.distance)}`,
+      fontSize: 10 / safeScale,
+      fontFamily: 'system-ui, sans-serif',
+      fill: '#B45309',
+      stroke: '#FFFFFF',
+      strokeWidth: 3 / safeScale,
+      fillAfterStrokeEnabled: true,
+      listening: false,
+    });
+    text.offsetX(text.width() / 2);
+    text.offsetY(text.height() / 2);
+    group.add(text);
+  }
+  layer.add(group);
+  layer.batchDraw();
+}
+
+export function clearGapHints(layer: Konva.Layer): void {
+  layer.find('.gapHints').forEach((node) => node.destroy());
+  layer.batchDraw();
 }

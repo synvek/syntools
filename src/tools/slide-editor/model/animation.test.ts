@@ -29,7 +29,7 @@ function step(overrides: Partial<AnimationStep> & { id: string }): AnimationStep
 }
 
 describe('normalizeTransition', () => {
-  it('keeps fade/push and drops none or garbage', () => {
+  it('keeps every supported transition and drops none or garbage', () => {
     expect(normalizeTransition({ type: 'fade', duration: 300 })).toEqual({
       type: 'fade',
       duration: 300,
@@ -43,7 +43,17 @@ describe('normalizeTransition', () => {
     // 用户选"无"时不该在文档里留下一个 type:none 的对象
     expect(normalizeTransition({ type: 'none' })).toBeUndefined();
     expect(normalizeTransition(null)).toBeUndefined();
-    expect(normalizeTransition({ type: 'wipe' })).toBeUndefined();
+    expect(normalizeTransition({ type: 'dissolve' })).toBeUndefined();
+  });
+
+  it('M2-5: 新增的 wipe / split / cover / zoom 都能规范化', () => {
+    for (const type of ['wipe', 'split', 'cover', 'zoom'] as const) {
+      expect(normalizeTransition({ type, duration: 500 })).toEqual({
+        type,
+        duration: 500,
+        advanceOnClick: true,
+      });
+    }
   });
 
   it('clamps the duration into a playable range', () => {
@@ -78,6 +88,14 @@ describe('normalizeAnimationSteps', () => {
   it('is tolerant of non-array input', () => {
     expect(normalizeAnimationSteps(undefined)).toEqual([]);
     expect(normalizeAnimationSteps({})).toEqual([]);
+  });
+
+  it('M2-5: wipeIn / appear 是合法入场效果', () => {
+    const steps = normalizeAnimationSteps([
+      { id: 'w', elementId: 'el-1', effect: 'wipeIn' },
+      { id: 'a', elementId: 'el-2', effect: 'appear' },
+    ]);
+    expect(steps.map((item) => item.effect)).toEqual(['wipeIn', 'appear']);
   });
 });
 

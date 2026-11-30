@@ -7,10 +7,14 @@ import {
   ptToHundredthsPt,
 } from '../../../core/drawing/geometry';
 import { buildTimeline } from '../model/animation';
+import { edgeColorOf, tableStyleOf } from '../model/tableStyle';
 import type {
+  AnimationEffect,
   AnimationStep,
+  AudioElement,
   Fill,
   GlowStyle,
+  ImageClipShape,
   InnerShadowStyle,
   LineElement,
   Paragraph,
@@ -21,11 +25,14 @@ import type {
   SlideBackground,
   SlideElement,
   SlideTransition,
+  SlideTransitionType,
   Stroke,
+  TableCell,
   TableElement,
   TextAlign,
   TextBody,
   TextElement,
+  VideoElement,
 } from '../model/types';
 import { escapeXml } from './templates';
 // P3-1.0: geometry strings come from the kernel so docx (wps:wsp) and xlsx (xdr:sp) share them
@@ -60,6 +67,34 @@ function shapeIdFor(elementId: string | undefined): number {
 export function resetShapeIds(): void {
   idSeq = 1;
   shapeIdByElement.clear();
+  elementLinks = undefined;
+}
+
+/**
+ * M2-6：`a:hlinkClick` 是 `cNvPr` 的**子元素**，不是属性。
+ *
+ * 关系与 action 分开存：外部链接需要 `r:id`（指向 hyperlink 关系），
+ * 跳转页需要 `r:id` + `action="ppaction://hlinksldjump"`，
+ * 而「下一页/上一页」这类导航只有 `action="ppaction://hlinkshowjump?jump=…"`、不需要关系。
+ */
+export interface ElementLink {
+  rId?: string;
+  action?: string;
+}
+
+let elementLinks: Map<string, ElementLink> | undefined;
+
+/** 导出每页前调用；与 `resetShapeIds` 一样是"一次导出一份全局状态"的既有模式 */
+export function setElementLinks(links?: Map<string, ElementLink>): void {
+  elementLinks = links;
+}
+
+function cNvPrXml(elementId: string | undefined, id: number, name: string): string {
+  const link = elementId ? elementLinks?.get(elementId) : undefined;
+  const head = `<p:cNvPr id="${id}" name="${escapeXml(name)}"`;
+  if (!link) return `${head}/>`;
+  const attrs = `${link.rId ? ` r:id="${link.rId}"` : ''}${link.action ? ` action="${escapeXml(link.action)}"` : ''}`;
+  return `${head}><a:hlinkClick${attrs}/></p:cNvPr>`;
 }
 
 /** cNvPr id already assigned to an element, or undefined when it wasn't written (hidden/deleted) */
@@ -73,7 +108,8 @@ export function shapeIdOf(elementId: string): number | undefined {
  * `p:transition` / `p:timing` 是 `pptxgenjs` 完全没有的部分（它不写动画），
  * 因此这两块由手写通道产出：`slideXml` 在 `p:clrMapOvr` 之后按 ECMA-376 的顺序追加。
  *
- * 只写模型里真实存在的两种切换（fade / push）与两种入场（fadeIn / flyIn）。
+ * 只写模型里真实存在的切换与入场（M2-5 后是 6 种切换 + 4 种入场），每一种都同时有播放层实现，
+ * 否则就回到"模型说有、播放不出来"的老问题。
  * 元素用 `spid` 指向 `p:cNvPr id`，所以动画必须落在**同一次导出**里已经分配过 id 的元素上；
  * 隐藏元素不参与导出，它们的动画在这里一并丢弃（不产生指向不存在形状的 timing 节点）。
  */
@@ -89,15 +125,40 @@ function transitionSpeed(duration: number): 'fast' | 'med' | 'slow' {
   return 'slow';
 }
 
+/**
+ * 切换类型 → `p:transition` 子元素。全部是 ECMA-376 标准节点，PowerPoint 打开即可识别；
+ * `dir` / `orient` 取值与本工具播放层的方向保持一致（从左进入 / 水平拆分 / 由内放大）。
+ */
+const TRANSITION_EFFECT: Record<Exclude<SlideTransitionType, 'none'>, string> = {
+  fade: '<p:fade/>',
+  push: '<p:push dir="l"/>',
+  wipe: '<p:wipe dir="l"/>',
+  split: '<p:split orient="horz"/>',
+  cover: '<p:cover dir="l"/>',
+  zoom: '<p:zoom dir="in"/>',
+};
+
 export function transitionXml(transition?: SlideTransition): string {
   if (!transition || transition.type === 'none') return '';
-  const effect = transition.type === 'push' ? '<p:push dir="l"/>' : '<p:fade/>';
+  const effect = TRANSITION_EFFECT[transition.type];
   const advClick = transition.advanceOnClick ? '1' : '0';
   return `<p:transition spd="${transitionSpeed(transition.duration)}" advClick="${advClick}">${effect}</p:transition>`;
 }
 
 /** 飞入的起始偏移（相对形状宽度的比例）；PowerPoint 自带 Fly In 的观感约 1/4 页宽 */
 const FLY_START_FORMULA = '#ppt_x-0.25';
+
+/**
+ * 入场效果 → (`presetID`, `presetSubtype`)。数值取自 PowerPoint 自产文件，导入侧 `timingImport.ts`
+ * 用同一张表回读，两边必须一起改，否则往返会静默丢效果。
+ */
+const EFFECT_PRESET: Record<AnimationEffect, { presetId: number; presetSubtype: number }> = {
+  fadeIn: { presetId: 10, presetSubtype: 0 },
+  flyIn: { presetId: 2, presetSubtype: 4 },
+  /** Wipe 的 subtype 4 = 从左擦除，与播放层的 clip 方向一致 */
+  wipeIn: { presetId: 22, presetSubtype: 4 },
+  appear: { presetId: 1, presetSubtype: 0 },
+};
 
 /**
  * `p:timing`：把 `buildTimeline` 的「单击分组」翻译成 mainSeq 下的 par 树。
@@ -121,29 +182,34 @@ export function timingXml(animations?: readonly AnimationStep[]): string {
 
   const leafXml = (step: AnimationStep, start: number, nodeType: string): string => {
     const spid = shapeIdOf(step.elementId) as number;
-    const effect =
-      step.effect === 'flyIn'
-        ? { presetId: 2, presetSubtype: 4 }
-        : { presetId: 10, presetSubtype: 0 };
+    const effect = EFFECT_PRESET[step.effect];
     const set =
       `<p:set><p:cBhvr><p:cTn id="${nextId()}" dur="1" fill="hold">` +
       '<p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>' +
       `<p:tgtEl><p:spTgt spid="${spid}"/></p:tgtEl>` +
       '<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst>' +
       '</p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>';
-    // 飞入靠位移表达，再叠一层淡入会与 PowerPoint 的 Fly In 不一致；淡入才写 animEffect
-    const motion =
-      step.effect === 'flyIn'
-        ? '<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base">' +
-          `<p:cTn id="${nextId()}" dur="${step.duration}" fill="hold"/>` +
-          `<p:tgtEl><p:spTgt spid="${spid}"/></p:tgtEl>` +
-          '<p:attrNameLst><p:attrName>ppt_x</p:attrName></p:attrNameLst></p:cBhvr>' +
-          `<p:tavLst><p:tav tm="0"><p:val><p:strVal val="${FLY_START_FORMULA}"/></p:val></p:tav></p:tavLst>` +
-          '</p:anim>'
-        : '<p:animEffect transition="in" filter="fade"><p:cBhvr>' +
-          `<p:cTn id="${nextId()}" dur="${step.duration}"/>` +
-          `<p:tgtEl><p:spTgt spid="${spid}"/></p:tgtEl>` +
-          '</p:cBhvr></p:animEffect>';
+    // 每种效果只写它自己的那一种补间：飞入靠位移，再叠淡入会与 PowerPoint 的 Fly In 不一致；
+    // appear 没有补间（上面的 set 已经让它可见），多写一个 animEffect 反而会让它变成"淡入"。
+    let motion: string;
+    if (step.effect === 'appear') {
+      motion = '';
+    } else if (step.effect === 'flyIn') {
+      motion =
+        '<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base">' +
+        `<p:cTn id="${nextId()}" dur="${step.duration}" fill="hold"/>` +
+        `<p:tgtEl><p:spTgt spid="${spid}"/></p:tgtEl>` +
+        '<p:attrNameLst><p:attrName>ppt_x</p:attrName></p:attrNameLst></p:cBhvr>' +
+        `<p:tavLst><p:tav tm="0"><p:val><p:strVal val="${FLY_START_FORMULA}"/></p:val></p:tav></p:tavLst>` +
+        '</p:anim>';
+    } else {
+      const filter = step.effect === 'wipeIn' ? 'wipe(left)' : 'fade';
+      motion =
+        `<p:animEffect transition="in" filter="${filter}"><p:cBhvr>` +
+        `<p:cTn id="${nextId()}" dur="${step.duration}"/>` +
+        `<p:tgtEl><p:spTgt spid="${spid}"/></p:tgtEl>` +
+        '</p:cBhvr></p:animEffect>';
+    }
     return (
       '<p:par>' +
       `<p:cTn id="${nextId()}" presetID="${effect.presetId}" presetClass="entr" ` +
@@ -476,7 +542,7 @@ function shapeXml(
 ): string {
   const id = shapeIdFor(element.id);
   const parts = [
-    `<p:nvSpPr><p:cNvPr id="${id}" name="${escapeXml(element.name ?? `Shape ${id}`)}"/><p:cNvSpPr/>`,
+    `<p:nvSpPr>${cNvPrXml(element.id, id, element.name ?? `Shape ${id}`)}<p:cNvSpPr/>`,
     element.placeholder
       ? `<p:nvPr><p:ph type="${escapeXml(element.placeholder.kind)}"${element.placeholder.index ? ` idx="${escapeXml(element.placeholder.index)}"` : ''}/></p:nvPr>`
       : '<p:nvPr/>',
@@ -491,7 +557,7 @@ function textXml(element: TextElement, relMap?: Map<string, string>): string {
   const id = shapeIdFor(element.id);
   return [
     '<p:sp>',
-    `<p:nvSpPr><p:cNvPr id="${id}" name="${escapeXml(element.name ?? `Text ${id}`)}"/><p:cNvSpPr txBox="1"/>`,
+    `<p:nvSpPr>${cNvPrXml(element.id, id, element.name ?? `Text ${id}`)}<p:cNvSpPr txBox="1"/>`,
     element.placeholder
       ? `<p:nvPr><p:ph type="${escapeXml(element.placeholder.kind)}"${element.placeholder.index ? ` idx="${escapeXml(element.placeholder.index)}"` : ''}/></p:nvPr>`
       : '<p:nvPr/>',
@@ -500,6 +566,12 @@ function textXml(element: TextElement, relMap?: Map<string, string>): string {
     textBodyXml(element.body, 'p'),
     '</p:sp>',
   ].join('');
+}
+
+/** 把 -100~100 的调整值夹到合法区间并取整；缺省 / 非数字 = 0（原样） */
+function clampAdjust(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value)) return 0;
+  return Math.max(-100, Math.min(100, Math.round(value)));
 }
 
 function imageXml(
@@ -514,6 +586,8 @@ function imageXml(
     opacity?: number;
     stroke?: Stroke;
     cornerRadius?: number;
+    adjust?: { brightness?: number; contrast?: number };
+    clipShape?: ImageClipShape;
   },
   rId: string,
   crop: { left: number; top: number; right: number; bottom: number } | undefined,
@@ -525,12 +599,65 @@ function imageXml(
   // Picture transparency is a:alphaModFix on the blip; without it a faded image exported opaque
   const opacity = Math.min(1, Math.max(0, element.opacity ?? 1));
   const alphaXml = opacity < 1 ? `<a:alphaModFix amt="${Math.round(opacity * 100000)}"/>` : '';
+  // 亮度/对比度（M2-2）：a:lum 是 CT_Blip 的合法子元素，且排在 alphaModFix 之后
+  const adjust = element.adjust;
+  const bright = clampAdjust(adjust?.brightness);
+  const contrast = clampAdjust(adjust?.contrast);
+  const lumXml =
+    bright === 0 && contrast === 0 ? '' : `<a:lum bright="${bright}%" contrast="${contrast}%"/>`;
+  const blipFill = `<a:blipFill rotWithShape="1"><a:blip r:embed="${rId}">${alphaXml}${lumXml}</a:blip>${srcRect}<a:stretch><a:fillRect/></a:stretch></a:blipFill>`;
+
+  // 裁剪为形状：写成"形状 + 图片填充"，这是 PowerPoint 自己对这类图片的内部表示
+  if (element.clipShape) {
+    return [
+      '<p:sp>',
+      `<p:nvSpPr>${cNvPrXml(element.id, id, element.name ?? `Image ${id}`)}<p:cNvSpPr/><p:nvPr/></p:nvSpPr>`,
+      // spPr 子元素顺序：a:xfrm → a:prstGeom → 填充 → a:ln
+      `<p:spPr>${xfrmXml(element)}<a:prstGeom prst="${element.clipShape}"><a:avLst/></a:prstGeom>${blipFill}${strokeXml(element.stroke)}</p:spPr>`,
+      '</p:sp>',
+    ].join('');
+  }
+
   return [
     '<p:pic>',
-    `<p:nvPicPr><p:cNvPr id="${id}" name="${escapeXml(element.name ?? `Image ${id}`)}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>`,
-    `<p:blipFill><a:blip r:embed="${rId}">${alphaXml}</a:blip>${srcRect}<a:stretch><a:fillRect/></a:stretch></p:blipFill>`,
+    `<p:nvPicPr>${cNvPrXml(element.id, id, element.name ?? `Image ${id}`)}<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>`,
+    `<p:blipFill><a:blip r:embed="${rId}">${alphaXml}${lumXml}</a:blip>${srcRect}<a:stretch><a:fillRect/></a:stretch></p:blipFill>`,
     // A picture frame keeps its rounding and outline (previously forced to a plain rect with no line)
     `<p:spPr>${xfrmXml(element)}${frameGeomXml(element.width, element.height, element.cornerRadius)}${strokeXml(element.stroke)}</p:spPr>`,
+    '</p:pic>',
+  ].join('');
+}
+
+/**
+ * 无封面媒体用的兜底封面 id：1×1 透明 PNG，由 `export.ts` 写进 `ppt/media`。
+ * `a:blipFill` 是 `p:pic` 的必需子元素，缺了 PowerPoint 会判定文件损坏。
+ */
+export const MEDIA_POSTER_FALLBACK_ID = '__slide_media_poster__';
+
+/**
+ * 视频 / 音频（M2-1）：PowerPoint 把媒体存成「`p:pic` + `a:videoFile`/`a:audioFile`」。
+ *
+ * - `a:videoFile r:link` 指向媒体关系（Type=`.../video`）；2010+ 还要 `p14:media r:embed`
+ *   指向同一文件的 media 关系，这里用派生 id `<rId>-media`，由 `slideRelsXml` 补一条。
+ * - `p:blipFill` 用封面图（或兜底透明 PNG），否则 p:pic 不合法。
+ * - 自动播放要写 `p:timing` 的媒体节点；本轮只保证**点击播放**，时间线差异记在计划偏差里。
+ */
+function mediaXml(
+  element: VideoElement | AudioElement,
+  mediaRId: string,
+  posterRId: string,
+): string {
+  const id = shapeIdFor(element.id);
+  const isVideo = element.type === 'video';
+  const fileTag = isVideo ? 'a:videoFile' : 'a:audioFile';
+  const kindLabel = isVideo ? 'Video' : 'Audio';
+  const name = escapeXml(element.name ?? `${kindLabel} ${id}`);
+  return [
+    '<p:pic>',
+    `<p:nvPicPr><p:cNvPr id="${id}" name="${name}"><a:hlinkClick r:id="" action="ppaction://media"/></p:cNvPr><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr><${fileTag} r:link="${mediaRId}"/><p:extLst><p:ext uri="{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}"><p14:media xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" r:embed="${mediaRId}-media"/></p:ext></p:extLst></p:nvPr></p:nvPicPr>`,
+    `<p:blipFill><a:blip r:embed="${posterRId}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>`,
+    // 媒体框固定矩形几何：旋转/翻转由 a:xfrm 承载
+    `<p:spPr>${xfrmXml(element)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>`,
     '</p:pic>',
   ].join('');
 }
@@ -550,7 +677,7 @@ function lineXml(element: LineElement): string {
       : '<p:cNvCxnSpPr/>';
   return [
     '<p:cxnSp>',
-    `<p:nvCxnSpPr><p:cNvPr id="${id}" name="${escapeXml(element.name ?? `Line ${id}`)}"/>${cxnPr}<p:nvPr/></p:nvCxnSpPr>`,
+    `<p:nvCxnSpPr>${cNvPrXml(element.id, id, element.name ?? `Line ${id}`)}${cxnPr}<p:nvPr/></p:nvCxnSpPr>`,
     // Elbow routing is carried by the preset geometry: writing prst="line" always collapsed a
     // bent connector into a straight one
     `<p:spPr>${xfrmXml({ ...element, flipX: flipH, flipY: flipV })}<a:prstGeom prst="${element.route === 'elbow' ? 'bentConnector3' : 'line'}"><a:avLst/></a:prstGeom>${strokeXml(element.stroke ?? { color: '#000000', width: 1 }, { head: element.head, tail: element.tail }, element.opacity ?? 1)}</p:spPr>`,
@@ -558,13 +685,26 @@ function lineXml(element: LineElement): string {
   ].join('');
 }
 
-/** Cell borders: the model has a single border colour for the table, so all four edges use it */
-function cellBordersXml(color: string | undefined): string {
-  if (!color) return '';
-  const hex = hexOf(color);
-  const line = (tag: string) =>
-    `<${tag} w="12700" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:srgbClr val="${hex}"/></a:solidFill><a:prstDash val="solid"/></${tag}>`;
-  return `${line('a:lnL')}${line('a:lnR')}${line('a:lnT')}${line('a:lnB')}`;
+/**
+ * Cell borders (M2-3)：逐边输出，显式关掉的边写 `<a:noFill/>`。
+ *
+ * `a:tcPr` 的子元素顺序固定为 lnL → lnR → lnT → lnB，缺一个就少一条边；
+ * 写 noFill 而不是省略，是因为省略表示"继承表格样式"，PowerPoint 会自己补一条线。
+ */
+function cellBordersXml(element: TableElement, cell: TableCell): string {
+  const sides = [
+    ['a:lnL', 'left'],
+    ['a:lnR', 'right'],
+    ['a:lnT', 'top'],
+    ['a:lnB', 'bottom'],
+  ] as const;
+  return sides
+    .map(([tag, side]) => {
+      const color = edgeColorOf(element, cell, side);
+      if (!color) return `<${tag}><a:noFill/></${tag}>`;
+      return `<${tag} w="12700" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:srgbClr val="${hexOf(color)}"/></a:solidFill><a:prstDash val="solid"/></${tag}>`;
+    })
+    .join('');
 }
 
 /** Cell background: a:solidFill must follow the four border elements inside a:tcPr */
@@ -576,6 +716,7 @@ function tableXml(element: TableElement): string {
   // Child order of nvGraphicFramePr: p:cNvPr → p:cNvGraphicFramePr → p:nvPr (a missing cNvPr makes parsers fail)
   const id = shapeIdFor(element.id);
   const rows = element.rows;
+  const tableStyle = tableStyleOf(element.style);
   // CT_Table order: a:tblPr → a:tblGrid(a:gridCol*) → a:tr*
   const gridCols = `<a:tblGrid>${element.colWidths
     .map((width) => `<a:gridCol w="${pxToEmu(width)}"/>`)
@@ -619,9 +760,19 @@ function tableXml(element: TableElement): string {
             `anchor="${cell.valign === 'top' ? 't' : cell.valign === 'bottom' ? 'b' : 'ctr'}"`,
             'marL="68580" marR="68580" marT="34290" marB="34290"',
           ].join(' ');
+          // 样式底色烘焙成显式 fill：pptx 里不引用主题表样式，缺了这一步 PowerPoint 会画成白底
+          const isHeader = Boolean(element.headerRow) && rowIndex === 0;
+          const isBanded = Boolean(element.bandRow) && rowIndex % 2 === 1;
+          const fill =
+            cell.fill ??
+            (isHeader
+              ? tableStyle.headerFill
+              : isBanded
+                ? tableStyle.bandFill
+                : tableStyle.bodyFill);
           // a:tcPr child order is fixed: lnL → lnR → lnT → lnB → fill properties. The cell fill used
           // to be dropped entirely, so every shaded cell turned transparent when exporting
-          const tcPr = `<a:tcPr ${tcPrAttrs}>${cellBordersXml(element.borderColor)}${cellFillXml(cell.fill)}</a:tcPr>`;
+          const tcPr = `<a:tcPr ${tcPrAttrs}>${cellBordersXml(element, cell)}${cellFillXml(fill)}</a:tcPr>`;
           return `<a:tc${tcAttrs ? ` ${tcAttrs}` : ''}>${textBodyXml(body, 'a')}${tcPr}</a:tc>`;
         })
         .join('');
@@ -630,7 +781,7 @@ function tableXml(element: TableElement): string {
     .join('');
   const graphicFrame = [
     '<p:graphicFrame>',
-    `<p:nvGraphicFramePr><p:cNvPr id="${id}" name="${escapeXml(element.name ?? `Table ${id}`)}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>`,
+    `<p:nvGraphicFramePr>${cNvPrXml(element.id, id, element.name ?? `Table ${id}`)}<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>`,
     xfrmXml(element, 'p:xfrm'),
     '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">',
     // Write header/banding from the element's own settings instead of hardcoding (otherwise imported table styles get overwritten)
@@ -655,6 +806,18 @@ export function elementXml(element: SlideElement, relMap: Map<string, string>): 
       if (!rId) return '';
       return imageXml(element, rId, element.crop);
     }
+    case 'video':
+    case 'audio': {
+      const rId = relMap.get(element.mediaId);
+      if (!rId) return '';
+      const posterId = element.type === 'video' ? element.posterMediaId : undefined;
+      // 没有封面时用导出侧注入的兜底图；relMap 是手工构造的（单测）时退化成媒体本身，至少结构合法
+      const posterRId =
+        (posterId ? relMap.get(posterId) : undefined) ??
+        relMap.get(MEDIA_POSTER_FALLBACK_ID) ??
+        rId;
+      return mediaXml(element, rId, posterRId);
+    }
     case 'line':
       return lineXml(element);
     case 'table':
@@ -665,7 +828,7 @@ export function elementXml(element: SlideElement, relMap: Map<string, string>): 
         '<p:grpSp>',
         (() => {
           const gid = shapeIdFor(element.id);
-          return `<p:nvGrpSpPr><p:cNvPr id="${gid}" name="Group ${gid}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>`;
+          return `<p:nvGrpSpPr>${cNvPrXml(element.id, gid, element.name ?? `Group ${gid}`)}<p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>`;
         })(),
         // Children are stored relative to the group origin, so the sub-coordinate system starts at (0,0) and spans the group's own size;
         // chExt then equals ext and the scale is 1, so children land in the right page position when written back.
@@ -768,12 +931,13 @@ export interface SlideMotion {
   animations?: readonly AnimationStep[];
 }
 
-/** Assemble the full slide XML */
+/** Assemble the full slide XML. `hidden` writes `p:sld@show="0"` (M2-4). */
 export function slideXml(
   elements: SlideElement[],
   relMap: Map<string, string>,
   background?: SlideBackground,
   motion?: SlideMotion,
+  hidden = false,
 ): string {
   reserveShapeIds(elements);
   const body = elements.map((element) => elementXml(element, relMap)).join('');
@@ -785,7 +949,7 @@ export function slideXml(
       : '';
   return [
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
-    `<p:sld ${SLIDE_NS}>`,
+    `<p:sld ${SLIDE_NS}${hidden ? ' show="0"' : ''}>`,
     '<p:cSld>',
     bg,
     '<p:spTree>',
@@ -803,17 +967,31 @@ export function slideXml(
 }
 
 /** Slide rels: layout rId1 + the media used */
+/** 媒体关系类型：视频/音频必须用各自的 Type，否则 PowerPoint 不把它们当媒体 */
+const MEDIA_REL_TYPES = {
+  image: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image',
+  video: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/video',
+  audio: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/audio',
+} as const;
+
+export const HYPERLINK_REL_TYPE =
+  'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink';
+export const SLIDE_REL_TYPE =
+  'http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide';
+
 /**
  * Slide relationships.
  *
- * @param mediaRels   Image relationships (rIds start at rId2, allocated by relMapFor)
+ * @param mediaRels   Media relationships (rIds start at rId2, allocated by relMapFor)
  * @param layoutIndex Index of the layout this slide references (multi-layout exports can't all point at slideLayout1)
- * @param notes      Notes relationship; the caller guarantees its rId doesn't clash with images
+ * @param notes      Notes relationship; the caller guarantees its rId doesn't clash with media
+ * @param links      M2-6 动作关系：外部链接（TargetMode=External）或内部跳转（指向 ../slides/slideN.xml）
  */
 export function slideRelsXml(
-  mediaRels: { rId: string; target: string }[],
+  mediaRels: { rId: string; target: string; type?: 'image' | 'video' | 'audio' }[],
   layoutIndex = 0,
   notes: { rId: string; target: string } | null = null,
+  links: { rId: string; target: string; slide?: boolean }[] = [],
 ): string {
   return [
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
@@ -822,11 +1000,21 @@ export function slideRelsXml(
     notes
       ? `<Relationship Id="${notes.rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/${notes.target}"/>`
       : '',
-    mediaRels
-      .map(
-        (rel) =>
-          `<Relationship Id="${rel.rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/${rel.target}"/>`,
+    links
+      .map((link) =>
+        link.slide
+          ? `<Relationship Id="${link.rId}" Type="${SLIDE_REL_TYPE}" Target="../slides/${link.target}"/>`
+          : `<Relationship Id="${link.rId}" Type="${HYPERLINK_REL_TYPE}" Target="${escapeXml(link.target)}" TargetMode="External"/>`,
       )
+      .join(''),
+    mediaRels
+      .map((rel) => {
+        const type = rel.type ?? 'image';
+        const primary = `<Relationship Id="${rel.rId}" Type="${MEDIA_REL_TYPES[type]}" Target="../media/${rel.target}"/>`;
+        // 音视频还要一条 2010 的 media 关系，供 p14:media 引用（与 videoFile/audioFile 同一文件）
+        if (type === 'image') return primary;
+        return `${primary}<Relationship Id="${rel.rId}-media" Type="http://schemas.microsoft.com/office/2007/relationships/media" Target="../media/${rel.target}"/>`;
+      })
       .join(''),
     '</Relationships>',
   ].join('');

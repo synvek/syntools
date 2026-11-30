@@ -62,6 +62,7 @@ const zhTW = {
   },
   common: {
     fidelityTitle: '保真度報告',
+    fidelityScore: '保真度 {{score}}/100',
     fidelityImport: '匯入',
     fidelityExport: '匯出',
     fidelityInfo: '資訊',

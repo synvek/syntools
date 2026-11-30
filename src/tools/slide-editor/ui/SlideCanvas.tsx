@@ -270,6 +270,17 @@ export function SlideCanvas({ onRuntimeFailure }: { onRuntimeFailure: () => void
     [closeEditor, setStaticTextVisible, syncNow, t],
   );
 
+  /**
+   * M1-1: Enter (or the "edit text" menu) flows through store state because the inline editor lives
+   * here. The request is cleared before opening so a re-render cannot reopen a closed editor.
+   */
+  const pendingTextEditId = useSlideStore((s) => s.pendingTextEditId);
+  useEffect(() => {
+    if (!pendingTextEditId) return;
+    useSlideStore.getState().setPendingTextEdit(null);
+    startEditing(pendingTextEditId);
+  }, [pendingTextEditId, startEditing]);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -288,6 +299,10 @@ export function SlideCanvas({ onRuntimeFailure }: { onRuntimeFailure: () => void
         draggingRef.current = false;
         syncNow();
       },
+      onDragCopy: (origin) => {
+        useSlideStore.getState().duplicateAtPositions(origin);
+        syncNow();
+      },
       onTransformEnd: (changes: TransformChange[]) => {
         const state = useSlideStore.getState();
         draggingRef.current = false;
@@ -302,6 +317,11 @@ export function SlideCanvas({ onRuntimeFailure }: { onRuntimeFailure: () => void
       },
       onShapeAdjust: (id, adj) => {
         useSlideStore.getState().setShapeAdjustment(id, adj);
+        syncNow();
+      },
+      onTableResize: (id, size) => {
+        // 拖拽期间不动 store，这里一次性提交 → 一次拖拽正好一步撤销
+        useSlideStore.getState().patchElement(id, size as Partial<SlideElement>);
         syncNow();
       },
       onConnectorEnd: (id, which, end, geometry) => {

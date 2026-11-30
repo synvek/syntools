@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   createFidelityReport,
+  fidelityScore,
   hasFidelityIssues,
   isFidelityMuted,
   mergeFidelityIssues,
@@ -75,6 +76,42 @@ describe('summarizeFidelity / hasFidelityIssues', () => {
 
   it('shows a report as soon as one issue survives', () => {
     expect(hasFidelityIssues(createFidelityReport('rte', 'export', [issue()]))).toBe(true);
+  });
+});
+
+describe('fidelityScore', () => {
+  it('is 100 when nothing degraded', () => {
+    expect(fidelityScore(null)).toBe(100);
+    expect(fidelityScore(createFidelityReport('slide', 'import', []))).toBe(100);
+  });
+
+  it('weights severity: a lost object costs more than an info notice', () => {
+    const loss = createFidelityReport('slide', 'import', [issue({ severity: 'loss', count: 1 })]);
+    const warning = createFidelityReport('slide', 'import', [
+      issue({ severity: 'warning', count: 1 }),
+    ]);
+    const info = createFidelityReport('slide', 'import', [issue({ severity: 'info', count: 1 })]);
+
+    expect(fidelityScore(loss)).toBeLessThan(fidelityScore(warning));
+    expect(fidelityScore(warning)).toBeLessThan(fidelityScore(info));
+    expect(fidelityScore(info)).toBeLessThan(100);
+  });
+
+  it('counts every affected item, not just the issue rows', () => {
+    const one = createFidelityReport('slide', 'import', [issue({ count: 1 })]);
+    const ten = createFidelityReport('slide', 'import', [issue({ count: 10 })]);
+    expect(fidelityScore(ten)).toBeLessThan(fidelityScore(one));
+  });
+
+  it('never goes below 0', () => {
+    expect(fidelityScore(createFidelityReport('slide', 'import', [issue({ count: 99 })]))).toBe(0);
+  });
+
+  it('is derived only from the report (stable across calls)', () => {
+    const report = createFidelityReport('slide', 'export', [
+      issue({ code: 'a', severity: 'warning', count: 2 }),
+    ]);
+    expect(fidelityScore(report)).toBe(fidelityScore(report));
   });
 });
 

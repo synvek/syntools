@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { slideStrings } from '../strings';
 import { CHART_TYPES } from './chart';
+import { DIAGRAM_TEMPLATES } from './diagram';
 import { SHAPE_PRESETS } from './shapes';
 
 /**
@@ -26,6 +27,9 @@ describe('插入面板标签 i18n', () => {
   const required = [
     ...CHART_TYPES.map((item) => `tools.slide.${item.labelKey}`),
     ...SHAPE_PRESETS.map((item) => `tools.slide.${item.labelKey}`),
+    // M2-7：占位框 → 图示的 6 套模板名，缺文案时菜单会直接露出 raw key
+    ...DIAGRAM_TEMPLATES.map((item) => `tools.slide.${item.labelKey}`),
+    'tools.slide.diagramTitle',
   ];
 
   it('图表类型 / 形状预设的键互不重复', () => {

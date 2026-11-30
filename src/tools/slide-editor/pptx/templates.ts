@@ -17,6 +17,13 @@ export const CONTENT_TYPE_DEFAULTS: Record<string, string> = {
   gif: 'image/gif',
   bmp: 'image/bmp',
   tiff: 'image/tiff',
+  // M2-1 媒体：缺了 Default 时 PowerPoint 打开会报"内容有问题"
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  ogg: 'audio/ogg',
+  wav: 'audio/wav',
 };
 
 const APP = 'application/vnd.openxmlformats-officedocument.presentationml';

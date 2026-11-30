@@ -1,6 +1,7 @@
 import { normalizeBackground } from '../core';
 import { normalizeAnimationSteps, normalizeTransition } from './animation';
 import { SCHEMA_VERSION } from './factory';
+import { mediaKind } from './media';
 import { normalizeSections } from './sections';
 import type {
   Slide,
@@ -25,6 +26,10 @@ import type {
  * What changed in v5 vs v4:
  * - document-level `sections` (P2-S6). Boundaries are re-anchored on read, so a draft written before a
  *   slide was deleted cannot point at a missing slide.
+ *
+ * What changed in v6 vs v5:
+ * - `MediaAsset.kind` (M2-1)：音视频素材要和图片区分。旧文档按 `mime` 前缀回填一次，
+ *   读取侧仍统一走 `mediaKind()`，所以这个字段只是缓存、不是唯一判据。
  *
  * Migration is **idempotent**: re-running it on normalized data changes nothing.
  * `.sld` project files and localStorage drafts share this entry point, so the read paths stay consistent.
@@ -83,6 +88,15 @@ function migrateMaster(master: SlideMaster): SlideMaster {
   };
 }
 
+/** v6：给没有 `kind` 的素材按 MIME 回填一次（音视频与图片的分支全靠它） */
+function migrateMedia(media: SlideDoc['media']): SlideDoc['media'] {
+  const output: SlideDoc['media'] = {};
+  for (const [id, asset] of Object.entries(media)) {
+    output[id] = asset.kind ? asset : { ...asset, kind: mediaKind(asset) };
+  }
+  return output;
+}
+
 /**
  * Upgrade a SlideDoc from any historical version to the current schema.
  *
@@ -101,7 +115,7 @@ export function migrateDoc(input: SlideDoc): SlideDoc {
     masters: Array.isArray(input.masters) ? input.masters.map(migrateMaster) : [],
     layouts: Array.isArray(input.layouts) ? input.layouts.map(migrateLayout) : [],
     slides,
-    media: input.media && typeof input.media === 'object' ? input.media : {},
+    media: input.media && typeof input.media === 'object' ? migrateMedia(input.media) : {},
     comments: Array.isArray(input.comments) ? input.comments : [],
     // Boundaries are re-anchored against the migrated slide list (dropped when their slide is gone)
     sections: normalizeSections(input.sections, slides),

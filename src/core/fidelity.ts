@@ -86,6 +86,25 @@ export function hasFidelityIssues(report: FidelityReport | null): boolean {
   return summarizeFidelity(report).total > 0;
 }
 
+/** Severity weight per affected item, used by `fidelityScore` */
+const SCORE_PENALTY: Record<FidelitySeverity, number> = { loss: 10, warning: 4, info: 1 };
+
+/**
+ * 0-100 health score derived from the report: 100 means nothing degraded, 0 means everything did.
+ *
+ * Weighted by affected item count, so losing one chart costs more than a cosmetic notice and a deck
+ * with a hundred placeholders cannot still claim a high score. No hidden state — same report, same score.
+ */
+export function fidelityScore(report: FidelityReport | null): number {
+  const summary = summarizeFidelity(report);
+  if (summary.total === 0) return 100;
+  const penalty =
+    summary.loss * SCORE_PENALTY.loss +
+    summary.warning * SCORE_PENALTY.warning +
+    summary.info * SCORE_PENALTY.info;
+  return Math.max(0, Math.round(100 - penalty));
+}
+
 /** "Don't show again" preference, scoped to this browser */
 const MUTE_KEY = 'syntools.fidelity.muted';
 

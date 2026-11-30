@@ -1,5 +1,5 @@
 import Konva from 'konva';
-import type { Guide } from '../core';
+import type { GapHint, Guide } from '../core';
 import type { SlideBackground, SlideDoc, SlideElement } from '../model/types';
 import { attachInteraction, type StageCallbacks } from '../interaction/pointer';
 import { renderAdjustHandles, type AdjustHandleOptions } from './adjustHandles';
@@ -8,9 +8,11 @@ import type { CommentThread } from '../../../core/comments/model';
 import { backgroundFillProps } from './background';
 import { createElementNode } from './nodes';
 import {
+  clearGapHints,
   createMarquee,
   createTransformer,
   drawCustomGuides,
+  drawGapHints,
   drawGuides,
   clearGuides,
 } from './overlays';
@@ -52,6 +54,9 @@ export interface StageHandle {
   sync: (elements: SlideElement[], doc: SlideDoc, options?: { enteredGroups?: string[] }) => void;
   showGuides: (guides: Guide[], size: { width: number; height: number }) => void;
   hideGuides: () => void;
+  /** Gap-to-neighbour annotations while dragging (M1-2) */
+  showGapHints: (hints: GapHint[], scale: number) => void;
+  hideGapHints: () => void;
   /** Draw the persistent manual guides (styled differently from the temporary drag guides) */
   renderCustomGuides: (
     guides: { id: string; axis: 'x' | 'y'; position: number }[],
@@ -155,6 +160,8 @@ export function createStage(container: HTMLDivElement, callbacks: StageCallbacks
     },
     showGuides: (guides, size) => drawGuides(contentLayer, guides, size),
     hideGuides: () => clearGuides(contentLayer),
+    showGapHints: (hints, scale) => drawGapHints(contentLayer, hints, scale),
+    hideGapHints: () => clearGapHints(contentLayer),
     renderCustomGuides: (guides, size) => drawCustomGuides(contentLayer, guides, size),
     renderPenPreview: (points) => {
       if (points.length === 0) {
@@ -184,6 +191,7 @@ export function createStage(container: HTMLDivElement, callbacks: StageCallbacks
           ids,
           {
             onShapeAdjust: callbacks.onShapeAdjust,
+            onTableResize: callbacks.onTableResize,
             onConnectorEnd: callbacks.onConnectorEnd,
             onPathCommands: callbacks.onPathCommands,
             onPathActive: callbacks.onPathActive,

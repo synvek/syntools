@@ -2,6 +2,7 @@ import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
 import {
   createDoc,
+  createImageElement,
   createLineElement,
   createShapeElement,
   createSlide,
@@ -14,6 +15,14 @@ import { importPptxFile } from './import';
 // See exportPptxgen.test.ts for the pptxgen channel assertions.
 import { exportPptx, exportPptxLegacy } from './export';
 import { elementXml, slideXml } from './write';
+
+/** 1×1 透明 PNG：导入链路会真正解码它，乱写的字节会让 `ensureMedia` 一直等 */
+const PNG_1PX = Uint8Array.from(
+  atob(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  ),
+  (char) => char.charCodeAt(0),
+);
 
 function sampleDoc(): SlideDoc {
   const doc = createDoc('demo');
@@ -170,6 +179,119 @@ describe('DrawingML 元素顺序（PowerPoint 不允许乱序）', () => {
     const xml = elementXml(table, new Map());
     expect(xml.indexOf('<a:tc>')).toBeGreaterThan(-1);
     expect(xml.indexOf('txBody')).toBeLessThan(xml.indexOf('tcPr'));
+  });
+
+  it('M2-3: 逐边边框按 lnL→lnR→lnT→lnB 输出，关掉的边写 noFill', () => {
+    const doc = createDoc('tbl-border');
+    const table = createTableElement(doc, 1, 1);
+    table.rows[0][0].borders = { left: null, right: '#FF0000' };
+    const xml = elementXml(table, new Map());
+
+    expect(xml).toContain('<a:lnL><a:noFill/></a:lnL>');
+    expect(xml).toContain('<a:srgbClr val="FF0000"/>');
+    expect(xml.indexOf('<a:lnL')).toBeLessThan(xml.indexOf('<a:lnR'));
+    expect(xml.indexOf('<a:lnR')).toBeLessThan(xml.indexOf('<a:lnT'));
+    expect(xml.indexOf('<a:lnT')).toBeLessThan(xml.indexOf('<a:lnB'));
+  });
+
+  it('M2-3: 样式底色烘焙成显式 fill，导入后每格都有填充', async () => {
+    const doc = createDoc('tbl-style');
+    const table = createTableElement(doc, 2, 2);
+    doc.slides[0].elements = [table];
+    const result = await exportPptxLegacy(doc);
+    expect(result.ok).toBe(true);
+    const bytes = (result as { ok: true; value: Uint8Array }).value;
+    const file = new File([bytes], 'table.pptx');
+    const back = await importPptxFile(file);
+    expect(back.ok).toBe(true);
+    const backDoc = (back as { ok: true; value: { doc: SlideDoc } }).value.doc;
+    const backTable = backDoc.slides[0].elements.find((element) => element.type === 'table');
+    expect(backTable?.type).toBe('table');
+    if (backTable?.type === 'table') {
+      expect(backTable.rows[0][0].fill).toBeTruthy();
+      expect(backTable.rows[1][1].fill).toBeTruthy();
+    }
+  });
+
+  it('M2-2: 图片亮度/对比度写 a:lum', async () => {
+    const doc = createDoc('img-adjust');
+    const asset = {
+      id: 'media-1',
+      mime: 'image/png',
+      width: 1,
+      height: 1,
+      bytes: PNG_1PX,
+    };
+    doc.media[asset.id] = asset;
+    const image = createImageElement(doc, asset) as SlideElement;
+    if (image.type === 'image') image.adjust = { brightness: 25, contrast: -10 };
+    doc.slides[0].elements = [image];
+
+    const result = await exportPptxLegacy(doc);
+    expect(result.ok).toBe(true);
+    const bytes = (result as { ok: true; value: Uint8Array }).value;
+    const zip = await JSZip.loadAsync(bytes);
+    const slide = await zip.file('ppt/slides/slide1.xml')!.async('string');
+    expect(slide).toContain('<a:lum bright="25%" contrast="-10%"/>');
+    // a:lum 必须排在 alphaModFix 之后（CT_Blip 子元素是有序的）
+    expect(slide.indexOf('<a:blip ')).toBeLessThan(slide.indexOf('<a:lum '));
+  });
+
+  it('M2-2: 裁剪为形状写成 p:sp + prstGeom + blipFill，不再是 p:pic', () => {
+    const doc = createDoc('img-clip');
+    const asset = {
+      id: 'media-clip',
+      mime: 'image/png',
+      width: 1,
+      height: 1,
+      bytes: PNG_1PX,
+    };
+    doc.media[asset.id] = asset;
+    const image = createImageElement(doc, asset) as SlideElement;
+    if (image.type === 'image') image.clipShape = 'ellipse';
+
+    const xml = elementXml(image, new Map([['media-clip', 'rId2']]));
+    expect(xml.startsWith('<p:sp>')).toBe(true);
+    expect(xml).not.toContain('<p:pic>');
+    expect(xml).toContain('<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom>');
+    expect(xml).toContain('<a:blipFill rotWithShape="1">');
+    // spPr 子元素顺序：xfrm → prstGeom → blipFill
+    expect(xml.indexOf('<a:xfrm>')).toBeLessThan(xml.indexOf('<a:prstGeom '));
+    expect(xml.indexOf('<a:prstGeom ')).toBeLessThan(xml.indexOf('<a:blipFill '));
+  });
+
+  it('M2-2: 0/0 的光照调整不写空 a:lum', () => {
+    const doc = createDoc('img-no-adjust');
+    const asset = {
+      id: 'media-2',
+      mime: 'image/png',
+      width: 1,
+      height: 1,
+      bytes: PNG_1PX,
+    };
+    doc.media[asset.id] = asset;
+    const image = createImageElement(doc, asset) as SlideElement;
+    if (image.type === 'image') image.adjust = { brightness: 0, contrast: 0 };
+    const xml = elementXml(image, new Map());
+    expect(xml).not.toContain('a:lum');
+  });
+
+  it('M2-3: 关掉的边往返后仍是"不画"', async () => {
+    const doc = createDoc('tbl-border-round');
+    const table = createTableElement(doc, 1, 1);
+    table.rows[0][0].borders = { left: null };
+    table.rows[0][0].text = '格';
+    doc.slides[0].elements = [table];
+    const result = await exportPptxLegacy(doc);
+    expect(result.ok).toBe(true);
+    const bytes = (result as { ok: true; value: Uint8Array }).value;
+    const back = await importPptxFile(new File([bytes], 'border.pptx'));
+    expect(back.ok).toBe(true);
+    const backDoc = (back as { ok: true; value: { doc: SlideDoc } }).value.doc;
+    const backTable = backDoc.slides[0].elements.find((element) => element.type === 'table');
+    if (backTable?.type === 'table') {
+      expect(backTable.rows[0][0].borders?.left).toBeNull();
+    }
   });
 });
 

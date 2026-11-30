@@ -26,7 +26,9 @@ import { FidelityDialog } from '@/core/components/FidelityDialog';
 import { downloadBytes, downloadDataUrl } from '@/core/pdf/download';
 import { buildExportFilename } from './core';
 import { clearDraft, readDraft, writeDraft } from './draft';
-import { linkedElements } from './model/summary';
+import { countElementActions } from './model/action';
+import { detectMissingFonts } from './model/fonts';
+import { runStyleOf, runStylePatch } from './model/format';
 import { disposeRaster, renderSlideToDataUrl } from './io/raster';
 import { exportSlidesToVectorPdf } from './io/pdfVector';
 import { exportPrintPdf, printSlides, type PrintOptions } from './io/print';
@@ -61,6 +63,12 @@ registerSlideStrings(i18n);
 
 type BusyKind = 'import' | 'export' | null;
 type Failure = { error: string; params?: Record<string, string | number> };
+/**
+ * Draft status shown in the header.
+ * `partial` is the important one: media bytes did not fit (quota / size), so images will be blank
+ * after a refresh. The old implementation dropped them silently.
+ */
+type DraftUiState = 'saving' | 'saved' | 'partial' | 'failed';
 
 const PPTX_MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 const DRAFT_DEBOUNCE_MS = 1200;
@@ -88,7 +96,8 @@ export default function SlideTool() {
   const setDocName = useSlideStore((s) => s.setDocName);
   const copySelected = useSlideStore((s) => s.copySelected);
   const cutSelected = useSlideStore((s) => s.cutSelected);
-  const pasteClipboard = useSlideStore((s) => s.pasteClipboard);
+  const copySelectionToSystem = useSlideStore((s) => s.copySelectionToSystem);
+  const pasteSmart = useSlideStore((s) => s.pasteSmart);
   const groupSelected = useSlideStore((s) => s.groupSelected);
   const ungroupSelected = useSlideStore((s) => s.ungroupSelected);
   // Menu-only actions/state (the toolbar owns its own copies of most of these)
@@ -102,7 +111,7 @@ export default function SlideTool() {
   const [failure, setFailure] = useState<Failure | null>(null);
   const [runtimeError, setRuntimeError] = useState(false);
   const [presenting, setPresenting] = useState(false);
-  const [draftSaved, setDraftSaved] = useState(false);
+  const [draftState, setDraftState] = useState<DraftUiState>('saving');
   const [rightTab, setRightTab] = useState<
     'element' | 'layers' | 'theme' | 'template' | 'comments' | 'animation'
   >('element');
@@ -112,6 +121,8 @@ export default function SlideTool() {
   const [outlineText, setOutlineText] = useState('');
   const [findOpen, setFindOpen] = useState(false);
   const saveTimer = useRef<number | null>(null);
+  /** Sequence guard: a slow draft write must not overwrite the state of a newer one */
+  const draftWriteSeq = useRef(0);
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const projectInputRef = useRef<HTMLInputElement | null>(null);
   /** Workspace height (thumbnail rail + canvas + right panel) = the space left below the first screen */
@@ -149,7 +160,7 @@ export default function SlideTool() {
           ...(skipped.length > 0 ? { detail: skipped.slice(0, 5).join(', ') } : {}),
         });
       }
-      // P2-5.5: 只还原 fade/push + fadeIn/flyIn；其余效果的标识进报告，不静默丢弃
+      // P2-5.5 / M2-5: 还原 6 种切换与 4 种入场；其余效果的标识进报告，不静默丢弃
       const motionLoss = unsupportedMotion ?? [];
       if (motionLoss.length > 0) {
         issues.push({
@@ -158,6 +169,17 @@ export default function SlideTool() {
           count: motionLoss.length,
           messageKey: 'tools.slide.motionLoss',
           detail: motionLoss.slice(0, 5).join(', '),
+        });
+      }
+      // M0-4: a missing family silently reflows text on this machine, so say which ones
+      const missingFonts = detectMissingFonts(result.value.doc);
+      if (missingFonts.length > 0) {
+        issues.push({
+          code: 'slide.fonts',
+          severity: 'warning',
+          count: missingFonts.length,
+          messageKey: 'tools.slide.fontMissing',
+          detail: missingFonts.slice(0, 5).join(', '),
         });
       }
       setFidelity(isFidelityMuted() ? null : createFidelityReport('slide', 'import', issues));
@@ -179,18 +201,9 @@ export default function SlideTool() {
       buildExportFilename(useSlideStore.getState().doc.name || 'presentation', 'pptx'),
       PPTX_MIME,
     );
-    // Comments stay in the .sld document only: OOXML comment round-trip is P2, so say so explicitly
+    // Comments now round-trip through `p:cmLst` (M0-6), so they no longer need a loss notice
     const current = useSlideStore.getState().doc;
     const exportIssues: FidelityIssue[] = [];
-    const comments = current.comments ?? [];
-    if (comments.length > 0) {
-      exportIssues.push({
-        code: 'slide.comments',
-        severity: 'warning',
-        count: comments.length,
-        messageKey: 'tools.slide.commentLoss',
-      });
-    }
     // 动画（p:timing）与节（p14:sectionLst）只能手写通道输出，而手写通道没有原生图表/公式
     const degraded = legacyChannelDegradations(current);
     if (degraded > 0) {
@@ -201,14 +214,18 @@ export default function SlideTool() {
         messageKey: 'tools.slide.motionChannelLoss',
       });
     }
-    // 摘要页的跳转是内部链接：pptx 只能靠 hyperlink 表达外部地址，导出后需要在 PowerPoint 里重设
-    const jumpLinks = linkedElements(current.slides).length;
-    if (jumpLinks > 0) {
+    // M2-6：跳转页 / 导航已经写成真正的 `ppaction` 链接；只有"播放媒体"缺少 p:timing 支撑，
+    // 导出后点了不会有反应，必须明说而不是给个死动作
+    const mediaActions = current.slides.reduce(
+      (sum, slide) => sum + countElementActions(slide.elements, 'playMedia'),
+      0,
+    );
+    if (mediaActions > 0) {
       exportIssues.push({
-        code: 'slide.summaryLink',
+        code: 'slide.playMediaAction',
         severity: 'warning',
-        count: jumpLinks,
-        messageKey: 'tools.slide.summaryLinkLoss',
+        count: mediaActions,
+        messageKey: 'tools.slide.playMediaActionLoss',
       });
     }
     setFidelity(
@@ -375,21 +392,44 @@ export default function SlideTool() {
       return;
     }
     loadDoc(createDoc(''), null);
-    clearDraft();
-    setDraftSaved(false);
+    void clearDraft();
+    setDraftState('saving');
   }, [loadDoc, t]);
 
   const handleClear = useCallback(() => {
     loadDoc(createDoc(''), null);
-    clearDraft();
-    setDraftSaved(false);
+    void clearDraft();
+    setDraftState('saving');
   }, [loadDoc]);
+
+  /** Copy keeps the in-memory clipboard authoritative and additionally publishes to the system one */
+  const copyToClipboard = useCallback(() => {
+    copySelected();
+    void copySelectionToSystem();
+  }, [copySelected, copySelectionToSystem]);
+
+  /** Cut has to read the selection before it is removed, so the system write starts first */
+  const cutToClipboard = useCallback(() => {
+    void copySelectionToSystem();
+    cutSelected();
+  }, [copySelectionToSystem, cutSelected]);
+
+  /** Paste prefers the system clipboard and falls back to the in-memory one */
+  const pasteFromClipboard = useCallback(() => {
+    void pasteSmart();
+  }, [pasteSmart]);
 
   // Restore the local draft on first mount
   useEffect(() => {
-    const draft = readDraft();
-    if (draft && draft.doc.slides.length > 0) loadDoc(draft.doc, null);
+    let cancelled = false;
+    void readDraft().then((draft) => {
+      if (cancelled || !draft || draft.doc.slides.length === 0) return;
+      loadDoc(draft.doc, null);
+      // Say it out loud when the images were not kept: blank pictures must not look like a bug
+      setDraftState(draft.mediaDropped ? 'partial' : 'saved');
+    });
     return () => {
+      cancelled = true;
       revokeAllMediaUrls();
       disposeThumbnails();
       disposeRaster();
@@ -399,8 +439,18 @@ export default function SlideTool() {
   // Debounced draft write after document changes
   useEffect(() => {
     if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
+    const seq = ++draftWriteSeq.current;
+    setDraftState('saving');
     saveTimer.current = window.setTimeout(() => {
-      setDraftSaved(writeDraft(useSlideStore.getState().doc));
+      void writeDraft(useSlideStore.getState().doc).then((outcome) => {
+        // A slow write must not overwrite the state reported by a newer one
+        if (seq !== draftWriteSeq.current) return;
+        if (!outcome.ok) {
+          setDraftState('failed');
+          return;
+        }
+        setDraftState(outcome.mediaDropped ? 'partial' : 'saved');
+      });
     }, DRAFT_DEBOUNCE_MS);
     return () => {
       if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
@@ -441,9 +491,9 @@ export default function SlideTool() {
           }
           select([]);
         },
-        onCopy: () => copySelected(),
-        onCut: () => cutSelected(),
-        onPaste: () => pasteClipboard(),
+        onCopy: copyToClipboard,
+        onCut: cutToClipboard,
+        onPaste: pasteFromClipboard,
         onGroup: () => groupSelected(),
         onUngroup: () => ungroupSelected(),
         onPrevSlide: () => selectSlide(useSlideStore.getState().slideIndex - 1),
@@ -454,13 +504,53 @@ export default function SlideTool() {
         onPasteFormat: () => useSlideStore.getState().applyFormat(),
         onToggleMaster: () =>
           setViewMode(useSlideStore.getState().viewMode === 'master' ? 'normal' : 'master'),
+        onSave: () => {
+          void handleSaveProject();
+        },
+        onBringForward: () => useSlideStore.getState().bringForward(),
+        onSendBackward: () => useSlideStore.getState().sendBackward(),
+        onBringToFront: () => useSlideStore.getState().bringToFront(),
+        onSendToBack: () => useSlideStore.getState().sendToBack(),
+        onCycleSelection: (backward) => {
+          const state = useSlideStore.getState();
+          const ids = containerElements(state).map((el) => el.id);
+          if (ids.length === 0) return;
+          const current = state.selection[state.selection.length - 1];
+          const index = current ? ids.indexOf(current) : -1;
+          const next = backward
+            ? index <= 0
+              ? ids.length - 1
+              : index - 1
+            : (index + 1) % ids.length;
+          state.select([ids[next]]);
+        },
+        onEnterEdit: () => {
+          const state = useSlideStore.getState();
+          const id = state.selection[state.selection.length - 1];
+          if (id) state.setPendingTextEdit(id);
+        },
+        onToggleBold: () =>
+          useSlideStore
+            .getState()
+            .patchSelectedWith((el) => runStylePatch(el, { bold: !runStyleOf(el)?.bold })),
+        onToggleItalic: () =>
+          useSlideStore
+            .getState()
+            .patchSelectedWith((el) => runStylePatch(el, { italic: !runStyleOf(el)?.italic })),
+        onToggleUnderline: () =>
+          useSlideStore
+            .getState()
+            .patchSelectedWith((el) =>
+              runStylePatch(el, { underline: !runStyleOf(el)?.underline }),
+            ),
       }),
     [
-      copySelected,
-      cutSelected,
+      copyToClipboard,
+      cutToClipboard,
       duplicateSelected,
       groupSelected,
-      pasteClipboard,
+      handleSaveProject,
+      pasteFromClipboard,
       redo,
       removeSelected,
       select,
@@ -526,15 +616,15 @@ export default function SlideTool() {
         () => void handleSaveProject(),
       ),
       { type: 'separator' },
-      editorMenuItem('edit-cut', t('tools.slide.cut'), cutSelected, {
+      editorMenuItem('edit-cut', t('tools.slide.cut'), cutToClipboard, {
         shortcut: '⌘X',
         disabled: !hasSelection,
       }),
-      editorMenuItem('edit-copy', t('tools.slide.copy'), copySelected, {
+      editorMenuItem('edit-copy', t('tools.slide.copy'), copyToClipboard, {
         shortcut: '⌘C',
         disabled: !hasSelection,
       }),
-      editorMenuItem('edit-paste', t('tools.slide.paste'), pasteClipboard, { shortcut: '⌘V' }),
+      editorMenuItem('edit-paste', t('tools.slide.paste'), pasteFromClipboard, { shortcut: '⌘V' }),
       editorMenuItem('edit-duplicate', t('tools.slide.duplicateElement'), duplicateSelected, {
         shortcut: '⌘D',
         disabled: !hasSelection,
@@ -568,7 +658,23 @@ export default function SlideTool() {
     ],
   };
 
-  const statusText = draftSaved ? t('tools.slide.saved') : t('tools.slide.saving');
+  const statusText =
+    draftState === 'saved'
+      ? t('tools.slide.saved')
+      : draftState === 'partial'
+        ? t('tools.slide.draftPartial')
+        : draftState === 'failed'
+          ? t('tools.slide.draftFailed')
+          : t('tools.slide.saving');
+  const draftTone =
+    draftState === 'saved'
+      ? 'text-green-600 dark:text-green-400'
+      : draftState === 'partial'
+        ? 'text-amber-600 dark:text-amber-400'
+        : draftState === 'failed'
+          ? 'text-red-600 dark:text-red-400'
+          : 'text-gray-400 dark:text-gray-500';
+  const draftIcon = draftState === 'saved' ? 'check' : draftState === 'saving' ? 'clock' : 'info';
   const memory = useMemo(() => formatBytes(estimateJsonBytes(doc)), [doc]);
 
   return (
@@ -581,13 +687,9 @@ export default function SlideTool() {
               role="status"
               title={statusText}
               aria-label={statusText}
-              className={`inline-flex h-6 w-6 items-center justify-center rounded-md ${
-                draftSaved
-                  ? 'text-green-600 dark:text-green-400'
-                  : 'text-gray-400 dark:text-gray-500'
-              }`}
+              className={`inline-flex h-6 w-6 items-center justify-center rounded-md ${draftTone}`}
             >
-              <Icon name={draftSaved ? 'check' : 'clock'} className="h-3.5 w-3.5" />
+              <Icon name={draftIcon} className="h-3.5 w-3.5" />
             </span>
             <button
               type="button"
@@ -832,6 +934,7 @@ export default function SlideTool() {
       {printOpen ? (
         <PrintDialog
           slideCount={doc.slides.length}
+          visibleCount={doc.slides.filter((slide) => !slide.hidden).length}
           aspect={doc.width / doc.height}
           busy={busy === 'export'}
           onCancel={() => setPrintOpen(false)}

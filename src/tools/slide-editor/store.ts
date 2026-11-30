@@ -5,6 +5,7 @@ import {
   clampBounds,
   computeAlign,
   computeDistribute,
+  scaleDocForSize,
   unionBounds,
   type AlignMode,
   type AlignBox,
@@ -16,9 +17,15 @@ import {
   cloneElement,
   createDoc,
   createId,
+  createImageElement,
+  createParagraph,
   createShapeElement,
   createSlide,
+  createTextElement,
 } from './model/factory';
+import { createMediaFromFile } from './model/media';
+import { buildDiagram, type DiagramTemplateId } from './model/diagram';
+import { applyTableStyle } from './model/tableStyle';
 import {
   commandsFromGeometry,
   commandsToSvg,
@@ -58,16 +65,24 @@ import {
   removeElementsDeep,
 } from './model/tree';
 import { pruneAnimations } from './model/animation';
+import { readClipboardContent, writeClipboardContent } from './io/clipboard';
+import { parseClipboardHtml } from './io/clipboardHtml';
 import type {
   ConnectorEnd,
   Fill,
+  MediaAsset,
   PathCommand,
   ShapeElement,
   Slide,
   SlideDoc,
   SlideElement,
   TableCell,
+  TableCellBorders,
+  TableStyleId,
 } from './model/types';
+
+/** 表格单元格的四条边（M2-3） */
+export type TableCellSide = keyof TableCellBorders;
 
 /**
  * Slide editor state: `doc` is the single source of truth; the rest (selection / viewport / history) is session state.
@@ -105,6 +120,11 @@ interface SlideState {
   report: ImportReport | null;
   /** Session clipboard: not part of doc, not in undo, lost when the page closes */
   clipboard: SlideElement[];
+  /**
+   * Enter-key / "edit text" request for the canvas (M1-1). The canvas owns the inline editor, so the
+   * keyboard layer can only ask through state; the canvas clears it once consumed.
+   */
+  pendingTextEditId: string | null;
   /** Active table cell (set by clicking a cell on the canvas, used by the property panel to edit text) */
   activeCell: { row: number; col: number } | null;
   /** Grid snap toggle (dragging also snaps to multiples of GRID_SIZE when on) */
@@ -159,6 +179,13 @@ interface SlideState {
 
   loadDoc: (doc: SlideDoc, report?: ImportReport | null) => void;
   setDocName: (name: string) => void;
+  /** Ask the canvas to open the inline text editor for an element (consumed and cleared by the canvas) */
+  setPendingTextEdit: (id: string | null) => void;
+  /**
+   * Page size / orientation change (PowerPoint's "ensure fit").
+   * Content is scaled proportionally and re-centered; the whole change is one undo step.
+   */
+  setPageSize: (width: number, height: number) => void;
   setViewport: (viewport: Partial<Viewport>) => void;
   setScale: (scale: number) => void;
   togglePlaceholders: () => void;
@@ -168,6 +195,11 @@ interface SlideState {
   duplicateSlide: (index: number) => void;
   removeSlide: (index: number) => void;
   moveSlide: (from: number, to: number) => void;
+  /**
+   * Hide / unhide a slide (M2-4). A hidden slide stays in the deck and stays editable; it is skipped
+   * when presenting and printing, and exported as `p:sld@show="0"`.
+   */
+  setSlideHidden: (index: number, hidden: boolean) => void;
   updateSlide: (
     patch: Partial<Pick<Slide, 'background' | 'layoutId' | 'notes' | 'transition' | 'animations'>>,
   ) => void;
@@ -223,6 +255,11 @@ interface SlideState {
   setConnectorEnd: (id: string, which: 'start' | 'end', end: ConnectorEnd | null) => void;
   patchSelected: (patch: Partial<SlideElement>, history?: boolean) => void;
   /**
+   * Apply one patch to every top-level element of the current container in a single undo step.
+   * The selection pane's "show all / lock all" needs this without first selecting everything.
+   */
+  patchAllElements: (patch: Partial<SlideElement>, history?: boolean) => void;
+  /**
    * Computes a patch from each element's **own current value** and applies it in bulk (`updater` returning `null` skips it).
    *
    * `patchSelected` can only send one identical patch, which suits "set everything to the same value"; but
@@ -236,6 +273,11 @@ interface SlideState {
   moveSelected: (dx: number, dy: number) => void;
   removeSelected: () => void;
   duplicateSelected: () => void;
+  /**
+   * Copy the elements at the given start positions (⌘-drag copy). The dragged originals stay where the
+   * user dropped them; the duplicates go back to where the drag began. One undo step.
+   */
+  duplicateAtPositions: (origin: { id: string; x: number; y: number }[]) => void;
   bringForward: () => void;
   sendBackward: () => void;
   bringToFront: () => void;
@@ -244,6 +286,11 @@ interface SlideState {
   distributeSelected: (axis: DistributeAxis) => void;
   groupSelected: () => void;
   ungroupSelected: () => void;
+  /**
+   * M2-7：把导入降级出来的占位框换成一套可编辑图示（组合 + 形状 + 图标）。
+   * 位置与尺寸沿用占位框，一步撤销；返回 false 表示目标不是占位框（菜单项据此不必出现）。
+   */
+  replacePlaceholderWithDiagram: (id: string, templateId: DiagramTemplateId) => boolean;
   /**
    * Boolean combine (P2-S5): merge the selected shapes into one custom-geometry shape.
    * Resolves with the outcome so the caller can tell "nothing selected" from "result was empty".
@@ -262,14 +309,43 @@ interface SlideState {
   copySelected: () => void;
   cutSelected: () => void;
   pasteClipboard: () => void;
+  /** Also publish the selection to the system clipboard so other apps and other tabs can read it */
+  copySelectionToSystem: () => Promise<void>;
+  /**
+   * Paste with the system clipboard taking precedence; falls back to the in-memory clipboard when the
+   * API is missing or the permission was denied, so ⌘V never becomes a no-op.
+   */
+  pasteSmart: () => Promise<void>;
+  /** Insert elements that came from outside, merging their media into the document */
+  pasteExternal: (elements: SlideElement[], media: Record<string, MediaAsset>) => void;
+  /**
+   * M2-2：替换图片的位图，保留位置 / 尺寸 / 裁剪 / 色调 / 边框。
+   * 只换 `mediaId`——新图片尺寸不同也不重排框体，避免"换张图版式就散了"。
+   */
+  replaceImageMedia: (id: string, asset: MediaAsset) => void;
+  /** 通用版：图片 / 视频 / 音频都只换 `mediaId`，框体与播放参数保持 */
+  replaceElementMedia: (id: string, asset: MediaAsset) => void;
+  /**
+   * M2-2：就地重编码素材（图片压缩）。
+   *
+   * 保留 `mediaId`，所以同一素材被多张图片引用时会一起更新（与 PowerPoint 的压缩行为一致），
+   * 也不用改元素的 `mediaId` 字段；撤销靠历史快照里的旧字节引用恢复。
+   */
+  updateImageMedia: (mediaId: string, asset: MediaAsset) => void;
 
   setActiveCell: (cell: { row: number; col: number } | null) => void;
   setTableSize: (rows: number, cols: number) => void;
   patchTableCell: (row: number, col: number, patch: Partial<TableCell>) => void;
   /** Merge the active cell horizontally with its right neighbor */
   mergeCellRight: () => void;
+  /** Merge the active cell with the cell below it, covering every column the block already spans */
+  mergeCellDown: () => void;
   /** Split the active cell (restores the covered right-hand cell) */
   splitCell: () => void;
+  /** M2-3：整表套用配色方案（一步撤销，同时清掉单元格上的显式填充，否则样式看起来没生效） */
+  setTableStyle: (styleId: TableStyleId) => void;
+  /** M2-3：切换活动单元格的一条边框（默认 → 无 → 默认） */
+  toggleCellBorder: (side: TableCellSide) => void;
 
   /** Promote the selection to master elements (they then appear on every slide). In master view this "moves into the layout" */
   promoteSelectedToMaster: () => void;
@@ -420,6 +496,7 @@ export const useSlideStore = create<SlideState>((set, get) => ({
   future: [],
   report: emptyReport,
   clipboard: [],
+  pendingTextEditId: null,
   activeCell: null,
   gridSnap: false,
   showRulers: true,
@@ -558,6 +635,18 @@ export const useSlideStore = create<SlideState>((set, get) => ({
 
   setDocName: (name) => set((s) => ({ doc: { ...s.doc, name } })),
 
+  setPendingTextEdit: (id) => set({ pendingTextEditId: id }),
+
+  setPageSize: (width, height) => {
+    const state = get();
+    const targetWidth = Math.max(1, Math.round(width));
+    const targetHeight = Math.max(1, Math.round(height));
+    if (state.doc.width === targetWidth && state.doc.height === targetHeight) return;
+    // One undo step for the whole resize: commit before replacing the document
+    state.commit();
+    set({ doc: scaleDocForSize(state.doc, targetWidth, targetHeight) });
+  },
+
   setViewport: (viewport) => set((s) => ({ viewport: { ...s.viewport, ...viewport } })),
 
   setScale: (scale) =>
@@ -680,6 +769,23 @@ export const useSlideStore = create<SlideState>((set, get) => ({
         slideIndex: to,
       };
     });
+  },
+
+  setSlideHidden: (index, hidden) => {
+    const state = get();
+    const slide = state.doc.slides[index];
+    if (!slide || Boolean(slide.hidden) === hidden) return;
+    state.commit();
+    set((s) => ({
+      doc: {
+        ...s.doc,
+        slides: s.doc.slides.map((item, i) =>
+          // Drop the field when visible so a round trip doesn't keep `hidden: false` noise
+          i === index ? { ...item, hidden: hidden || undefined } : item,
+        ),
+        version: s.doc.version + 1,
+      },
+    }));
   },
 
   updateSlide: (patch) => {
@@ -978,6 +1084,18 @@ export const useSlideStore = create<SlideState>((set, get) => ({
     }));
   },
 
+  patchAllElements: (patch, history = true) => {
+    const state = get();
+    if (containerElements(state).length === 0) return;
+    if (history) state.commit();
+    set((s) => ({
+      // Spread over a discriminated union loses the discriminant, hence the assertion
+      doc: writeContainerElements(s, (current) =>
+        current.map((el) => ({ ...el, ...patch }) as SlideElement),
+      ),
+    }));
+  },
+
   setShapeAdjustment: (id, adj) => {
     get().commit();
     set((s) => ({
@@ -1065,6 +1183,23 @@ export const useSlideStore = create<SlideState>((set, get) => ({
         activePathNode: null,
       };
     });
+  },
+
+  duplicateAtPositions: (origin) => {
+    if (origin.length === 0) return;
+    const state = get();
+    const byId = new Map(containerElements(state).map((element) => [element.id, element]));
+    const copies: SlideElement[] = [];
+    for (const item of origin) {
+      const source = byId.get(item.id);
+      if (!source) continue;
+      copies.push({ ...cloneElement(source, true), x: item.x, y: item.y } as SlideElement);
+    }
+    if (copies.length === 0) return;
+    state.commit();
+    set((s) => ({
+      doc: writeContainerElements(s, (current) => [...current, ...copies]),
+    }));
   },
 
   duplicateSelected: () => {
@@ -1284,6 +1419,36 @@ export const useSlideStore = create<SlideState>((set, get) => ({
     }));
   },
 
+  replacePlaceholderWithDiagram: (id, templateId) => {
+    const state = get();
+    const target = containerElements(state).find((element) => element.id === id);
+    // 只接占位框：图表/公式有自己的编辑面板，误点不该被图示顶掉
+    if (!target || target.type !== 'placeholder') return false;
+    const group = buildDiagram(state.doc, templateId, target);
+    get().commit();
+    set((s) => {
+      const elements = containerElements(s).map((element) => (element.id === id ? group : element));
+      const doc = writeContainerElements(s, elements);
+      // 原先指向占位框的动画步骤改指新组合，否则放映时会静默跳过一拍
+      // 注意必须基于刚写回的 doc 改 slides：用 s.doc.slides 会把上面替换好的元素覆盖回去
+      const slides = doc.slides.map((slide) => {
+        if (!slide.animations?.length) return slide;
+        if (!slide.animations.some((step) => step.elementId === id)) return slide;
+        const animations = slide.animations.map((step) =>
+          step.elementId === id ? { ...step, elementId: group.id } : step,
+        );
+        return { ...slide, animations };
+      });
+      // 导入报告里的"降级为占位框"数量同步减少：这条降级已经由用户手工消掉了
+      const report =
+        s.report && s.report.placeholders > 0
+          ? { ...s.report, placeholders: s.report.placeholders - 1 }
+          : s.report;
+      return { doc: { ...doc, slides }, selection: [group.id], report };
+    });
+    return true;
+  },
+
   toggleLockSelected: () => {
     const state = get();
     const targets = containerElements(state).filter((el) => state.selection.includes(el.id));
@@ -1339,6 +1504,127 @@ export const useSlideStore = create<SlideState>((set, get) => ({
     set((s) => ({
       doc: writeContainerElements(s, (current) => [...current, ...copies]),
       selection: copies.map((el) => el.id),
+    }));
+  },
+
+  copySelectionToSystem: async () => {
+    const state = get();
+    const picked = containerElements(state).filter((el) => state.selection.includes(el.id));
+    if (picked.length === 0) return;
+    // Only the media actually referenced by the selection travels with it
+    const media: Record<string, MediaAsset> = {};
+    for (const element of picked) {
+      if (element.type !== 'image') continue;
+      const asset = state.doc.media[element.mediaId];
+      if (asset) media[asset.id] = asset;
+    }
+    await writeClipboardContent({ elements: picked.map((el) => cloneElement(el, true)), media });
+  },
+
+  pasteSmart: async () => {
+    /** 纯文本兜底：多行拆成多段，单行就是一个文本框 */
+    const pastePlainText = (raw: string): void => {
+      const doc = get().doc;
+      const lines = raw.split('\n');
+      const element = createTextElement(doc, lines[0] ?? '');
+      if (element.type === 'text' && lines.length > 1) {
+        element.body = { ...element.body, paragraphs: lines.map((line) => createParagraph(line)) };
+      }
+      get().pasteExternal([element], {});
+    };
+
+    const content = await readClipboardContent();
+    if (!content) {
+      get().pasteClipboard();
+      return;
+    }
+    if (content.kind === 'elements') {
+      get().pasteExternal(content.elements, content.media);
+      return;
+    }
+    // M2-10: 先试 HTML（表格 / 绝对定位块 → 可编辑元素），解析不出内容再退回纯文本
+    if (content.kind === 'html') {
+      const parsed = parseClipboardHtml(content.html, get().doc);
+      if (parsed && parsed.elements.length > 0) {
+        get().pasteExternal(parsed.elements, {});
+        return;
+      }
+      pastePlainText(content.text);
+      return;
+    }
+    if (content.kind === 'text') {
+      pastePlainText(content.text);
+      return;
+    }
+    // A picture from another application: register it as media, then insert one image element
+    const file = new File([content.bytes], 'clipboard.png', { type: content.mime });
+    const result = await createMediaFromFile(file);
+    if (!result.ok) {
+      get().pasteClipboard();
+      return;
+    }
+    const asset = result.value;
+    set((s) => ({
+      doc: { ...s.doc, media: { ...s.doc.media, [asset.id]: asset }, version: s.doc.version + 1 },
+    }));
+    get().addElement(createImageElement(get().doc, asset));
+  },
+
+  pasteExternal: (elements, media) => {
+    if (elements.length === 0) return;
+    const state = get();
+    const copies = elements.map(
+      (el) => ({ ...cloneElement(el, true), x: el.x + 16, y: el.y + 16 }) as SlideElement,
+    );
+    const merged: Record<string, MediaAsset> = { ...state.doc.media };
+    for (const [id, asset] of Object.entries(media)) {
+      // Prefer whichever copy actually carries bytes; never let a payload overwrite local media
+      if (!merged[id]) merged[id] = asset;
+      else if (!merged[id].bytes && asset.bytes) merged[id] = asset;
+    }
+    state.commit();
+    set((s) => ({
+      doc: writeContainerElements({ ...s, doc: { ...s.doc, media: merged } }, (current) => [
+        ...current,
+        ...copies,
+      ]),
+      selection: copies.map((el) => el.id),
+    }));
+  },
+
+  replaceElementMedia: (id, asset) => {
+    const state = get();
+    const target = containerElements(state).find(
+      (element) =>
+        element.id === id &&
+        (element.type === 'image' || element.type === 'video' || element.type === 'audio'),
+    );
+    if (!target) return;
+    state.commit();
+    set((s) => {
+      const doc = writeContainerElements(s, (current) =>
+        patchElements(current, new Map([[id, { mediaId: asset.id }]])),
+      );
+      return { doc: { ...doc, media: { ...doc.media, [asset.id]: asset } } };
+    });
+  },
+
+  replaceImageMedia: (id, asset) => {
+    // 图片替换 = 通用替换的类型子集，保留旧入口避免改动所有调用方
+    get().replaceElementMedia(id, asset);
+  },
+
+  updateImageMedia: (mediaId, asset) => {
+    const state = get();
+    if (!state.doc.media[mediaId] || !asset.bytes) return;
+    state.commit();
+    set((s) => ({
+      doc: {
+        ...s.doc,
+        media: { ...s.doc.media, [mediaId]: { ...asset, id: mediaId } },
+        // Bump the doc version so thumbnail caches keyed off it also refresh
+        version: s.doc.version + 1,
+      },
     }));
   },
 
@@ -1414,6 +1700,49 @@ export const useSlideStore = create<SlideState>((set, get) => ({
     set((s) => ({
       doc: writeContainerElements(s, (current) => patchElements(current, patches)),
     }));
+  },
+
+  setTableStyle: (styleId) => {
+    const state = get();
+    const target = containerElements(state).find(
+      (element) => state.selection.includes(element.id) && element.type === 'table',
+    );
+    if (!target || target.type !== 'table') return;
+    const next = applyTableStyle(target, styleId);
+    const patches = new Map<string, Partial<SlideElement>>([
+      [
+        target.id,
+        {
+          style: next.style,
+          headerRow: next.headerRow,
+          bandRow: next.bandRow,
+          borderColor: next.borderColor,
+          rows: next.rows,
+        },
+      ],
+    ]);
+    get().commit();
+    set((s) => ({
+      doc: writeContainerElements(s, (current) => patchElements(current, patches)),
+    }));
+  },
+
+  toggleCellBorder: (side) => {
+    const state = get();
+    const active = state.activeCell;
+    if (!active) return;
+    const target = containerElements(state).find(
+      (element) => state.selection.includes(element.id) && element.type === 'table',
+    );
+    if (!target || target.type !== 'table') return;
+    const cell = target.rows[active.row]?.[active.col];
+    if (!cell) return;
+    const borders: TableCellBorders = { ...cell.borders };
+    // 三态简化为两态：显式 null（不画）↔ 缺省（沿用表格边框色）
+    if (borders[side] === null) delete borders[side];
+    else borders[side] = null;
+    // patchTableCell 自己会 commit，这里再 commit 会变成两步撤销
+    get().patchTableCell(active.row, active.col, { borders });
   },
 
   promoteSelectedToMaster: () => {
@@ -1524,6 +1853,54 @@ export const useSlideStore = create<SlideState>((set, get) => ({
     }));
   },
 
+  mergeCellDown: () => {
+    const state = get();
+    const target = containerElements(state).find(
+      (el) => state.selection.includes(el.id) && el.type === 'table',
+    );
+    const cell = state.activeCell;
+    if (!target || target.type !== 'table' || !cell) return;
+    const anchor = target.rows[cell.row]?.[cell.col];
+    const below = target.rows[cell.row + 1]?.[cell.col];
+    if (!anchor || !below || below.covered) return;
+    // The block keeps the columns the anchor already covers; all of them must be free below
+    const width = anchor.colSpan ?? 1;
+    const rowBelow = target.rows[cell.row + 1] ?? [];
+    const blocked = rowBelow
+      .slice(cell.col, cell.col + width)
+      .some((item) => !item || item.covered);
+    if (blocked) return;
+
+    const rows = target.rows.map((cells, rowIndex) => {
+      if (rowIndex === cell.row) {
+        return cells.map((item, colIndex) =>
+          colIndex === cell.col ? { ...item, rowSpan: (item.rowSpan ?? 1) + 1 } : item,
+        );
+      }
+      if (rowIndex === cell.row + 1) {
+        return cells.map((item, colIndex) =>
+          colIndex >= cell.col && colIndex < cell.col + width
+            ? {
+                ...item,
+                covered: true,
+                coveredBy: 'v' as const,
+                rowSpan: undefined,
+                colSpan: undefined,
+                text: '',
+              }
+            : item,
+        );
+      }
+      return cells;
+    });
+    const patches = new Map<string, Partial<SlideElement>>();
+    patches.set(target.id, { rows });
+    get().commit();
+    set((s) => ({
+      doc: writeContainerElements(s, (current) => patchElements(current, patches)),
+    }));
+  },
+
   splitCell: () => {
     const state = get();
     const target = containerElements(state).find(
@@ -1531,20 +1908,21 @@ export const useSlideStore = create<SlideState>((set, get) => ({
     );
     const cell = state.activeCell;
     if (!target || target.type !== 'table' || !cell) return;
-    const current = target.rows[cell.row]?.[cell.col];
-    const span = current?.colSpan ?? 1;
-    if (!current || span <= 1) return;
-    const rows = target.rows.map((cells, rowIndex) =>
-      rowIndex !== cell.row
-        ? cells
-        : cells.map((item, colIndex) => {
-            if (colIndex === cell.col) return { ...item, colSpan: undefined };
-            if (colIndex > cell.col && colIndex < cell.col + span) {
-              return { ...item, covered: undefined, coveredBy: undefined };
-            }
-            return item;
-          }),
-    );
+    const anchor = target.rows[cell.row]?.[cell.col];
+    const colSpan = anchor?.colSpan ?? 1;
+    const rowSpan = anchor?.rowSpan ?? 1;
+    // Horizontal and vertical merges split the same way: clear the anchor, release its covered block
+    if (!anchor || (colSpan <= 1 && rowSpan <= 1)) return;
+    const rows = target.rows.map((cells, rowIndex) => {
+      if (rowIndex < cell.row || rowIndex >= cell.row + rowSpan) return cells;
+      return cells.map((item, colIndex) => {
+        if (colIndex < cell.col || colIndex >= cell.col + colSpan) return item;
+        if (rowIndex === cell.row && colIndex === cell.col) {
+          return { ...item, colSpan: undefined, rowSpan: undefined };
+        }
+        return item.covered ? { ...item, covered: undefined, coveredBy: undefined } : item;
+      });
+    });
     const patches = new Map<string, Partial<SlideElement>>();
     patches.set(target.id, { rows });
     get().commit();
