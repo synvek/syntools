@@ -25,8 +25,8 @@ afterEach(() => {
   setElementLinks(undefined);
 });
 
-function shapeDoc(size = '16:9'): { doc: SlideDoc; shape: ShapeElement } {
-  const doc = createDoc('action', size);
+function shapeDoc(): { doc: SlideDoc; shape: ShapeElement } {
+  const doc = createDoc('action');
   const shape = createShapeElement(doc, { kind: 'rect', prst: 'rect' }) as ShapeElement;
   doc.slides[0].elements = [shape];
   return { doc, shape };

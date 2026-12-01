@@ -87,6 +87,7 @@ export function SlideToolbar({
   const scale = useSlideStore((s) => s.viewport.scale);
   const gridSnap = useSlideStore((s) => s.gridSnap);
   const showRulers = useSlideStore((s) => s.showRulers);
+  const spellcheck = useSlideStore((s) => s.spellcheck);
   const penMode = useSlideStore((s) => s.penMode);
   const pathEditId = useSlideStore((s) => s.pathEditId);
   const canUndo = useSlideStore((s) => s.past.length > 0);
@@ -108,6 +109,7 @@ export function SlideToolbar({
   const moveSlide = useSlideStore((s) => s.moveSlide);
   const toggleGridSnap = useSlideStore((s) => s.toggleGridSnap);
   const toggleRulers = useSlideStore((s) => s.toggleRulers);
+  const toggleSpellcheck = useSlideStore((s) => s.toggleSpellcheck);
   const bringToFront = useSlideStore((s) => s.bringToFront);
   const sendToBack = useSlideStore((s) => s.sendToBack);
   const bringForward = useSlideStore((s) => s.bringForward);
@@ -228,6 +230,7 @@ export function SlideToolbar({
     scale,
     gridSnap,
     showRulers,
+    spellcheck,
     penMode,
     pathEdit: Boolean(pathEditId),
     canEditPoints: active?.type === 'shape' && hasCustomGeometry(active.geom),
@@ -289,6 +292,7 @@ export function SlideToolbar({
     zoomFit: () => setViewport({ scale: 0, panX: 0, panY: 0 }),
     toggleGridSnap,
     toggleRulers,
+    toggleSpellcheck,
     togglePen: () => setPenMode(!penMode),
     togglePathEdit: () => setPathEdit(pathEditId ? null : (active?.id ?? null)),
     toggleMasterView: () => setViewMode(viewMode === 'master' ? 'normal' : 'master'),

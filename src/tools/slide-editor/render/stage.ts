@@ -51,7 +51,11 @@ export interface StageHandle {
     background?: SlideBackground,
   ) => void;
   /** `enteredGroups` = group path currently open for child editing (P1-1.5) */
-  sync: (elements: SlideElement[], doc: SlideDoc, options?: { enteredGroups?: string[] }) => void;
+  sync: (
+    elements: SlideElement[],
+    doc: SlideDoc,
+    options?: { enteredGroups?: string[]; spellcheck?: boolean },
+  ) => void;
   showGuides: (guides: Guide[], size: { width: number; height: number }) => void;
   hideGuides: () => void;
   /** Gap-to-neighbour annotations while dragging (M1-2) */
@@ -152,6 +156,7 @@ export function createStage(container: HTMLDivElement, callbacks: StageCallbacks
         media: doc.media,
         onImageReady: () => contentLayer.batchDraw(),
         enteredGroups: options?.enteredGroups,
+        spellcheck: options?.spellcheck,
       });
     },
 

@@ -31,7 +31,9 @@ const parser = new XMLParser({
   removeNSPrefix: false,
   preserveOrder: true,
   attributeNamePrefix: '@_',
-  trimValues: true,
+  // M2-9：`<a:t xml:space="preserve">  Line one</a:t>` 的前后空格必须保真，
+  // 但元素之间的缩进空白不能当成内容（ignoreWhitespace 会丢掉纯空白文本节点）
+  trimValues: false,
   parseTagValue: false,
   ignoreDeclaration: true,
   ignorePiTags: true,

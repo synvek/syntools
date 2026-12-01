@@ -50,6 +50,8 @@ export interface SlideRibbonContext {
   scale: number;
   gridSnap: boolean;
   showRulers: boolean;
+  /** M2-8：拼写检查开关 */
+  spellcheck: boolean;
   penMode: boolean;
   pathEdit: boolean;
   canEditPoints: boolean;
@@ -101,6 +103,7 @@ export interface SlideRibbonContext {
   zoomFit: () => void;
   toggleGridSnap: () => void;
   toggleRulers: () => void;
+  toggleSpellcheck: () => void;
   togglePen: () => void;
   togglePathEdit: () => void;
   toggleMasterView: () => void;
@@ -746,6 +749,9 @@ export function buildSlideRibbonTabs(ctx: SlideRibbonContext): RibbonTab[] {
             }),
             item('rulers', t('tools.slide.showRulers'), 'rulerTicks', ctx.toggleRulers, {
               active: ctx.showRulers,
+            }),
+            item('spellcheck', t('tools.slide.spellcheck'), 'check', ctx.toggleSpellcheck, {
+              active: ctx.spellcheck,
             }),
             item('master', t('tools.slide.masterView'), 'slides', ctx.toggleMasterView, {
               active: ctx.masterView,

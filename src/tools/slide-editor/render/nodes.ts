@@ -26,6 +26,7 @@ import { clipPolygonOf } from '../model/imageClip';
 import { commandsToSvg, hasCustomGeometry, scaleCommands } from '../../../core/drawing/custGeom';
 import { createChartNode } from './chartNode';
 import { createFormulaNode, createIconNode } from './shapeNodes';
+import { findSpellingIssues } from '../model/spellcheck';
 import { acquireImage } from './imageCache';
 import { patternTile } from './patternTile';
 import { layoutTextBody } from './textLayout';
@@ -54,6 +55,8 @@ export interface RenderContext {
    * dragged and transformed; otherwise a click selects the group as a whole.
    */
   enteredGroups?: string[];
+  /** M2-8：开启后给拼写可疑的词画红色波浪线（只标记，不改文本） */
+  spellcheck?: boolean;
 }
 
 const DEFAULT_FONT = 'Arial, Helvetica, sans-serif';
@@ -316,7 +319,12 @@ function addInnerShadow(
 }
 
 /** Text body → Konva.Group (split into fragments per run, preserving mixed styles) */
-export function createTextNodes(body: TextBody, width: number, height: number): Konva.Group {
+export function createTextNodes(
+  body: TextBody,
+  width: number,
+  height: number,
+  spellcheck = false,
+): Konva.Group {
   // Named so the whole group can be hidden during inline editing: the text is then rendered exclusively by
   // the DOM textarea, and drawing another copy on the canvas would double it (see startEditing / closeEditor in SlideCanvas).
   const group = new Konva.Group({ name: 'text', listening: false });
@@ -357,9 +365,51 @@ export function createTextNodes(body: TextBody, width: number, height: number): 
         perfectDrawEnabled: false,
       });
       group.add(text);
+      if (spellcheck) addSpellWaves(group, text, segment.text);
     }
   }
   return group;
+}
+
+/**
+ * M2-8：在文本段内给可疑词画波浪线。
+ *
+ * Konva.Text 只能整段设置下划线，无法标记子串，所以按字符宽度量出每个词的偏移，
+ * 再用一个轻量 Shape 画 2px 幅度的波。测量走 `measureSize`，与 Konva 自己的排版一致。
+ */
+function addSpellWaves(group: Konva.Group, node: Konva.Text, text: string): void {
+  const issues = findSpellingIssues(text);
+  if (issues.length === 0) return;
+  const baseline = node.y() + node.height() - 1;
+
+  for (const issue of issues) {
+    const offset = node.measureSize(text.slice(0, issue.start)).width;
+    const width = node.measureSize(text.slice(0, issue.end)).width - offset;
+    if (width <= 0) continue;
+    group.add(
+      new Konva.Shape({
+        x: node.x() + offset,
+        y: baseline,
+        width,
+        height: 4,
+        listening: false,
+        perfectDrawEnabled: false,
+        // 波浪线不随缩放变粗，否则放大后像一条红线
+        strokeScaleEnabled: false,
+        stroke: '#DC2626',
+        strokeWidth: 1,
+        sceneFunc: (context, shape) => {
+          const waveWidth = shape.width();
+          context.beginPath();
+          context.moveTo(0, 2);
+          for (let x = 0; x <= waveWidth; x += 2) {
+            context.lineTo(x, 2 + Math.sin(x / 1.6) * 1.4);
+          }
+          context.strokeShape(shape);
+        },
+      }),
+    );
+  }
 }
 
 function createShapeNode(element: ShapeElement): Konva.Shape {
@@ -789,7 +839,7 @@ export function createElementNode(element: SlideElement, ctx: RenderContext): Ko
         group.add(bg);
         addInnerShadow(group, bg, element.innerShadow, element);
       }
-      group.add(createTextNodes(element.body, element.width, element.height));
+      group.add(createTextNodes(element.body, element.width, element.height, ctx.spellcheck));
       break;
     }
     case 'shape': {
@@ -803,7 +853,8 @@ export function createElementNode(element: SlideElement, ctx: RenderContext): Ko
       group.add(shape);
       // Clipped to the body, so it must sit above the fill but below the shape's own text
       addInnerShadow(group, shape, element.innerShadow, element);
-      if (element.body) group.add(createTextNodes(element.body, element.width, element.height));
+      if (element.body)
+        group.add(createTextNodes(element.body, element.width, element.height, ctx.spellcheck));
       break;
     }
     case 'image': {

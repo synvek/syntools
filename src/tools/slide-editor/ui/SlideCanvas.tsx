@@ -52,6 +52,8 @@ export function SlideCanvas({ onRuntimeFailure }: { onRuntimeFailure: () => void
   const masterIndex = useSlideStore((s) => s.masterIndex);
   // Guides/rulers are store state, so a subscription is needed to trigger a redraw
   const showRulers = useSlideStore((s) => s.showRulers);
+  /** M2-8：拼写检查开关同样只影响渲染，必须订阅后进重绘依赖 */
+  const spellcheck = useSlideStore((s) => s.spellcheck);
   const guides = useSlideStore((s) => s.guides);
   const penMode = useSlideStore((s) => s.penMode);
   const drawShapeGeom = useSlideStore((s) => s.drawShapeGeom);
@@ -94,7 +96,10 @@ export function SlideCanvas({ onRuntimeFailure }: { onRuntimeFailure: () => void
       // Master view edits the master container itself, so its own background is what shows
       const masterBg = state.doc.masters[state.masterIndex]?.background;
       handle.renderBackground(state.doc, [], masterBg ?? state.doc.theme.colors.lt1 ?? '#FFFFFF');
-      handle.sync(containerElements(state), state.doc, { enteredGroups: state.groupPath });
+      handle.sync(containerElements(state), state.doc, {
+        enteredGroups: state.groupPath,
+        spellcheck: state.spellcheck,
+      });
       handle.renderCustomGuides(state.showRulers ? state.guides : [], {
         width: state.doc.width,
         height: state.doc.height,
@@ -126,7 +131,10 @@ export function SlideCanvas({ onRuntimeFailure }: { onRuntimeFailure: () => void
         state.doc.theme.colors.lt1 ??
         '#FFFFFF',
     );
-    handle.sync(slide.elements, state.doc, { enteredGroups: state.groupPath });
+    handle.sync(slide.elements, state.doc, {
+      enteredGroups: state.groupPath,
+      spellcheck: state.spellcheck,
+    });
     // Manual guides are drawn above the content layer and always follow the document size
     handle.renderCustomGuides(state.showRulers ? state.guides : [], {
       width: state.doc.width,
@@ -458,6 +466,7 @@ export function SlideCanvas({ onRuntimeFailure }: { onRuntimeFailure: () => void
     guides,
     showPlaceholders,
     showRulers,
+    spellcheck,
     slideIndex,
     viewMode,
     masterKind,

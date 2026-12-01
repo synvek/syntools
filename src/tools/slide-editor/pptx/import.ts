@@ -158,7 +158,10 @@ function resolveTypeface(raw: string | undefined, theme: SlideTheme): string | u
     '+mn-ea': theme.minorFont.ea,
     '+mn-cs': theme.minorFont.cs,
   };
-  return map[raw] ?? raw;
+  const resolved = map[raw];
+  // 主题自己也可能用 '+mn-lt' 占位（默认主题就是），此时不能把它当成字体名写进模型
+  if (!resolved || resolved.startsWith('+')) return raw.startsWith('+') ? undefined : raw;
+  return resolved;
 }
 
 function emuPx(value: number | undefined): number {

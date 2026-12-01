@@ -131,6 +131,8 @@ interface SlideState {
   gridSnap: boolean;
   /** Show rulers and guides */
   showRulers: boolean;
+  /** M2-8：拼写检查（默认关闭；只画波浪线，不改文本、不拦输入） */
+  spellcheck: boolean;
   /** Insert flyout tab (session UI state, shared by the toolbar and the menu bar) */
   insertPanel: 'shape' | 'chart' | 'icon' | 'formula' | null;
   /** Manual guides (session state, not part of doc / undo) */
@@ -301,6 +303,7 @@ interface SlideState {
 
   toggleGridSnap: () => void;
   toggleRulers: () => void;
+  toggleSpellcheck: () => void;
   setInsertPanel: (panel: 'shape' | 'chart' | 'icon' | 'formula' | null) => void;
   addGuide: (axis: 'x' | 'y', position: number) => void;
   moveGuide: (id: string, position: number) => void;
@@ -500,6 +503,7 @@ export const useSlideStore = create<SlideState>((set, get) => ({
   activeCell: null,
   gridSnap: false,
   showRulers: true,
+  spellcheck: false,
   penMode: false,
   drawShapeGeom: null,
   penPoints: [],
@@ -1633,6 +1637,8 @@ export const useSlideStore = create<SlideState>((set, get) => ({
   toggleGridSnap: () => set((s) => ({ gridSnap: !s.gridSnap })),
 
   toggleRulers: () => set((s) => ({ showRulers: !s.showRulers })),
+
+  toggleSpellcheck: () => set((s) => ({ spellcheck: !s.spellcheck })),
 
   setInsertPanel: (panel) => set({ insertPanel: panel }),
 
