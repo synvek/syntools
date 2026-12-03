@@ -74,10 +74,13 @@ export function parseBackgroundColor(
 ): string | undefined {
   const fill = childOf(node, 'bgPr') ?? childOf(node, 'bgRef') ?? childOf(node, 'bg');
   const target = fill ?? node;
+  // `p:bgRef` (PowerPoint's "Background Styles") carries its color directly instead of a solidFill
+  const bgRef = localNameOf(target) === 'bgRef' ? target : findFirst(target, 'bgRef');
   const clr = findFirst(target, 'solidFill') ?? findFirst(target, 'gradFill');
-  if (!clr) return undefined;
-  const stop = findFirst(clr, 'gs');
-  return resolveColorNode(stop ?? clr, palette)?.color;
+  const colorNode = clr ?? bgRef;
+  if (!colorNode) return undefined;
+  const stop = findFirst(colorNode, 'gs');
+  return resolveColorNode(stop ?? colorNode, palette)?.color;
 }
 
 /** Rel id of the image backfill inside p:bg (blipFill/blip r:embed) */
@@ -102,6 +105,32 @@ export function parseClrMap(node: XmlNode | undefined): Palette {
     map[key.replace('@_', '')] = schemeKey;
   }
   return map;
+}
+
+/**
+ * ECMA-376 default slot for each alias: `<p:clrMap>` may only be absent in broken packages, and
+ * PowerPoint then falls back to exactly this mapping.
+ */
+const DEFAULT_CLR_MAP: Palette = { bg1: 'lt1', tx1: 'dk1', bg2: 'lt2', tx2: 'dk2' };
+
+/**
+ * Expand `bg1/tx1/bg2/tx2` into the concrete theme slots named by `p:clrMap`.
+ *
+ * Those four names are *aliases*, not palette entries: `<a:schemeClr val="bg1"/>` means "whatever
+ * the master mapped bg1 to" (normally lt1). Without this expansion `resolveColorNode` finds no
+ * `bg1` entry and falls back to `phClr`, which is black — a dark master background on every slide
+ * that carries no `p:bg` of its own, even though PowerPoint paints it white.
+ */
+export function applyClrMap(colors: Palette, mapping: Palette | undefined): Palette {
+  const aliases = { ...DEFAULT_CLR_MAP, ...(mapping ?? {}) };
+  const palette: Palette = { ...colors };
+  for (const [alias, target] of Object.entries(aliases)) {
+    const color = colors[target];
+    // A clrMap pointing at a slot the theme doesn't define leaves the alias unset on purpose:
+    // schemeClr then degrades to phClr instead of inventing a color.
+    if (color) palette[alias] = color;
+  }
+  return palette;
 }
 
 /** Size multiplier in attributes like <a:latin> (common as sz in txPr) */

@@ -1,5 +1,6 @@
 import Konva from 'konva';
-import type { Slide, SlideDoc } from '../model/types';
+import { slideBackgroundOf } from '../core';
+import type { Slide, SlideBackground, SlideDoc } from '../model/types';
 import { backgroundFillProps } from './background';
 import { createElementNode } from './nodes';
 
@@ -37,9 +38,10 @@ function touch(key: string, value: string): void {
  * doc.version can't be used — it's a global counter, so changing any slide invalidates every slide's cache.
  * Runtime fields such as media bytes/url must stay out too, or the cache would always miss.
  */
-function slideFingerprint(slide: Slide): string {
+function slideFingerprint(slide: Slide, background: SlideBackground | undefined): string {
   const payload = JSON.stringify({
-    background: slide.background ?? '',
+    // The resolved background counts too: editing the master/layout repaints this slide's thumbnail
+    background: background ?? '',
     elements: slide.elements,
   });
   let hash = 2166136261;
@@ -74,7 +76,8 @@ function ensureOffscreen(): Offscreen | null {
 export function renderThumbnail(doc: SlideDoc, slide: Slide, width = 240): string | undefined {
   const target = ensureOffscreen();
   if (!target) return undefined;
-  const key = `${slide.id}:${slideFingerprint(slide)}:${width}`;
+  const background = slideBackgroundOf(doc, slide);
+  const key = `${slide.id}:${slideFingerprint(slide, background)}:${width}`;
   const cached = cache.get(key);
   if (cached) {
     touch(key, cached);
@@ -88,12 +91,12 @@ export function renderThumbnail(doc: SlideDoc, slide: Slide, width = 240): strin
   target.layer.scale({ x: scale, y: scale });
   target.layer.position({ x: 0, y: 0 });
 
-  const background = new Konva.Rect({
+  const backgroundRect = new Konva.Rect({
     width: doc.width,
     height: doc.height,
-    ...backgroundFillProps(slide.background, doc.width, doc.height),
+    ...backgroundFillProps(background, doc.width, doc.height),
   });
-  target.layer.add(background);
+  target.layer.add(backgroundRect);
 
   for (const element of slide.elements) {
     // Hidden elements aren't rendered, matching the canvas / export

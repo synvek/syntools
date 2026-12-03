@@ -1,5 +1,6 @@
 import type { RunStyle, TextBody } from '../model/types';
 import { applyStyleRange, bodyToText, queryStyleRange, replaceBodyText } from '../model/text';
+import { DEFAULT_FONT, DEFAULT_SIZE, letterSpacingPx } from './textLayout';
 
 /**
  * Inline text editing: Konva has no DOM input, so a textarea is overlaid above the canvas and
@@ -47,7 +48,6 @@ export interface TextEditorHost {
   onClose?: () => void;
 }
 
-const DEFAULT_SIZE = 18;
 const BAR_HEIGHT = 28;
 
 type StyleFlag = 'bold' | 'italic' | 'underline' | 'strike';
@@ -69,7 +69,8 @@ export function openTextEditor(
 ): TextEditorHandle {
   const style = element.body.paragraphs[0]?.runs[0]?.style;
   const margins = element.body.margins ?? { left: 9, top: 5, right: 9, bottom: 5 };
-  const size = (style?.size ?? DEFAULT_SIZE) * transform.scale;
+  // a:normAutofit shrinks the drawn text, so the editor must show the same size or editing jumps
+  const size = (style?.size ?? DEFAULT_SIZE) * (element.body.fontScale ?? 1) * transform.scale;
   const align = element.body.paragraphs[0]?.align ?? 'left';
 
   /** Text body draft during editing: the single source of truth for styles and paragraph props */
@@ -99,8 +100,10 @@ export function openTextEditor(
     // The element's fill/border is drawn by the canvas; the textarea renders the text alone (the caller hides the static text).
     background: 'transparent',
     color: style?.color ?? '#0F172A',
-    fontFamily: style?.font || 'Arial, Helvetica, sans-serif',
+    fontFamily: style?.font || DEFAULT_FONT,
     fontSize: `${size}px`,
+    // a:spc → px, scaled with the zoom so the caret and the canvas glyphs stay aligned
+    letterSpacing: `${letterSpacingPx(style) * transform.scale}px`,
     fontWeight: style?.bold ? '600' : '400',
     fontStyle: style?.italic ? 'italic' : 'normal',
     lineHeight: `${Math.round(size * 1.35)}px`,

@@ -20,7 +20,6 @@ import type {
   TextBody,
   VideoElement,
 } from '../model/types';
-import { scaleBodyFonts } from '../model/text';
 import { edgeColorOf, tableStyleOf } from '../model/tableStyle';
 import { clipPolygonOf } from '../model/imageClip';
 import { commandsToSvg, hasCustomGeometry, scaleCommands } from '../../../core/drawing/custGeom';
@@ -29,7 +28,7 @@ import { createFormulaNode, createIconNode } from './shapeNodes';
 import { findSpellingIssues } from '../model/spellcheck';
 import { acquireImage } from './imageCache';
 import { patternTile } from './patternTile';
-import { layoutTextBody } from './textLayout';
+import { DEFAULT_FONT, DEFAULT_SIZE, fitTextBody, letterSpacingPx } from './textLayout';
 import {
   NO_SHADOW_PROPS,
   glowShadowProps,
@@ -58,9 +57,6 @@ export interface RenderContext {
   /** M2-8：开启后给拼写可疑的词画红色波浪线（只标记，不改文本） */
   spellcheck?: boolean;
 }
-
-const DEFAULT_FONT = 'Arial, Helvetica, sans-serif';
-const DEFAULT_SIZE = 18;
 
 export function fillToAlpha(fill: Fill | undefined): number | undefined {
   if (fill?.type === 'solid') return fill.alpha;
@@ -329,33 +325,42 @@ export function createTextNodes(
   // the DOM textarea, and drawing another copy on the canvas would double it (see startEditing / closeEditor in SlideCanvas).
   const group = new Konva.Group({ name: 'text', listening: false });
 
-  // normAutofit: when it overflows, shrink the font proportionally and re-layout (at most 3 iterations),
-  // matching PowerPoint's "shrink text on overflow"; squashing the Y axis would distort the text.
-  let effective = body;
-  let layout = layoutTextBody(effective, { width, height });
-  for (let attempt = 0; attempt < 3 && height > 0 && layout.height > height; attempt += 1) {
-    const factor = Math.max(0.2, (height / layout.height) * 0.98);
-    effective = scaleBodyFonts(effective, factor);
-    layout = layoutTextBody(effective, { width, height });
-  }
-  // Still overflowing at the lower bound: fall back to vertical compression so content stays inside the box
-  if (layout.height > height && height > 0) {
-    group.scaleY(height / layout.height);
-  }
+  // Only normAutofit/spAutoFit shrink to fit; a:noAutofit must overflow the shape instead of being
+  // silently squeezed inside (the canvas is not clipped to the box, so the overflow stays visible).
+  const fit = fitTextBody(body, { width, height });
+  const layout = fit.layout;
+  if (fit.squash < 1) group.scaleY(fit.squash);
   for (const line of layout.lines) {
     for (const segment of line.segments) {
       if (!segment.text) continue;
       const style = segment.style ?? {};
+      if (style.highlight) {
+        // a:highlight is a run-level background; Konva.Text has no such slot, so paint a plate under
+        // the glyphs sized like the text block (the box itself spans the full line height)
+        group.add(
+          new Konva.Rect({
+            x: segment.x,
+            y: segment.y + segment.height / 2 - (style.size ?? DEFAULT_SIZE) * 0.62,
+            width: segment.width,
+            height: (style.size ?? DEFAULT_SIZE) * 1.24,
+            fill: style.highlight,
+            listening: false,
+            perfectDrawEnabled: false,
+          }),
+        );
+      }
       const text = new Konva.Text({
         text: segment.text,
         x: segment.x,
         y: segment.y,
-        width: segment.width + 1,
+        // Deliberately no `width`: the fragment is already one laid-out line, and a fixed width makes
+        // Konva re-wrap it — with `wrap: 'none'` its ellipsis branch then cuts the tail of the text.
         height: segment.height,
         fontSize: style.size ?? DEFAULT_SIZE,
         fontFamily: style.font || DEFAULT_FONT,
         fontStyle: style.italic ? 'italic' : 'normal',
         fontVariant: style.bold ? 'bold' : 'normal',
+        letterSpacing: letterSpacingPx(style),
         fill: style.color ?? '#000000',
         textDecoration: style.underline ? 'underline' : style.strike ? 'line-through' : '',
         lineHeight: 1,

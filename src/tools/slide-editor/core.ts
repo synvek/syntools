@@ -1,5 +1,5 @@
 import { normalizeHex } from '../../core/drawing/geometry';
-import type { Fill, SlideBackground, SlideDoc, SlideElement } from './model/types';
+import type { Fill, Slide, SlideBackground, SlideDoc, SlideElement } from './model/types';
 
 /**
  * Slide editor pure-logic layer (continuation of the §8.2 contract inside this tool):
@@ -43,6 +43,23 @@ export function backgroundToColor(bg: SlideBackground | undefined, fallback = '#
 export function isSolidBackground(bg: SlideBackground | undefined): boolean {
   const fill = normalizeBackground(bg);
   return fill?.type === 'solid';
+}
+
+/**
+ * Resolved page background for a slide: own → layout → its master.
+ *
+ * Inherited backgrounds are intentionally left unset in the model (so editing a master/layout still
+ * propagates), which means every painter has to walk the chain itself. Office decks routinely paint
+ * the background only on the master (`<p:bg><a:schemeClr val="bg1"/>`), so a painter that reads
+ * `slide.background` alone renders those slides as an empty page.
+ */
+export function slideBackgroundOf(doc: SlideDoc, slide: Slide): SlideBackground | undefined {
+  if (slide.background) return slide.background;
+  const layout = doc.layouts.find((item) => item.id === slide.layoutId);
+  if (layout?.background) return layout.background;
+  const master = layout ? doc.masters.find((item) => item.id === layout.masterId) : undefined;
+  // Orphan layouts (no masterId) still inherit the first master, matching how the canvas treats them
+  return master?.background ?? doc.masters[0]?.background;
 }
 
 /* ----------------------------- Snapping and alignment ----------------------------- */

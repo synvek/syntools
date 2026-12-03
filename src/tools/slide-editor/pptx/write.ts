@@ -373,7 +373,8 @@ function runXml(text: string, style: RunStyle | undefined): string {
     'lang="zh-CN"',
     'altLang="en-US"',
     'dirty="0"',
-    style?.size ? `sz="${ptToHundredthsPt(style.size)}"` : '',
+    // The model stores canvas px; a:sz is 1/100 pt, so 20 px must become sz="1500", not "2000"
+    style?.size ? `sz="${ptToHundredthsPt(pxToPt(style.size))}"` : '',
     style?.bold ? 'b="1"' : '',
     style?.italic ? 'i="1"' : '',
     style?.underline ? 'u="sng"' : '',
@@ -410,7 +411,22 @@ function runXml(text: string, style: RunStyle | undefined): string {
   // hyperlink rels, so a:hlinkClick is not written here — hyperlinks are fully exported by the pptxgen channel.
   const children =
     parts.length > 0 ? `<a:rPr ${attrs}>${parts.join('')}</a:rPr>` : `<a:rPr ${attrs}/>`;
-  return `<a:r>${children}<a:t>${escapeXml(text)}</a:t></a:r>`;
+  // A hard line break (Shift+Enter) is `a:br` in DrawingML — a literal LF inside `a:t` is not a
+  // break for PowerPoint and would collapse on the way back in.
+  const lines = text.split('\n');
+  if (lines.length === 1) {
+    const space = /^\s|\s$/.test(text) ? ' xml:space="preserve"' : '';
+    return `<a:r>${children}<a:t${space}>${escapeXml(text)}</a:t></a:r>`;
+  }
+  const breakXml = `<a:br>${children}</a:br>`;
+  return lines
+    .map((line, index) => {
+      const br = index === 0 ? '' : breakXml;
+      if (line === '') return br;
+      const space = /^\s|\s$/.test(line) ? ' xml:space="preserve"' : '';
+      return `${br}<a:r>${children}<a:t${space}>${escapeXml(line)}</a:t></a:r>`;
+    })
+    .join('');
 }
 
 function paragraphXml(paragraph: Paragraph): string {
@@ -457,8 +473,23 @@ function bodyXml(body: TextBody): string {
     `bIns="${pxToEmu(margins.bottom)}"`,
   ].join(' ');
   // a:normAutofit ("shrink text on overflow") is what the pptxgen channel writes for fit:'shrink';
-  // using spAutoFit here made the same model mean "resize shape" on one channel and "shrink" on the other
-  const autoFit = body.autoFit === 'autofit' ? '<a:normAutofit/>' : '<a:noAutofit/>';
+  // using spAutoFit here made the same model mean "resize shape" on one channel and "shrink" on the other.
+  // fontScale / lnSpcReduction are PowerPoint's precomputed shrink; dropping them on export made the
+  // next open shrink the text again from 100 %.
+  const autofitAttrs = [
+    body.fontScale && body.fontScale !== 1
+      ? `fontScale="${Math.round(body.fontScale * 100000)}"`
+      : '',
+    body.lineSpacingReduction
+      ? `lnSpcReduction="${Math.round(body.lineSpacingReduction * 100000)}"`
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const autoFit =
+    body.autoFit === 'autofit'
+      ? `<a:normAutofit${autofitAttrs ? ` ${autofitAttrs}` : ''}/>`
+      : '<a:noAutofit/>';
   return `<a:bodyPr ${attrs}${wrap}${anchor}${vert}>${autoFit}</a:bodyPr>`;
 }
 

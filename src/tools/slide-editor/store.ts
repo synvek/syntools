@@ -6,6 +6,7 @@ import {
   computeAlign,
   computeDistribute,
   scaleDocForSize,
+  slideBackgroundOf,
   unionBounds,
   type AlignMode,
   type AlignBox,
@@ -408,9 +409,7 @@ function elementsOf(doc: SlideDoc, ref: ContainerRef): SlideElement[] {
 export function containerBackgroundOf(doc: SlideDoc, ref: ContainerRef): string | Fill | undefined {
   if (ref.kind === 'slide') {
     const slide = doc.slides[ref.index];
-    if (!slide) return undefined;
-    const layout = doc.layouts.find((item) => item.id === slide.layoutId);
-    return slide.background ?? layout?.background ?? doc.masters[0]?.background;
+    return slide ? slideBackgroundOf(doc, slide) : undefined;
   }
   if (ref.kind === 'master') return doc.masters[ref.index]?.background;
   return doc.layouts[ref.index]?.background;

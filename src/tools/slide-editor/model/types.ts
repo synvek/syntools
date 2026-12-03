@@ -95,7 +95,7 @@ export interface RunStyle {
   italic?: boolean;
   underline?: boolean;
   strike?: boolean;
-  /** Point size (pt) */
+  /** Font size in canvas px @96dpi (1 pt = 4/3 px); the pptx boundary converts both ways */
   size?: number;
   font?: string;
   color?: string;
@@ -137,6 +137,16 @@ export interface TextBody {
   anchor?: VAlign;
   wrap?: boolean;
   autoFit?: 'none' | 'autofit';
+  /**
+   * `a:normAutofit/@fontScale` as a multiplier (75000 → 0.75).
+   *
+   * PowerPoint stores the shrink it already computed for the shape; keeping it means the canvas
+   * starts from the same size PowerPoint uses instead of guessing its own (which used to come out
+   * ~20 % smaller). Renderers apply it; on export it is written back into `a:normAutofit`.
+   */
+  fontScale?: number;
+  /** `a:normAutofit/@lnSpcReduction` as a multiplier (10000 → 0.1 line-spacing reduction) */
+  lineSpacingReduction?: number;
   /** Inner margins (px) */
   margins?: { left: number; top: number; right: number; bottom: number };
   /** Vertical text (DrawingML `a:bodyPr vert`) */
@@ -355,6 +365,7 @@ export interface TableCell {
   fill?: string;
   color?: string;
   bold?: boolean;
+  /** 字号，画布 px @96dpi（同 RunStyle.size） */
   size?: number;
   align?: TextAlign;
   valign?: VAlign;

@@ -62,7 +62,7 @@ import {
   type Relationship,
   type Xfrm,
 } from './opc';
-import { parseBackgroundColor, parseTheme } from './theme';
+import { applyClrMap, parseBackgroundColor, parseClrMap, parseTheme } from './theme';
 // P3-1.0: geometry reading is shared with the docx/xlsx shape layers
 import { parseShapeGeometry } from '../../../core/drawing/drawingml';
 import {
@@ -72,6 +72,7 @@ import {
   childrenNamed,
   childrenOf,
   collect,
+  findFirst,
   localNameOf,
   numAttr,
   parseXml,
@@ -249,8 +250,11 @@ function parseRunStyle(
 ): RunStyle | undefined {
   if (!node) return undefined;
   const style: RunStyle = {};
+  // a:sz is 1/100 pt while the model stores canvas px @96dpi. Without the conversion a 20 pt run
+  // (sz="2000") would render at 20 px = 15 pt, i.e. 25 % smaller than PowerPoint — enough to make a
+  // deliberately overflowing text box fit, which is exactly the "text outside the shape is missing" bug.
   const size = numAttr(node, 'sz');
-  if (size !== undefined) style.size = size / 100;
+  if (size !== undefined) style.size = ptToPx(size / 100);
   // Latin text is written to a:latin, but CJK decks frequently set only a:ea (or a:cs); falling back
   // keeps the run's typeface instead of silently resetting it to the theme font
   const typeface =
@@ -355,8 +359,12 @@ function parseTextBody(
   const margin = (name: string, fallbackEmu: number) => emuPx(numAttr(bodyPr, name) ?? fallbackEmu);
   // a:normAutofit / a:spAutoFit are child elements — there is no `autoFit` attribute on a:bodyPr,
   // so the old attribute lookup always produced 'none'
-  const autoFit =
-    childOf(bodyPr, 'normAutofit') || childOf(bodyPr, 'spAutoFit') ? 'autofit' : 'none';
+  const normAutofit = childOf(bodyPr, 'normAutofit');
+  const autoFit = normAutofit || childOf(bodyPr, 'spAutoFit') ? 'autofit' : 'none';
+  // PowerPoint already computed the shrink for this shape; dropping fontScale made us re-derive it
+  // from 100 % and land far smaller than PowerPoint shows (a 20 pt block came out at 10.7 pt)
+  const fontScaleRaw = numAttr(normAutofit, 'fontScale');
+  const lineSpacingReductionRaw = numAttr(normAutofit, 'lnSpcReduction');
   const vertRaw = attr(bodyPr, 'vert');
   const vert = vertRaw && TEXT_VERT_VALUES.has(vertRaw) ? (vertRaw as TextVert) : undefined;
   return {
@@ -364,6 +372,8 @@ function parseTextBody(
     anchor: ANCHOR_MAP[attr(bodyPr, 'anchor') ?? ''] ?? 'top',
     wrap: attr(bodyPr, 'wrap') !== 'none',
     autoFit,
+    ...(fontScaleRaw ? { fontScale: fontScaleRaw / 100000 } : {}),
+    ...(lineSpacingReductionRaw ? { lineSpacingReduction: lineSpacingReductionRaw / 100000 } : {}),
     margins: {
       left: margin('lIns', 91440),
       top: margin('tIns', 45720),
@@ -1354,16 +1364,39 @@ async function readXmlPart(zip: JSZip, path: string): Promise<XmlNode | undefine
   return parsed[0];
 }
 
-/** Resolve the theme palette and font scheme from the layout / master part */
+/** `p:clrMap` on a master / `a:overrideClrMapping` inside `p:clrMapOvr` on a layout or slide */
+function readClrMap(
+  root: XmlNode | undefined,
+  tag: 'clrMap' | 'overrideClrMapping',
+): Palette | undefined {
+  const node = findFirst(root, tag);
+  return node ? parseClrMap(node) : undefined;
+}
+
+/**
+ * Resolve the theme palette and font scheme from the layout / master part.
+ *
+ * Returns two palettes because the alias map (`bg1/tx1/…` → `lt1/dk1/…`) is inherited separately:
+ * the master owns `p:clrMap`, a layout may override it through `a:overrideClrMapping`, and each part
+ * has to be read with its own mapping (a master painting `bg1` must not follow the layout's override).
+ */
 async function resolveThemeChain(
   ctx: ImportContext,
   slidePart: string,
   rels: Map<string, Relationship>,
-): Promise<{ theme: SlideTheme; palette: Palette; layoutId: string; masterId: string }> {
+): Promise<{
+  theme: SlideTheme;
+  palette: Palette;
+  layoutPalette: Palette;
+  layoutId: string;
+  masterId: string;
+}> {
   const defaultTheme = createDoc().theme;
   let theme = defaultTheme;
   let layoutId = '';
   let masterId = '';
+  let masterClrMap: Palette | undefined;
+  let layoutClrMap: Palette | undefined;
 
   const layoutRel = [...rels.values()].find((rel) => rel.type.endsWith('/slideLayout'));
   if (layoutRel) {
@@ -1371,6 +1404,7 @@ async function resolveThemeChain(
     layoutId = layoutPart;
     const layoutXml = await readXmlPart(ctx.zip, layoutPart);
     if (layoutXml) {
+      layoutClrMap = readClrMap(layoutXml, 'overrideClrMapping');
       const cSldLayout = childOf(childOf(layoutXml, 'cSld'), 'spTree');
       void cSldLayout;
       const layoutRels = await readRels(ctx.zip, layoutPart);
@@ -1379,6 +1413,8 @@ async function resolveThemeChain(
         const masterPart = normalizePartPath(layoutPart, masterRel.target);
         masterId = masterPart;
         const masterRels = await readRels(ctx.zip, masterPart);
+        const masterXml = await readXmlPart(ctx.zip, masterPart);
+        masterClrMap = readClrMap(masterXml, 'clrMap');
         const themeRel = [...masterRels.values()].find((rel) => rel.type.endsWith('/theme'));
         if (themeRel) {
           const themePart = normalizePartPath(masterPart, themeRel.target);
@@ -1388,7 +1424,14 @@ async function resolveThemeChain(
       }
     }
   }
-  return { theme, palette: theme.colors, layoutId, masterId };
+  return {
+    theme,
+    palette: applyClrMap(theme.colors, masterClrMap),
+    // A layout override only renames slots; the master mapping still fills the ones it leaves out
+    layoutPalette: applyClrMap(theme.colors, { ...masterClrMap, ...layoutClrMap }),
+    layoutId,
+    masterId,
+  };
 }
 
 /** layout part → SlideLayout (with placeholder elements, used by the gallery and geometry inheritance) */
@@ -1590,11 +1633,18 @@ export async function importPptxBytes(
     if (!slideXml) continue;
     const rels = await readRels(zip, slidePart);
     importedComments.push(...(await readSlideComments(zip, slidePart, rels, commentAuthors)));
-    const { theme, palette, layoutId } = await resolveThemeChain(ctx, slidePart, rels);
+    const { theme, palette, layoutPalette, layoutId } = await resolveThemeChain(
+      ctx,
+      slidePart,
+      rels,
+    );
     doc.theme = theme;
+    // A slide may override the alias map again (`p:clrMapOvr/a:overrideClrMapping`)
+    const slideClrMap = readClrMap(slideXml, 'overrideClrMapping');
+    const slidePalette = slideClrMap ? applyClrMap(layoutPalette, slideClrMap) : layoutPalette;
 
     if (layoutId && !layoutCache.has(layoutId)) {
-      const parsed = await parseLayoutPart(ctx, layoutId, palette, theme);
+      const parsed = await parseLayoutPart(ctx, layoutId, layoutPalette, theme);
       layoutCache.set(layoutId, parsed.layout);
       layoutRects.set(layoutId, parsed.placeholders);
       if (parsed.layout.masterId && !masterCache.has(parsed.layout.masterId)) {
@@ -1617,10 +1667,17 @@ export async function importPptxBytes(
     // Layout/master parsing sets ctx.rels to its own part; restore the slide's rels for hyperlinks
     ctx.rels = rels;
     ctx.part = slidePart;
-    const elements = await parseSpTree(spTree as XmlNode, ctx, slidePart, rels, palette, theme);
+    const elements = await parseSpTree(
+      spTree as XmlNode,
+      ctx,
+      slidePart,
+      rels,
+      slidePalette,
+      theme,
+    );
     const bgNode = findBackgroundNode(slideXml);
     const background =
-      parseBackgroundColor(bgNode, palette) ?? layoutCache.get(layoutId ?? '')?.background;
+      parseBackgroundColor(bgNode, slidePalette) ?? layoutCache.get(layoutId ?? '')?.background;
 
     const motion = parseSlideMotion(slideXml, ctx.shapeIdMap);
     unsupportedMotion.push(...motion.unsupported);

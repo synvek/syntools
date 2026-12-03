@@ -8,6 +8,8 @@
     "types": ["node"],
 
     /* Bundler mode */
+    "baseUrl": ".",
+    "paths": { "@/*": ["./src/*"] },
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
     "isolatedModules": true,
@@ -23,6 +25,7 @@
   },
   "include": [
     "vite.config.ts",
+    "scripts/gen-slide-sample.ts",
     "scripts/prerender.ts",
     "scripts/sync-version.ts",
     "tailwind.config.js",

@@ -13,6 +13,7 @@ import type {
   TextBody,
   TextElement,
 } from '../model/types';
+import { slideBackgroundOf } from '../core';
 import { layoutTextBody } from '../render/textLayout';
 
 /**
@@ -119,9 +120,9 @@ export function elementIsVectorSafe(element: SlideElement): boolean {
 
 /** A slide can use the vector path only when every visible element and the background are expressible */
 export function slideIsVectorSafe(doc: SlideDoc, slide: Slide): boolean {
-  if (hasGradientBackground(slide.background)) return false;
+  // The inherited master background counts as this slide's paint, so it has to pass the same check
+  if (hasGradientBackground(slideBackgroundOf(doc, slide))) return false;
   const layout = doc.layouts.find((item) => item.id === slide.layoutId);
-  if (layout && hasGradientBackground(layout.background)) return false;
   // Placeholders / inherited elements are rendered by the raster path; mixing them in would drift
   if (layout && layout.elements.length > 0) return false;
   const master = layout ? doc.masters.find((item) => item.id === layout.masterId) : undefined;
@@ -201,6 +202,16 @@ function drawBody(
     for (const segment of line.segments) {
       if (!segment.text) continue;
       const size = segment.style.size ?? 18;
+      // Run-level a:highlight: a plate behind the glyphs, drawn before the text itself
+      if (segment.style.highlight && segment.width > 0) {
+        page.drawRectangle({
+          x: (box.x + segment.x) * PX_TO_PT,
+          y: page.getHeight() - (box.y + segment.y + segment.height / 2 + size * 0.62) * PX_TO_PT,
+          width: segment.width * PX_TO_PT,
+          height: size * 1.24 * PX_TO_PT,
+          color: hexToRgb(segment.style.highlight),
+        });
+      }
       // Konva centres the fragment inside its box; the PDF baseline sits a bit lower than the middle
       const baseline = box.y + segment.y + segment.height / 2 + size * 0.36;
       page.drawText(segment.text, {
@@ -209,6 +220,9 @@ function drawBody(
         size: size * PX_TO_PT,
         font: fonts[keyFor(segment.style)] ?? fonts.regular,
         color: hexToRgb(segment.style.color ?? '#000000'),
+        // a:spc is stored in pt, which is exactly what PDF's Tc takes (applied after every glyph,
+        // matching the canvas letter spacing the layout was measured with)
+        characterSpacing: segment.style.spacing ?? 0,
       });
     }
   }
@@ -281,8 +295,7 @@ function decodeDataUrl(dataUrl: string): Uint8Array {
   return bytes;
 }
 
-function drawSlideBackground(page: PDFPage, slide: Slide): void {
-  const background = slide.background;
+function drawSlideBackground(page: PDFPage, background: Slide['background'] | undefined): void {
   if (!background) return;
   const fill: Fill | undefined =
     typeof background === 'string' ? { type: 'solid', color: background } : background;
@@ -297,8 +310,13 @@ function drawSlideBackground(page: PDFPage, slide: Slide): void {
   });
 }
 
-function drawSlideVector(page: PDFPage, slide: Slide, fonts: Record<FontKey, PDFFont>): void {
-  drawSlideBackground(page, slide);
+function drawSlideVector(
+  page: PDFPage,
+  doc: SlideDoc,
+  slide: Slide,
+  fonts: Record<FontKey, PDFFont>,
+): void {
+  drawSlideBackground(page, slideBackgroundOf(doc, slide));
   for (const element of slide.elements) {
     if (element.visible === false) continue;
     if (element.type === 'text') {
@@ -337,7 +355,7 @@ export async function exportSlidesToVectorPdf(doc: SlideDoc): Promise<ToolResult
     for (const slide of doc.slides) {
       const page = out.addPage([doc.width * PX_TO_PT, doc.height * PX_TO_PT]);
       if (slideIsVectorSafe(doc, slide)) {
-        drawSlideVector(page, slide, fonts);
+        drawSlideVector(page, doc, slide, fonts);
         vectorPages += 1;
         continue;
       }

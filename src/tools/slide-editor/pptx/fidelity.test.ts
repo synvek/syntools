@@ -193,6 +193,58 @@ describe('run 级属性', () => {
     expect(sup?.style?.highlight?.toUpperCase()).toBe('#FFF2CC');
     expect(sub?.style?.baseline).toBe(-25000);
   });
+
+  it('normAutofit 的 fontScale / lnSpcReduction 往返保持', async () => {
+    const doc = textDoc((text) => {
+      text.body.autoFit = 'autofit';
+      text.body.fontScale = 0.75;
+      text.body.lineSpacingReduction = 0.1;
+    });
+    const exported = await exportPptxLegacy(doc);
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) return;
+
+    const xml = await slideXmlOf(exported.value);
+    // 不写回 fontScale，PowerPoint 下次打开会从 100 % 再缩一次
+    expect(xml).toContain('fontScale="75000"');
+    expect(xml).toContain('lnSpcReduction="10000"');
+
+    const element = (await firstElement(await importBytes(exported.value))) as TextElement;
+    expect(element.body.fontScale).toBeCloseTo(0.75, 5);
+    expect(element.body.lineSpacingReduction).toBeCloseTo(0.1, 5);
+  });
+
+  it('字号按画布 px 存、按 1/100 pt 写，往返不漂移', async () => {
+    const doc = textDoc((text) => {
+      text.body.paragraphs[0].runs = [{ text: 'x', style: { size: 32 } }];
+    });
+    const exported = await exportPptxLegacy(doc);
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) return;
+
+    // 32 px @96dpi = 24 pt → sz="2400"（曾经把 px 当 pt，写出 sz="3200"）
+    expect(await slideXmlOf(exported.value)).toContain('sz="2400"');
+    const element = (await firstElement(await importBytes(exported.value))) as TextElement;
+    expect(element.body.paragraphs[0].runs[0].style?.size).toBeCloseTo(32, 3);
+  });
+
+  it('run 内的硬换行写成 a:br，首尾空格写 xml:space', async () => {
+    const doc = textDoc((text) => {
+      text.body.paragraphs[0].runs = [{ text: 'first\n  second  ' }];
+    });
+    const exported = await exportPptxLegacy(doc);
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) return;
+
+    const xml = await slideXmlOf(exported.value);
+    // 换行必须是 a:br，否则 PowerPoint 与回读都会把两行并成一行
+    expect(xml).toContain('<a:br>');
+    expect(xml).toContain('xml:space="preserve"');
+
+    const element = (await firstElement(await importBytes(exported.value))) as TextElement;
+    const joined = element.body.paragraphs[0].runs.map((run) => run.text).join('');
+    expect(joined).toBe('first\n  second  ');
+  });
 });
 
 describe('形状描边', () => {

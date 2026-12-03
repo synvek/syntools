@@ -1,4 +1,5 @@
 import Konva from 'konva';
+import { slideBackgroundOf } from '../core';
 import type { Slide, SlideDoc } from '../model/types';
 import { backgroundFillProps } from '../render/background';
 import { createElementNode } from '../render/nodes';
@@ -57,7 +58,7 @@ export function renderSlideToDataUrl(
     new Konva.Rect({
       width: doc.width,
       height: doc.height,
-      ...backgroundFillProps(slide.background, doc.width, doc.height),
+      ...backgroundFillProps(slideBackgroundOf(doc, slide), doc.width, doc.height),
     }),
   );
   for (const element of slide.elements) {

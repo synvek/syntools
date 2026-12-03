@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type Konva from 'konva';
-import { fitScale, GRID_SIZE } from '../core';
+import { fitScale, GRID_SIZE, slideBackgroundOf } from '../core';
 import type { StageCallbacks, TransformChange } from '../interaction/pointer';
 import { createStage, type StageHandle } from '../render/stage';
 import { openTextEditor, type TextEditorHandle } from '../render/textEditor';
@@ -125,11 +125,7 @@ export function SlideCanvas({ onRuntimeFailure }: { onRuntimeFailure: () => void
     handle.renderBackground(
       state.doc,
       inherited,
-      slide.background ??
-        layout?.background ??
-        master?.background ??
-        state.doc.theme.colors.lt1 ??
-        '#FFFFFF',
+      slideBackgroundOf(state.doc, slide) ?? state.doc.theme.colors.lt1 ?? '#FFFFFF',
     );
     handle.sync(slide.elements, state.doc, {
       enteredGroups: state.groupPath,

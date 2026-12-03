@@ -1,5 +1,6 @@
 import JSZip from 'jszip';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { slideBackgroundOf } from '../core';
 import type {
   GroupElement,
   ShapeElement,
@@ -218,5 +219,133 @@ describe('真实样本：外部工具写法', () => {
     expect(element.rows[0][0].colSpan).toBe(2);
     // 被覆盖的单元格标 covered，渲染时不再画一次
     expect(element.rows[0][1].covered).toBe(true);
+  });
+});
+
+/**
+ * 主题别名（bg1/tx1/bg2/tx2）回归。
+ *
+ * PowerPoint 写的母版背景是 `<a:schemeClr val="bg1"/>`，`bg1` 只是 `p:clrMap` 的别名，不是调色板
+ * 条目。早期实现直接查 `palette['bg1']` 查不到，就落到了 `phClr`（黑），于是"母版白底 + 幻灯片
+ * 没有自己的 p:bg"的普通 Office 文件导入后整页发黑。
+ */
+const THEME_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="T"><a:themeElements><a:clrScheme name="T"><a:dk1><a:srgbClr val="101010"/></a:dk1><a:lt1><a:srgbClr val="F2F2F2"/></a:lt1><a:dk2><a:srgbClr val="222222"/></a:dk2><a:lt2><a:srgbClr val="EEEEEE"/></a:lt2><a:accent1><a:srgbClr val="123456"/></a:accent1><a:accent2><a:srgbClr val="654321"/></a:accent2><a:accent3><a:srgbClr val="AAAAAA"/></a:accent3><a:accent4><a:srgbClr val="BBBBBB"/></a:accent4><a:accent5><a:srgbClr val="CCCCCC"/></a:accent5><a:accent6><a:srgbClr val="DDDDDD"/></a:accent6><a:hlink><a:srgbClr val="0000FF"/></a:hlink><a:folHlink><a:srgbClr val="800080"/></a:folHlink></a:clrScheme><a:fontScheme name="T"><a:majorFont><a:latin typeface="Arial"/></a:majorFont><a:minorFont><a:latin typeface="Arial"/></a:minorFont></a:fontScheme><a:fmtScheme name="T"/></a:themeElements></a:theme>`;
+
+const EMPTY_TREE =
+  '<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:spTree>';
+
+interface ThemeChainOptions {
+  /** 母版 p:cSld 里的背景 XML（整个 p:bg，可用 bgPr 或 PowerPoint 的 bgRef 写法） */
+  masterBackground?: string;
+  /** p:clrMap 的属性串（缺省用 ECMA 默认映射） */
+  clrMap?: string;
+  /** 版式 p:cSld 里的背景 XML */
+  layoutBackground?: string;
+  /** 版式的 p:clrMapOvr（覆盖母版别名映射） */
+  layoutClrMapOvr?: string;
+  /** 幻灯片 p:spTree 内的形状 */
+  shapes?: string;
+}
+
+/** PowerPoint 写法的完整链：presentation → slide → layout → master → theme */
+async function packWithThemeChain({
+  masterBackground = '<p:bg><p:bgPr><a:solidFill><a:schemeClr val="bg1"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>',
+  clrMap = 'bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"',
+  layoutBackground = '',
+  layoutClrMapOvr = '<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>',
+  shapes = '',
+}: ThemeChainOptions = {}) {
+  const zip = new JSZip();
+  zip.file(
+    '[Content_Types].xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/></Types>`,
+  );
+  zip.file(
+    'ppt/presentation.xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:presentation ${NS}><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/></p:presentation>`,
+  );
+  zip.file(
+    'ppt/_rels/presentation.xml.rels',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId2" Type="${REL}/slide" Target="slides/slide1.xml"/></Relationships>`,
+  );
+  zip.file(
+    'ppt/slides/slide1.xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sld ${NS}><p:cSld>${EMPTY_TREE.replace('</p:spTree>', `${shapes}</p:spTree>`)}</p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`,
+  );
+  zip.file(
+    'ppt/slides/_rels/slide1.xml.rels',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/slideLayout" Target="../slideLayouts/slideLayout1.xml"/></Relationships>`,
+  );
+  zip.file(
+    'ppt/slideLayouts/slideLayout1.xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sldLayout ${NS}><p:cSld name="Blank">${layoutBackground}${EMPTY_TREE}</p:cSld>${layoutClrMapOvr}</p:sldLayout>`,
+  );
+  zip.file(
+    'ppt/slideLayouts/_rels/slideLayout1.xml.rels',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/slideMaster" Target="../slideMasters/slideMaster1.xml"/></Relationships>`,
+  );
+  zip.file(
+    'ppt/slideMasters/slideMaster1.xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sldMaster ${NS}><p:cSld>${masterBackground}${EMPTY_TREE}</p:cSld><p:clrMap ${clrMap}/></p:sldMaster>`,
+  );
+  zip.file(
+    'ppt/slideMasters/_rels/slideMaster1.xml.rels',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/theme" Target="../theme/theme1.xml"/></Relationships>`,
+  );
+  zip.file('ppt/theme/theme1.xml', THEME_XML);
+  return zip.generateAsync({ type: 'uint8array' });
+}
+
+async function importThemeChain(options: ThemeChainOptions = {}) {
+  const result = await importPptxBytes(await packWithThemeChain(options), 'theme-chain.pptx');
+  expect(result.ok).toBe(true);
+  if (!result.ok) throw new Error(result.error);
+  return result.value.doc;
+}
+
+describe('真实样本：主题别名（bg1/tx1）与背景继承', () => {
+  it('⑨ 母版 schemeClr bg1 要按 clrMap 解析成 lt1，而不是落到 phClr 黑', async () => {
+    const doc = await importThemeChain({
+      shapes: rect(
+        2,
+        'x="0" y="0"',
+        'cx="914400" cy="914400"',
+        '<a:solidFill><a:schemeClr val="tx1"/></a:solidFill>',
+      ),
+    });
+
+    expect(doc.masters[0]?.background).toBe('#f2f2f2');
+    // 幻灯片自己没有 p:bg：解析链（slide → layout → master）必须补上母版背景
+    expect(slideBackgroundOf(doc, doc.slides[0])).toBe('#f2f2f2');
+    // tx1 → dk1，同一个别名机制
+    const shape = first<ShapeElement>(doc.slides[0].elements);
+    expect(shape.fill?.type).toBe('solid');
+    expect(shape.fill?.type === 'solid' ? shape.fill.color : undefined).toBe('#101010');
+  });
+
+  it('⑩ 自定义 clrMap 与版式 override 各自生效，母版背景不受版式覆盖影响', async () => {
+    const doc = await importThemeChain({
+      // 母版把 bg1 映射到深色，版式再把 bg1 覆盖成 accent1
+      clrMap:
+        'bg1="dk1" tx1="lt1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"',
+      layoutBackground:
+        '<p:bg><p:bgPr><a:solidFill><a:schemeClr val="bg1"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>',
+      layoutClrMapOvr:
+        '<p:clrMapOvr><a:overrideClrMapping bg1="accent1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/></p:clrMapOvr>',
+    });
+
+    expect(doc.masters[0]?.background).toBe('#101010');
+    expect(doc.layouts[0]?.background).toBe('#123456');
+    expect(slideBackgroundOf(doc, doc.slides[0])).toBe('#123456');
+  });
+
+  it('⑪ 母版用 p:bgRef（背景样式）时色引用同样要解析', async () => {
+    // PowerPoint 选"背景样式"时写的是 bgRef，颜色直接挂在 bgRef 上，没有 solidFill 包裹
+    const doc = await importThemeChain({
+      masterBackground: '<p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg>',
+    });
+
+    expect(doc.masters[0]?.background).toBe('#f2f2f2');
+    expect(slideBackgroundOf(doc, doc.slides[0])).toBe('#f2f2f2');
   });
 });

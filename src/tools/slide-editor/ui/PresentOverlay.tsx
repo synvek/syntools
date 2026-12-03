@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@/core/components/Icon';
+import { slideBackgroundOf } from '../core';
 import { actionOf } from '../model/action';
 import { advancePlayback, entranceByElement, FLY_OFFSET } from '../model/animation';
 import { getMediaUrl } from '../model/media';
@@ -191,7 +192,7 @@ export function PresentOverlay({ onClose }: { onClose: () => void }) {
       new Konva.Rect({
         width: doc.width,
         height: doc.height,
-        ...backgroundFillProps(slide.background, doc.width, doc.height),
+        ...backgroundFillProps(slideBackgroundOf(doc, slide), doc.width, doc.height),
       }),
     );
 

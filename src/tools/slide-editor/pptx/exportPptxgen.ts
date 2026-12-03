@@ -1,4 +1,5 @@
 import type { ToolResult } from '@/core/types';
+import { pxToPt } from '../../../core/drawing/geometry';
 import { backgroundToColor, normalizeBackground } from '../core';
 import { actionOf } from '../model/action';
 import { isSingleSeriesChart } from '../model/chart';
@@ -203,7 +204,8 @@ const VALIGN_MAP = { top: 'top', middle: 'middle', bottom: 'bottom' } as const;
 
 function runOptions(style: RunStyle | undefined): TextPropsOptions {
   const options: TextPropsOptions = {};
-  if (style?.size) options.fontSize = Math.round(style.size * 10) / 10;
+  // pptxgenjs takes pt; the model stores canvas px @96dpi
+  if (style?.size) options.fontSize = Math.round(pxToPt(style.size) * 10) / 10;
   if (style?.bold) options.bold = true;
   if (style?.italic) options.italic = true;
   if (style?.underline) options.underline = true;
@@ -422,7 +424,7 @@ function addTableElement(slide: PresSlide, element: TableElement): void {
         if (cell.align) options.align = ALIGN_MAP[cell.align];
         if (cell.valign) options.valign = VALIGN_MAP[cell.valign];
         if (cell.bold) options.bold = true;
-        if (cell.size) options.fontSize = Math.round(cell.size * 10) / 10;
+        if (cell.size) options.fontSize = Math.round(pxToPt(cell.size) * 10) / 10;
         const color = hex(cell.color);
         if (color) options.color = color;
         const fill = hex(cell.fill);
@@ -520,7 +522,7 @@ function addFormulaElement(
     w: toIn(element.width),
     h: toIn(element.height),
     rotate: element.rotation ?? 0,
-    fontSize: element.fontSize ?? 24,
+    fontSize: pxToPt(element.fontSize ?? 24),
     color: hex(element.color) ?? '111827',
     align: 'center',
     valign: 'middle',
