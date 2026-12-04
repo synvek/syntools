@@ -311,16 +311,16 @@ function addTextElement(slide: PresSlide, element: TextElement, ctx: ExportCtx):
  * pptxgenjs takes points for blur/offset, while the model stores canvas px — passing px straight
  * through made every imported shadow 4/3 too large (caught by the OOXML round-trip baseline).
  *
- * `angle` is written to `a:outerShdw/@dir` verbatim (degrees × 60000), and the reader resolves
- * `dir` as 0 = up, growing clockwise (`offsetX = dist·sin(dir)`, `offsetY = −dist·cos(dir)`), so the
- * angle must be derived the same way as the legacy writer in `write.ts`. Using `atan2(offsetY, offsetX)`
- * instead rotated every shadow by −90°. pptxgenjs also resets out-of-range angles to 270, hence the
- * normalisation into [0, 360).
+ * `angle` is written to `a:outerShdw/@dir` verbatim (degrees × 60000). DrawingML measures that
+ * angle clockwise from 3 o'clock (45° = PowerPoint's "Offset Bottom Right"), i.e. `dir` is the
+ * polar form of the cartesian offset in screen coordinates — the same convention the reader and the
+ * legacy writer use. pptxgenjs also resets out-of-range angles to 270, hence the normalisation into
+ * [0, 360).
  */
 function shadowToProps(shadow: ShadowStyle | undefined): PptxShadow | undefined {
   if (!shadow) return undefined;
   const distPx = Math.sqrt(shadow.offsetX ** 2 + shadow.offsetY ** 2);
-  const angleDeg = Math.round((Math.atan2(shadow.offsetX, -shadow.offsetY) * 180) / Math.PI);
+  const angleDeg = Math.round((Math.atan2(shadow.offsetY, shadow.offsetX) * 180) / Math.PI);
   return {
     type: 'outer',
     color: hex(shadow.color) ?? '808080',

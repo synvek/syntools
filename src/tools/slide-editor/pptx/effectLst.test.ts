@@ -74,10 +74,10 @@ describe('effectLst 写出', () => {
     });
     const xml = slideXml([shape], new Map());
     expect(xml).toContain('<a:innerShdw blurRad=');
-    // 偏移量写 dist（EMU），方向写 dir（60 000 单位/度）。本仓沿用 write.ts / exportPptxgen.ts
-    // 既有口径：0 = 向上、顺时针增长，所以"向下偏移 4px"是 180°（见 exportPptxgen 的 −90° 注释）
+    // 偏移量写 dist（EMU），方向写 dir（60 000 单位/度）。`dir` 是 ST_PositiveFixedAngle：从 3 点方向
+    // 顺时针计数（PowerPoint 的"右下偏移"= 45° = 2 700 000），所以"向下偏移 4px"是 90°
     expect(xml).toContain(`dist="${4 * EMU_PER_PX}"`);
-    expect(xml).toContain('dir="10800000"');
+    expect(xml).toContain('dir="5400000"');
     expect(xml).toContain('<a:srgbClr val="C00000">');
     expect(xml).not.toContain('<a:outerShdw');
   });
@@ -185,6 +185,26 @@ describe('往返与通道', () => {
     // 极坐标取整会带来 ±1px 的误差，方向与量级必须对上
     expect(Math.abs((inner?.offsetX ?? 0) - 3)).toBeLessThanOrEqual(1);
     expect(Math.abs((inner?.offsetY ?? 0) - 4)).toBeLessThanOrEqual(1);
+  });
+
+  it('dir 按 3 点方向顺时针解释：45°（PowerPoint 的"右下偏移"）落在右下方', async () => {
+    const doc = createDoc('shadow-dir');
+    shapeWith(doc, { shadow: { color: '#000000', blur: 6, offsetX: 4, offsetY: 4 } });
+    const exported = await exportPptx(doc);
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) return;
+    const zip = await JSZip.loadAsync(exported.value);
+    const xml = (await zip.file('ppt/slides/slide1.xml')?.async('string')) ?? '';
+    // 45° × 60 000 单位/度
+    expect(xml).toContain('dir="2700000"');
+
+    const imported = await importPptxFile(fileOf(exported.value, 'dir.pptx'));
+    expect(imported.ok).toBe(true);
+    if (!imported.ok) return;
+    const shadow = imported.value.doc.slides[0].elements[0]?.shadow;
+    // 右下 = +x / +y；符号反过来就是把阴影转到了右上
+    expect(shadow?.offsetX).toBeGreaterThan(0);
+    expect(shadow?.offsetY).toBeGreaterThan(0);
   });
 
   it('模糊与偏移都为 0 的内阴影导入时被丢弃（我们画不出"整体压暗"）', async () => {

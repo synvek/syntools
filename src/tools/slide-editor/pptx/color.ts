@@ -300,7 +300,9 @@ export function parseShapeFill(node: XmlNode | undefined, palette: Palette): Par
     }
     if (kind === 'gradFill') {
       const stops: { offset: number; color: string }[] = [];
-      for (const stopNode of childrenOf(childItem)) {
+      // The stops sit in `a:gsLst`, not directly under `a:gradFill` — reading the direct children
+      // found no `a:gs` at all and the whole fill degraded to "none" (blank shape in PowerPoint files)
+      for (const stopNode of childrenOf(childOf(childItem, 'gsLst'))) {
         if (localNameOf(stopNode) !== 'gs') continue;
         const pos = numAttr(stopNode, 'pos') ?? 0;
         const resolved = resolveColorNode(stopNode, palette);
@@ -342,14 +344,16 @@ export function parseShadow(spPr: XmlNode | undefined, palette: Palette): Parsed
   if (!shadow) return undefined;
 
   const resolved = resolveColorNode(shadow, palette);
-  // `dist` + `dir` are polar; the model stores the cartesian offset the writer derives them from
+  // `dist` + `dir` are polar; the model stores the cartesian offset the writer derives them from.
+  // `a:outerShdw@dir` is a ST_PositiveFixedAngle: clockwise from the 3 o'clock position, so 45°
+  // (2700000) is PowerPoint's "Offset Bottom Right" preset → +x / +y.
   const distPx = (numAttr(shadow, 'dist') ?? 0) / EMU_PER_PX;
   const radians = ((numAttr(shadow, 'dir') ?? 0) / 60000) * (Math.PI / 180);
   return {
     color: resolved?.color ?? '#000000',
     blur: emuToPx(numAttr(shadow, 'blurRad') ?? 0),
-    offsetX: Math.round(distPx * Math.sin(radians)),
-    offsetY: Math.round(-distPx * Math.cos(radians)),
+    offsetX: Math.round(distPx * Math.cos(radians)),
+    offsetY: Math.round(distPx * Math.sin(radians)),
     opacity: resolved?.alpha,
   };
 }
@@ -388,8 +392,8 @@ export function parseInnerShadow(
   const distPx = (numAttr(inner, 'dist') ?? 0) / EMU_PER_PX;
   const radians = ((numAttr(inner, 'dir') ?? 0) / 60000) * (Math.PI / 180);
   const blur = emuToPx(numAttr(inner, 'blurRad') ?? 0);
-  const offsetX = Math.round(distPx * Math.sin(radians));
-  const offsetY = Math.round(-distPx * Math.cos(radians));
+  const offsetX = Math.round(distPx * Math.cos(radians));
+  const offsetY = Math.round(distPx * Math.sin(radians));
   if (blur <= 0 && offsetX === 0 && offsetY === 0) return undefined;
   return {
     color: resolved?.color ?? '#000000',

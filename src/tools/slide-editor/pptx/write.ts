@@ -497,7 +497,8 @@ function bodyXml(body: TextBody): string {
 function outerShdwXml(shadow: ShadowStyle): string {
   const alpha = Math.round((shadow.opacity ?? 1) * ALPHA_UNIT);
   const dist = Math.round(Math.sqrt(shadow.offsetX ** 2 + shadow.offsetY ** 2) * EMU_PER_PX);
-  const dir = Math.round((Math.atan2(shadow.offsetX, -shadow.offsetY) * 60000 * 180) / Math.PI);
+  // `dir` counts clockwise from 3 o'clock (ST_PositiveFixedAngle), like `a:lin@ang`
+  const dir = Math.round((Math.atan2(shadow.offsetY, shadow.offsetX) * 60000 * 180) / Math.PI);
   return [
     `<a:outerShdw blurRad="${pxToEmu(shadow.blur)}" dist="${dist}" dir="${dir}" rotWithShape="0">`,
     `<a:srgbClr val="${hexOf(shadow.color)}"><a:alpha val="${alpha}"/></a:srgbClr>`,
@@ -512,7 +513,7 @@ function outerShdwXml(shadow: ShadowStyle): string {
 function innerShdwXml(inner: InnerShadowStyle): string {
   const alpha = Math.round((inner.opacity ?? 1) * ALPHA_UNIT);
   const dist = Math.round(Math.sqrt(inner.offsetX ** 2 + inner.offsetY ** 2) * EMU_PER_PX);
-  const dir = Math.round((Math.atan2(inner.offsetX, -inner.offsetY) * 60000 * 180) / Math.PI);
+  const dir = Math.round((Math.atan2(inner.offsetY, inner.offsetX) * 60000 * 180) / Math.PI);
   return [
     `<a:innerShdw blurRad="${pxToEmu(inner.blur)}" dist="${dist}" dir="${dir}">`,
     `<a:srgbClr val="${hexOf(inner.color)}"><a:alpha val="${alpha}"/></a:srgbClr>`,

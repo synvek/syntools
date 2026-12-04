@@ -1,6 +1,6 @@
 import Konva from 'konva';
-import { toRad } from '../core';
 import { resolvePresetGeometry } from '../../../core/drawing/shapeDefs';
+import { gradientEnds } from './background';
 import type {
   AudioElement,
   Fill,
@@ -63,20 +63,20 @@ export function fillToAlpha(fill: Fill | undefined): number | undefined {
   return undefined;
 }
 
-/** Linear gradient → Konva start/end points (canvas coordinates, box top-left as origin) */
+/**
+ * Linear gradient → Konva start/end points (canvas coordinates, box top-left as origin).
+ *
+ * Shares `gradientEnds` with the page background so both read `angle` the PowerPoint way
+ * (0° left→right, 90° top→bottom). The old CSS-style math here (`sin` for x, `-cos` for y) painted
+ * every imported shape gradient rotated by −90°.
+ */
 function gradientPoints(
   fill: GradientFill,
   width: number,
   height: number,
 ): { start: { x: number; y: number }; end: { x: number; y: number } } {
-  const angle = (((fill.angle ?? 0) % 360) + 360) % 360;
-  const rad = toRad(angle);
-  const cx = width / 2;
-  const cy = height / 2;
-  const len = (Math.abs(width * Math.sin(rad)) + Math.abs(height * Math.cos(rad))) / 2;
-  const dx = Math.sin(rad) * len;
-  const dy = -Math.cos(rad) * len;
-  return { start: { x: cx - dx, y: cy - dy }, end: { x: cx + dx, y: cy + dy } };
+  const [start, end] = gradientEnds(fill.angle ?? 0, width, height);
+  return { start, end };
 }
 
 function applyFill(

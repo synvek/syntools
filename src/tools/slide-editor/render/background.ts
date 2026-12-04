@@ -13,7 +13,7 @@ import { patternTile } from './patternTile';
  */
 
 /** Gradient direction vector → start/end points on the bounding box */
-function gradientEnds(
+export function gradientEnds(
   angle: number,
   width: number,
   height: number,
