@@ -14,7 +14,14 @@
  * behaviour) and is reported in `failures` — a broken patch must never produce a broken package.
  */
 import { normalizeBackground } from '../core';
-import type { ImageElement, ShapeElement, Slide, SlideElement, TextElement } from '../model/types';
+import type {
+  ImageElement,
+  ShapeElement,
+  Slide,
+  SlideElement,
+  TextElement,
+  TextVert,
+} from '../model/types';
 import { elementIdFromMarker } from './markers';
 import {
   imageBlipFillXml,
@@ -111,6 +118,34 @@ export function repaintShapeBlock(block: string, element: ShapeElement | TextEle
   return block.slice(0, start) + spPr + block.slice(start + match[0].length);
 }
 
+/**
+ * Whether the pptxgen channel loses the text direction (M3-3). `addText` has no `vert` option, so
+ * `a:bodyPr/@vert` is missing and a vertical text box comes back horizontal. `horz` is the default
+ * and needs no attribute.
+ */
+export function needsTextVertPatch(element: SlideElement): boolean {
+  return element.type === 'text' && Boolean(element.body?.vert && element.body.vert !== 'horz');
+}
+
+const TEXT_BODY = /<p:txBody>[\s\S]*?<\/p:txBody>/;
+/** `a:bodyPr` open tag: attributes first, then either `/>` or `>` (lazy so `/>` is not eaten) */
+const BODY_PROPS_OPEN = /<a:bodyPr(\s[^>]*?)?(\/?)>/;
+
+/** Set `a:bodyPr/@vert`, replacing an existing one (a vertical box may already say `vert="horz"`) */
+export function setBodyVert(block: string, vert: TextVert): string {
+  const body = TEXT_BODY.exec(block);
+  if (!body) throw new Error('文本框缺少 p:txBody');
+  const txBody = body[0];
+  const open = BODY_PROPS_OPEN.exec(txBody);
+  if (!open) throw new Error('p:txBody 缺少 a:bodyPr');
+
+  const attrs = (open[1] ?? '').replace(/\s+vert="[^"]*"/g, '');
+  const rebuilt = `<a:bodyPr${attrs} vert="${vert}"${open[2] ?? ''}>`;
+  const patchedBody =
+    txBody.slice(0, open.index) + rebuilt + txBody.slice(open.index + open[0].length);
+  return block.slice(0, body.index) + patchedBody + block.slice(body.index + txBody.length);
+}
+
 /** `p:pic` blocks; `p:pic` never nests inside itself either */
 const PICTURE_BLOCK = /<p:pic>[\s\S]*?<\/p:pic>/g;
 const NVPICPR = /<p:nvPicPr>[\s\S]*?<\/p:nvPicPr>/;
@@ -180,7 +215,7 @@ function patchBackground(xml: string, slide: Slide): string {
   return xml.slice(0, at) + background + xml.slice(at);
 }
 
-/** Patch one slide part: page background, then every marked shape / picture pptxgenjs would flatten */
+/** Patch one slide part: page background, then every marked shape / picture / text pptxgenjs would flatten */
 export function patchSlidePaint(xml: string, slide: Slide): PaintPatchResult {
   const byId = new Map<string, SlideElement>();
   const walk = (elements: SlideElement[]): void => {
@@ -202,25 +237,46 @@ export function patchSlidePaint(xml: string, slide: Slide): PaintPatchResult {
     if (!id) return block;
 
     const element = byId.get(id);
-    if (!element || !needsPaintPatch(element)) return block;
-    if (element.type !== 'shape' && element.type !== 'text') return block;
-    if (element.fill?.type === 'image') {
-      // A picture fill needs a blip relationship on the slide part (M3-4); leave pptxgenjs' output
-      failures.push({ elementId: id, reason: '图片填充需要 media 关系（M3-4）' });
-      return block;
-    }
+    if (!element) return block;
 
-    try {
-      const repainted = repaintShapeBlock(block, element);
-      patched += 1;
-      return repainted;
-    } catch (error) {
+    let out = block;
+    let touched = false;
+    const fail = (error: unknown): void => {
       failures.push({
         elementId: id,
         reason: error instanceof Error ? error.message : String(error),
       });
-      return block;
+    };
+
+    if ((element.type === 'shape' || element.type === 'text') && needsPaintPatch(element)) {
+      if (element.fill?.type === 'image') {
+        // A picture fill needs a blip relationship on the slide part (M3-4); leave pptxgenjs' output
+        failures.push({ elementId: id, reason: '图片填充需要 media 关系（M3-4）' });
+      } else {
+        try {
+          out = repaintShapeBlock(out, element);
+          touched = true;
+        } catch (error) {
+          fail(error);
+        }
+      }
     }
+
+    // M3-3：`addText` 没有 vert 选项，竖排/旋转文本框在骨架里都是横排
+    if (element.type === 'text' && needsTextVertPatch(element)) {
+      const vert = element.body.vert;
+      if (vert) {
+        try {
+          out = setBodyVert(out, vert);
+          touched = true;
+        } catch (error) {
+          fail(error);
+        }
+      }
+    }
+
+    if (touched) patched += 1;
+    return out;
   });
 
   const withPictures = next.replace(PICTURE_BLOCK, (block) => {

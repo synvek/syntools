@@ -208,11 +208,12 @@ export const EXPORT_FEATURES: readonly FeatureSpec[] = [
     legacy: 'full',
     blocking: false,
   },
+  // `addText` has no vert option, but the patch sets `a:bodyPr/@vert` afterwards (M3-3)
   {
     id: 'vertText',
     label: 'vertical text',
     kind: 'visual',
-    pptxgen: 'degraded',
+    pptxgen: 'full',
     legacy: 'full',
     blocking: false,
   },

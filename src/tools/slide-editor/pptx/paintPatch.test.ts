@@ -5,7 +5,7 @@ import {
   createShapeElement,
   createTextElement,
 } from '../model/factory';
-import type { ImageElement, MediaAsset, ShapeElement, SlideDoc } from '../model/types';
+import type { ImageElement, MediaAsset, ShapeElement, SlideDoc, TextElement } from '../model/types';
 import { EMU_PER_PX } from '../../../core/drawing/geometry';
 import { exportPptxWithDiagnostics } from './export';
 import { exportPptxPptxGen } from './exportPptxgen';
@@ -13,9 +13,11 @@ import { importPptxFile } from './import';
 import {
   needsPaintPatch,
   needsPicturePatch,
+  needsTextVertPatch,
   patchSlidePaint,
   repaintPictureBlock,
   repaintShapeBlock,
+  setBodyVert,
   type PptxExportDiagnostics,
 } from './paintPatch';
 
@@ -49,6 +51,16 @@ const picBlock = (id: string, inner = '', embed = 'rId1'): string =>
   '<a:stretch><a:fillRect/></a:stretch></p:blipFill>' +
   `<p:spPr><a:xfrm><a:off x="10" y="20"/><a:ext cx="${200 * EMU_PER_PX}" cy="${100 * EMU_PER_PX}"/></a:xfrm>` +
   `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${inner}</p:spPr></p:pic>`;
+
+/** pptxgenjs' text box: `p:sp` + `p:txBody`（`bodyPr` 可带属性、可有子节点）*/
+const textBlock = (
+  id: string,
+  bodyPr = '<a:bodyPr wrap="square"><a:spAutoFit/></a:bodyPr>',
+): string =>
+  `<p:sp><p:nvSpPr><p:cNvPr id="4" name="syn:${id}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>` +
+  `<p:spPr><a:xfrm><a:off x="30" y="40"/><a:ext cx="${200 * EMU_PER_PX}" cy="${80 * EMU_PER_PX}"/></a:xfrm>` +
+  '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>' +
+  `<p:txBody>${bodyPr}<a:lstStyle/><a:p><a:r><a:t>hi</a:t></a:r></a:p></p:txBody></p:sp>`;
 
 const image: MediaAsset = { id: 'm1', mime: 'image/png', width: 100, height: 100 };
 
@@ -413,6 +425,86 @@ describe('repaintPictureBlock：p:pic 补丁（M3-1）', () => {
     expect(result.failures).toEqual([]);
     expect(result.xml).toContain('<a:srcRect l="10000"');
     expect(result.xml).toContain(foreign);
+  });
+});
+
+describe('竖排文本补丁（M3-3）', () => {
+  const textWithVert = (doc: SlideDoc, vert: 'vert' | 'vert270' | 'wordArtVert') => {
+    const element = createTextElement(doc, 'hi') as TextElement;
+    element.body.vert = vert;
+    doc.slides[0].elements = [element];
+    return element;
+  };
+
+  it('只有竖排/旋转文本需要补：horz 与无 vert 都不动', () => {
+    const doc = createDoc('vert-needs');
+    const element = createTextElement(doc, 'hi') as TextElement;
+    expect(needsTextVertPatch(element)).toBe(false);
+
+    element.body.vert = 'horz';
+    expect(needsTextVertPatch(element)).toBe(false);
+
+    element.body.vert = 'vert270';
+    expect(needsTextVertPatch(element)).toBe(true);
+
+    // 形状即使带效果也不写 bodyPr@vert
+    const shape = createShapeElement(doc, { kind: 'rect', prst: 'rect' }) as ShapeElement;
+    expect(needsTextVertPatch(shape)).toBe(false);
+  });
+
+  it('setBodyVert 保留其他属性与子节点，只加/换 vert', () => {
+    const withAttrs = setBodyVert(
+      textBlock('t1', '<a:bodyPr wrap="none" anchor="ctr"><a:spAutoFit/></a:bodyPr>'),
+      'vert270',
+    );
+    expect(withAttrs).toContain('<a:bodyPr wrap="none" anchor="ctr" vert="vert270">');
+    expect(withAttrs).toContain('<a:spAutoFit/>');
+
+    const replaced = setBodyVert(textBlock('t2', '<a:bodyPr vert="horz"/>'), 'vert');
+    expect(replaced).toContain('<a:bodyPr vert="vert"/>');
+    // 自闭合标签不能被写成 bodyPr/ 这种非法形态
+    expect(replaced).not.toContain('<a:bodyPr/');
+
+    const selfClosing = setBodyVert(textBlock('t3', '<a:bodyPr/>'), 'wordArtVert');
+    expect(selfClosing).toContain('<a:bodyPr vert="wordArtVert"/>');
+  });
+
+  it('缺 p:txBody / a:bodyPr 时抛错（交给上层记账）', () => {
+    expect(() => setBodyVert('<p:sp></p:sp>', 'vert')).toThrow('p:txBody');
+    expect(() => setBodyVert('<p:sp><p:txBody><a:lstStyle/></p:txBody></p:sp>', 'vert')).toThrow(
+      'a:bodyPr',
+    );
+  });
+
+  it('patchSlidePaint 按 marker 补 vert，非竖排文本框逐字节不动', () => {
+    const doc = createDoc('vert-patch');
+    const vertical = textWithVert(doc, 'vert270');
+    doc.slides[0].elements = [vertical];
+
+    const horizontal = createTextElement(doc, 'plain');
+    doc.slides[0].elements = [vertical, horizontal];
+
+    const plainBlock = textBlock(horizontal.id);
+    const xml = wrapSlide(textBlock(vertical.id) + plainBlock);
+    const result = patchSlidePaint(xml, doc.slides[0]);
+
+    expect(result.patched).toBe(1);
+    expect(result.failures).toEqual([]);
+    expect(result.xml).toContain('<a:bodyPr wrap="square" vert="vert270">');
+    expect(result.xml).toContain(plainBlock);
+  });
+
+  it('补漆与竖排同时命中时只计一次 patched', () => {
+    const doc = createDoc('vert-plus-paint');
+    const element = createTextElement(doc, 'hi') as TextElement;
+    element.body.vert = 'vert';
+    element.glow = { color: '#ffc000', radius: 8 };
+    doc.slides[0].elements = [element];
+
+    const result = patchSlidePaint(wrapSlide(textBlock(element.id)), doc.slides[0]);
+    expect(result.patched).toBe(1);
+    expect(result.xml).toContain('vert="vert"');
+    expect(result.xml).toContain('<a:effectLst>');
   });
 });
 

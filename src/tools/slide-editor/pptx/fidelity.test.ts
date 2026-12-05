@@ -157,6 +157,26 @@ describe('文本框 bodyPr', () => {
     expect(element.body.vert).toBe('vert270');
   });
 
+  it('竖向排版在默认通道也保留（M3-3：pptxgenjs 骨架 + 补 bodyPr@vert）', async () => {
+    const doc = textDoc((text) => {
+      text.body.vert = 'vert';
+    });
+
+    const exported = await exportPptx(doc);
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) return;
+    const xml = await slideXmlOf(exported.value);
+    // addText 没有 vert 选项，出现它证明后处理补丁生效
+    expect(xml).toMatch(/<a:bodyPr[^>]*\svert="vert"/);
+
+    const imported = await importPptxFile(new File([exported.value], 'vert-default.pptx'));
+    expect(imported.ok).toBe(true);
+    if (!imported.ok) return;
+    const back = imported.value.doc.slides[0].elements[0] as TextElement;
+    expect(back.type).toBe('text');
+    expect(back.body.vert).toBe('vert');
+  });
+
   it('圆角文本框走 roundRect + adj1 并还原 cornerRadius', async () => {
     const doc = textDoc((text) => {
       text.cornerRadius = 18;
