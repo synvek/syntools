@@ -1,9 +1,8 @@
 import JSZip from 'jszip';
 import type { ToolResult } from '@/core/types';
-import { normalizeBackground } from '../core';
 import { createLayout, createMaster } from '../model/factory';
-import { hasSections as documentHasSections } from '../model/sections';
 import { extensionForMime, mediaKind } from '../model/media';
+import { resolveExportChannel } from './capabilities';
 import type { SlideDoc, SlideElement } from '../model/types';
 import {
   appXml,
@@ -204,90 +203,10 @@ function relMapFor(
 }
 
 /**
- * pptxgenjs writes no `p:transition` / `p:timing` at all, so any document with a transition or an
- * entrance animation has to go through the hand-written channel (P2-5.4). This is a hard routing
- * rule, not a fallback: the alternative would be losing the motion silently.
+ * Routing lives in `capabilities.ts` (feature × channel matrix), which is also what the export
+ * report reads — so "which channel" and "what does it lose" can never drift apart.
  */
-export function hasSlideMotion(doc: SlideDoc): boolean {
-  return doc.slides.some(
-    (slide) =>
-      Boolean(slide.transition && slide.transition.type !== 'none') ||
-      (slide.animations?.length ?? 0) > 0,
-  );
-}
-
-/**
- * `true` when the deck has sections: `p14:sectionLst` only exists in the hand-written channel, because
- * pptxgenjs cannot write extension lists. Same hard routing rule as motion — no silent loss.
- */
-export function hasSections(doc: SlideDoc): boolean {
-  return documentHasSections(doc.sections);
-}
-
-/**
- * 动画或节**单独**把文档推去手写通道时，会连带降级的元素数量（原生图表 / 公式在手写通道里只是占位框）。
- * 只统计"本来会走 pptxgen"的文档 —— 已经因为 avLst/custGeom 走手写通道的文档不用重复提示。
- */
-export function legacyChannelDegradations(doc: SlideDoc): number {
-  if ((!hasSlideMotion(doc) && !hasSections(doc)) || requiresLegacy(doc)) return 0;
-  let count = 0;
-  const walk = (elements: SlideElement[]): void => {
-    for (const element of elements) {
-      if (element.type === 'chart' || element.type === 'formula') count += 1;
-      else if (element.type === 'group') walk(element.children);
-    }
-  };
-  for (const slide of doc.slides) walk(slide.elements);
-  return count;
-}
-
-/**
- * pptxgenjs does not expose shape adjustment values (`a:avLst`) or connector bindings
- * (`a:stCxn`/`a:endCxn`), so documents that use them must go through the hand-written channel.
- */
-function requiresLegacy(doc: SlideDoc): boolean {
-  /**
-   * P2-S4: pptxgenjs has no pattern fill — it would degrade to the foreground colour without a
-   * trace. Table cells only carry a solid colour string, so they cannot hit this path.
-   */
-  const hasUnsupportedFill = (element: SlideElement): boolean => {
-    if (element.type !== 'shape' && element.type !== 'text') return false;
-    // Pattern degrades to the foreground colour; a picture fill has no API at all and needs a blip
-    // relationship only the hand-written writer allocates.
-    return element.fill?.type === 'pattern' || element.fill?.type === 'image';
-  };
-  const walk = (elements: SlideElement[]): boolean =>
-    elements.some((element) => {
-      // pptxgenjs 没有媒体 API（只有 addImage）：走它等于把视频静默丢掉，必须强制手写通道
-      if (element.type === 'video' || element.type === 'audio') return true;
-      // M2-6：pptxgenjs 的外链 API 只认 URL；跳转页 / 导航 / 播放媒体它一律不认识，会静默变成没动作
-      const action = actionOf(element);
-      if (action && action.type !== 'url') return true;
-      // pptxgenjs has no glow/effect API beyond a single shadow; a glow would silently disappear
-      if (element.glow) return true;
-      // pptxgenjs cannot express a soft edge either: same silent-loss trap as glow
-      if (element.softEdge) return true;
-      // ...and it has no inner shadow concept at all (its single `shadow` is always an outer one)
-      if (element.innerShadow) return true;
-      if (hasUnsupportedFill(element)) return true;
-      if (element.type === 'shape') {
-        // pptxgenjs has no path API, so custom geometry must go through the legacy writer
-        if (element.geom.custGeom && element.geom.custGeom.length > 0) return true;
-        return element.geom.adj !== undefined && Object.keys(element.geom.adj).length > 0;
-      }
-      if (element.type === 'line') {
-        return Boolean(element.startCxn?.shapeId || element.endCxn?.shapeId);
-      }
-      if (element.type === 'group') return walk(element.children);
-      return false;
-    });
-  // pptxgenjs has no API for `p:sld@show`, so a hidden slide would come back visible
-  if (doc.slides.some((slide) => slide.hidden)) return true;
-  return [...doc.slides, ...doc.masters, ...doc.layouts].some(
-    (container) =>
-      walk(container.elements) || normalizeBackground(container.background)?.type === 'pattern',
-  );
-}
+export { analyzeExport, hasSections, hasSlideMotion, resolveExportChannel } from './capabilities';
 
 /**
  * Export entry point.
@@ -313,12 +232,7 @@ export async function exportPptx(
 ): Promise<ToolResult<Uint8Array>> {
   if (!doc.slides || doc.slides.length === 0) return { ok: false, error: 'EMPTY' };
 
-  if (
-    options.channel !== 'legacy' &&
-    !hasSlideMotion(doc) &&
-    !hasSections(doc) &&
-    !requiresLegacy(doc)
-  ) {
+  if (resolveExportChannel(doc, options) === 'pptxgen') {
     const { exportPptxPptxGen } = await import('./exportPptxgen');
     const result = await exportPptxPptxGen(doc);
     if (result.ok) return withComments(result, doc);

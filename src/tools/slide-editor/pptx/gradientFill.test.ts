@@ -1,10 +1,11 @@
+import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
 import { createDoc, createShapeElement } from '../model/factory';
 import type { ShapeElement, SlideDoc } from '../model/types';
 import { gradientEnds } from '../render/background';
-// 默认（pptxgenjs）通道没有渐变 API，会退化成首个色标的纯色（见 exportPptxgen 的已知降级清单），
-// 这里验证的是手写通道的往返
-import { exportPptxLegacy } from './export';
+// 手写通道直接写 a:gradFill；默认（pptxgenjs）通道原本只会留下首个色标，M2-2 起由
+// paintPatch 把 p:spPr 的绘制段换成同一份序列化结果，两条通道因此都能往返
+import { analyzeExport, exportPptx, exportPptxLegacy } from './export';
 import { importPptxFile } from './import';
 import { slideXml } from './write';
 
@@ -83,6 +84,40 @@ describe('渐变往返', () => {
       '#0000FF',
     ]);
     expect(fill.stops.map((stop) => stop.offset)).toEqual([0, 0.5, 1]);
+  });
+
+  it('默认通道（pptxgenjs + 补漆）也能往返，且不再被推去手写通道', async () => {
+    const doc = createDoc('gradient-pptxgen');
+    shapeWithGradient(doc);
+
+    // 渐变从来不是 blocking 特性：M2-2 之前它只是被静默压成首个色标，而不是切去手写通道
+    expect(analyzeExport(doc).channel).toBe('pptxgen');
+
+    const exported = await exportPptx(doc);
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) return;
+
+    // pptxgenjs 自己只会写 a:solidFill —— 出现 a:gradFill 就说明后处理补漆生效
+    const zip = await JSZip.loadAsync(exported.value);
+    const xml = (await zip.file('ppt/slides/slide1.xml')?.async('string')) ?? '';
+    expect(xml).toContain('<a:gradFill');
+    expect(xml.match(/<a:gs pos=/g)).toHaveLength(3);
+
+    const imported = await importPptxFile(fileOf(exported.value, 'gradient-pptxgen.pptx'));
+    expect(imported.ok).toBe(true);
+    if (!imported.ok) return;
+    const fill = fillOf(imported.value.doc) as {
+      type: string;
+      angle?: number;
+      stops: { offset: number; color: string }[];
+    };
+    expect(fill.type).toBe('gradient');
+    expect(fill.angle).toBeCloseTo(90, 3);
+    expect(fill.stops.map((stop) => stop.color.toUpperCase())).toEqual([
+      '#FF0000',
+      '#00FF00',
+      '#0000FF',
+    ]);
   });
 
   it('只有一个色标时降级为纯色，不会画出空白', async () => {

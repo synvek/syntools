@@ -1,0 +1,589 @@
+/**
+ * Export capability matrix.
+ *
+ * Two writers ship PPTX: `pptxgen` (pptxgenjs, natively editable charts / tables / text runs) and
+ * `legacy` (hand-written DrawingML, full paint control but a gray placeholder for charts). Each has
+ * features it cannot express, and until now only *some* of them were routed explicitly — a gradient
+ * fill or an image crop simply disappeared without a word.
+ *
+ * This module is the single source of truth for "what does each channel do with this feature?", so:
+ * - `hasBlockingFeature` answers the routing question (pptxgen cannot represent it at all → legacy);
+ * - `analyzeExport` answers the reporting question (what will the chosen channel lose?);
+ * - the export report and the Fidelity dialog read the same list, so nothing degrades silently.
+ *
+ * Master list of the underlying implementation gaps: `plan/slide-editor/EXPORT-FIDELITY-PLAN.md` §2.1.
+ * Since the paint patch (M2-2) gradient/pattern paint and shape effects are `full` on *both* channels,
+ * so `blocking` now only covers gaps the patch cannot reach — otherwise a padded document would be
+ * pushed away from the channel that draws its charts.
+ */
+import type { FidelityIssue, FidelitySeverity } from '@/core/fidelity';
+import { normalizeBackground } from '../core';
+import { actionOf } from '../model/action';
+import { hasSections as documentHasSections } from '../model/sections';
+import type { SlideDoc, SlideElement } from '../model/types';
+
+export type ExportChannel = 'pptxgen' | 'legacy';
+
+/** `full` = identical to the canvas, `degraded` = approximate, `dropped` = not written at all */
+export type FeatureSupport = 'full' | 'degraded' | 'dropped';
+
+/**
+ * What kind of loss a feature causes:
+ * - `data`: content itself disappears or becomes a placeholder (chart → gray frame, video → gone)
+ * - `semantic`: structure or interaction is simplified (group flattened, link dead)
+ * - `visual`: it still looks like an object, but not like the canvas (gradient → solid)
+ */
+export type LossKind = 'data' | 'semantic' | 'visual';
+
+export type FeatureId =
+  | 'gradientFill'
+  | 'gradientBackground'
+  | 'patternFill'
+  | 'imageFill'
+  | 'glow'
+  | 'softEdge'
+  | 'innerShadow'
+  | 'unsupportedEffect'
+  | 'imageCrop'
+  | 'imageAdjust'
+  | 'imageClipShape'
+  | 'imageFrame'
+  | 'group'
+  | 'vertText'
+  | 'media'
+  | 'actionNonUrl'
+  | 'connectorBinding'
+  | 'customGeometry'
+  | 'adjustValues'
+  | 'hiddenSlide'
+  | 'motion'
+  | 'sections'
+  | 'patternBackground'
+  | 'chart'
+  | 'icon'
+  | 'runHyperlink'
+  | 'formula'
+  | 'placeholderElement'
+  | 'masterObject';
+
+export interface FeatureSpec {
+  id: FeatureId;
+  /** English label used in `FidelityIssue.detail` (untranslated, like element names) */
+  label: string;
+  kind: LossKind;
+  pptxgen: FeatureSupport;
+  legacy: FeatureSupport;
+  /**
+   * `true` when pptxgen cannot represent the feature at all and legacy can — a hard routing rule.
+   * Every entry here reproduces a check that used to live in `requiresLegacy()`.
+   */
+  blocking: boolean;
+}
+
+/**
+ * The matrix. Comments carry the reason, because a future reader will otherwise "fix" a `dropped`
+ * into a `degraded` and silently reintroduce the loss this table exists to prevent.
+ */
+export const EXPORT_FEATURES: readonly FeatureSpec[] = [
+  // pptxgenjs' fill API only knows solid/none, but `paintPatch.ts` rewrites the `p:spPr` paint after
+  // pptxgenjs writes the part (M2-2) — so the bytes match the hand-written channel
+  {
+    id: 'gradientFill',
+    label: 'gradient fill',
+    kind: 'visual',
+    pptxgen: 'full',
+    legacy: 'full',
+    blocking: false,
+  },
+  // Same patch, `patchBackground` inserts `p:bg` where pptxgenjs only writes solid colours
+  {
+    id: 'gradientBackground',
+    label: 'gradient background',
+    kind: 'visual',
+    pptxgen: 'full',
+    legacy: 'full',
+    blocking: false,
+  },
+  // Repainted as `a:pattFill` by the same patch; a picture fill still needs a blip rel (M3-4)
+  {
+    id: 'patternFill',
+    label: 'pattern fill',
+    kind: 'visual',
+    pptxgen: 'full',
+    legacy: 'full',
+    blocking: false,
+  },
+  {
+    id: 'imageFill',
+    label: 'picture fill',
+    kind: 'visual',
+    pptxgen: 'dropped',
+    legacy: 'full',
+    blocking: true,
+  },
+  // pptxgenjs itself writes only one outer shadow, but the patch appends `a:effectLst` to `p:spPr`
+  { id: 'glow', label: 'glow', kind: 'visual', pptxgen: 'full', legacy: 'full', blocking: false },
+  {
+    id: 'softEdge',
+    label: 'soft edge',
+    kind: 'visual',
+    pptxgen: 'full',
+    legacy: 'full',
+    blocking: false,
+  },
+  {
+    id: 'innerShadow',
+    label: 'inner shadow',
+    kind: 'visual',
+    pptxgen: 'full',
+    legacy: 'full',
+    blocking: false,
+  },
+  // `addImage` takes data/x/y/w/h/rotate/flip/transparency only
+  {
+    id: 'imageCrop',
+    label: 'image crop',
+    kind: 'visual',
+    pptxgen: 'degraded',
+    legacy: 'full',
+    blocking: false,
+  },
+  {
+    id: 'imageAdjust',
+    label: 'image brightness',
+    kind: 'visual',
+    pptxgen: 'degraded',
+    legacy: 'full',
+    blocking: false,
+  },
+  {
+    id: 'imageClipShape',
+    label: 'image clip shape',
+    kind: 'visual',
+    pptxgen: 'degraded',
+    legacy: 'full',
+    blocking: false,
+  },
+  {
+    id: 'imageFrame',
+    label: 'image corner/stroke',
+    kind: 'visual',
+    pptxgen: 'degraded',
+    legacy: 'full',
+    blocking: false,
+  },
+  // Effects on an object with no paintable `p:spPr` (picture, chart, table): neither channel rewrites
+  // their XML — `p:pic` effects are M3-2 — so every effect there is lost, on both channels
+  {
+    id: 'unsupportedEffect',
+    label: 'effect on unsupported object',
+    kind: 'visual',
+    pptxgen: 'dropped',
+    legacy: 'dropped',
+    blocking: false,
+  },
+  // pptxgenjs has no grouping concept: children are promoted to top-level shapes
+  {
+    id: 'group',
+    label: 'group',
+    kind: 'semantic',
+    pptxgen: 'degraded',
+    legacy: 'full',
+    blocking: false,
+  },
+  {
+    id: 'vertText',
+    label: 'vertical text',
+    kind: 'visual',
+    pptxgen: 'degraded',
+    legacy: 'full',
+    blocking: false,
+  },
+  // No media API (`addImage` only) — a video would be silently dropped
+  {
+    id: 'media',
+    label: 'video/audio',
+    kind: 'data',
+    pptxgen: 'dropped',
+    legacy: 'full',
+    blocking: true,
+  },
+  // pptxgenjs' hyperlink API is URL-only: slide jumps / navigation / play-media die silently
+  {
+    id: 'actionNonUrl',
+    label: 'non-URL action',
+    kind: 'semantic',
+    pptxgen: 'dropped',
+    legacy: 'full',
+    blocking: true,
+  },
+  // `a:stCxn`/`a:endCxn` have no pptxgenjs API (the line still draws, the binding is lost)
+  {
+    id: 'connectorBinding',
+    label: 'connector binding',
+    kind: 'semantic',
+    pptxgen: 'degraded',
+    legacy: 'full',
+    blocking: true,
+  },
+  {
+    id: 'customGeometry',
+    label: 'custom geometry',
+    kind: 'visual',
+    pptxgen: 'degraded',
+    legacy: 'full',
+    blocking: true,
+  },
+  {
+    id: 'adjustValues',
+    label: 'shape adjust values',
+    kind: 'visual',
+    pptxgen: 'degraded',
+    legacy: 'full',
+    blocking: true,
+  },
+  // `p:sld@show` is not writable through pptxgenjs → a hidden slide would come back visible
+  {
+    id: 'hiddenSlide',
+    label: 'hidden slide',
+    kind: 'data',
+    pptxgen: 'dropped',
+    legacy: 'full',
+    blocking: true,
+  },
+  // No `p:transition` / `p:timing` at all
+  {
+    id: 'motion',
+    label: 'animation',
+    kind: 'data',
+    pptxgen: 'dropped',
+    legacy: 'full',
+    blocking: true,
+  },
+  // `p14:sectionLst` is an extension list; pptxgenjs cannot write those
+  {
+    id: 'sections',
+    label: 'sections',
+    kind: 'semantic',
+    pptxgen: 'dropped',
+    legacy: 'full',
+    blocking: true,
+  },
+  // `a:pattFill` inside `p:bg`, written by the same post-processor
+  {
+    id: 'patternBackground',
+    label: 'pattern background',
+    kind: 'visual',
+    pptxgen: 'full',
+    legacy: 'full',
+    blocking: false,
+  },
+  // The reverse direction: only the hand-written channel degrades here
+  {
+    id: 'chart',
+    label: 'native chart',
+    kind: 'data',
+    pptxgen: 'full',
+    legacy: 'degraded',
+    blocking: false,
+  },
+  {
+    id: 'icon',
+    label: 'icon',
+    kind: 'data',
+    pptxgen: 'degraded',
+    legacy: 'dropped',
+    blocking: false,
+  },
+  {
+    id: 'runHyperlink',
+    label: 'run hyperlink',
+    kind: 'semantic',
+    pptxgen: 'full',
+    legacy: 'dropped',
+    blocking: false,
+  },
+  // Degraded identically by both channels — reported, never a routing argument
+  {
+    id: 'formula',
+    label: 'equation',
+    kind: 'visual',
+    pptxgen: 'degraded',
+    legacy: 'degraded',
+    blocking: false,
+  },
+  {
+    id: 'placeholderElement',
+    label: 'placeholder',
+    kind: 'semantic',
+    pptxgen: 'degraded',
+    legacy: 'degraded',
+    blocking: false,
+  },
+  // Master/layout shapes are limited to rect/text/image/line by `defineSlideMaster`
+  {
+    id: 'masterObject',
+    label: 'master object',
+    kind: 'visual',
+    pptxgen: 'dropped',
+    legacy: 'full',
+    blocking: false,
+  },
+];
+
+/** Element types `defineSlideMaster` can render; anything else on a master is skipped */
+const MASTER_SAFE_TYPES = new Set<SlideElement['type']>(['shape', 'text', 'image', 'line']);
+
+const FEATURE_BY_ID = new Map<FeatureId, FeatureSpec>(
+  EXPORT_FEATURES.map((spec) => [spec.id, spec]),
+);
+
+/** Weight per loss kind, used to pick the cheaper channel */
+const LOSS_WEIGHT: Record<LossKind, number> = { data: 10, semantic: 3, visual: 1 };
+
+/** `data` losses are reported as `loss`; structure/appearance differences as `warning` */
+const FIDELITY_SEVERITY: Record<LossKind, FidelitySeverity> = {
+  data: 'loss',
+  semantic: 'warning',
+  visual: 'warning',
+};
+
+export interface ExportLoss {
+  feature: FeatureId;
+  label: string;
+  kind: LossKind;
+  count: number;
+}
+
+export interface ExportAnalysis {
+  /** Channel the exporter will actually use for this document */
+  channel: ExportChannel;
+  /** Fewest weighted losses (advisory until the paint patch lands — see D6) */
+  recommended: ExportChannel;
+  /** Losses of `channel` */
+  losses: ExportLoss[];
+  byChannel: Record<ExportChannel, ExportLoss[]>;
+  /** Sum of `losses[].count`, i.e. how many items the report talks about */
+  total: number;
+}
+
+/**
+ * pptxgenjs writes no `p:transition` / `p:timing` at all, so any document with a transition or an
+ * entrance animation has to go through the hand-written channel (P2-5.4).
+ */
+export function hasSlideMotion(doc: SlideDoc): boolean {
+  return doc.slides.some(
+    (slide) =>
+      Boolean(slide.transition && slide.transition.type !== 'none') ||
+      (slide.animations?.length ?? 0) > 0,
+  );
+}
+
+/** `p14:sectionLst` only exists in the hand-written channel */
+export function hasSections(doc: SlideDoc): boolean {
+  return documentHasSections(doc.sections);
+}
+
+/** Count every feature occurrence in the document (slides + masters + layouts, groups included) */
+export function collectFeatureCounts(doc: SlideDoc): Record<FeatureId, number> {
+  const counts = Object.fromEntries(EXPORT_FEATURES.map((spec) => [spec.id, 0])) as Record<
+    FeatureId,
+    number
+  >;
+
+  const walk = (elements: SlideElement[], onMaster: boolean): void => {
+    for (const element of elements) {
+      if (onMaster && !MASTER_SAFE_TYPES.has(element.type)) counts.masterObject += 1;
+
+      // Only shape/text carry a `p:spPr` the post-processor can repaint (M2-2). On anything else
+      // (picture, chart, table) both channels drop the effect, so each one is a shared loss instead.
+      if (element.type === 'shape' || element.type === 'text') {
+        if (element.glow) counts.glow += 1;
+        if (element.softEdge) counts.softEdge += 1;
+        if (element.innerShadow) counts.innerShadow += 1;
+      } else {
+        if (element.glow) counts.unsupportedEffect += 1;
+        if (element.softEdge) counts.unsupportedEffect += 1;
+        if (element.innerShadow) counts.unsupportedEffect += 1;
+      }
+
+      const action = actionOf(element);
+      if (action && action.type !== 'url') counts.actionNonUrl += 1;
+
+      if (element.type === 'group') {
+        counts.group += 1;
+        walk(element.children, onMaster);
+        continue;
+      }
+
+      switch (element.type) {
+        case 'shape':
+        case 'text': {
+          const fill = element.fill;
+          if (fill?.type === 'gradient') counts.gradientFill += 1;
+          if (fill?.type === 'pattern') counts.patternFill += 1;
+          if (fill?.type === 'image') counts.imageFill += 1;
+          break;
+        }
+        default:
+          break;
+      }
+
+      if (element.type === 'text') {
+        if (element.body?.vert && element.body.vert !== 'horz') counts.vertText += 1;
+        const linked = element.body?.paragraphs?.some((paragraph) =>
+          paragraph.runs?.some((run) => Boolean(run.style?.hyperlink)),
+        );
+        if (linked) counts.runHyperlink += 1;
+      }
+
+      if (element.type === 'shape') {
+        if (element.geom.custGeom && element.geom.custGeom.length > 0) counts.customGeometry += 1;
+        if (element.geom.adj !== undefined && Object.keys(element.geom.adj).length > 0) {
+          counts.adjustValues += 1;
+        }
+      }
+
+      if (element.type === 'line' && (element.startCxn?.shapeId || element.endCxn?.shapeId)) {
+        counts.connectorBinding += 1;
+      }
+
+      if (element.type === 'image') {
+        if (element.crop) counts.imageCrop += 1;
+        if (element.adjust && (element.adjust.brightness || element.adjust.contrast)) {
+          counts.imageAdjust += 1;
+        }
+        if (element.clipShape) counts.imageClipShape += 1;
+        if (element.cornerRadius || element.stroke) counts.imageFrame += 1;
+        if (element.shadow) counts.unsupportedEffect += 1;
+      }
+
+      if (element.type === 'chart') counts.chart += 1;
+      if (element.type === 'icon') counts.icon += 1;
+      if (element.type === 'formula') counts.formula += 1;
+      if (element.type === 'placeholder') counts.placeholderElement += 1;
+      if (element.type === 'video' || element.type === 'audio') counts.media += 1;
+    }
+  };
+
+  const countBackground = (background: SlideDoc['slides'][number]['background']): void => {
+    const fill = normalizeBackground(background);
+    if (fill?.type === 'gradient') counts.gradientBackground += 1;
+    if (fill?.type === 'pattern') counts.patternBackground += 1;
+  };
+
+  for (const slide of doc.slides) {
+    countBackground(slide.background);
+    walk(slide.elements ?? [], false);
+  }
+  for (const container of [...doc.masters, ...doc.layouts]) {
+    countBackground(container.background);
+    walk(container.elements ?? [], true);
+  }
+
+  if (doc.slides.some((slide) => slide.hidden)) counts.hiddenSlide += 1;
+  if (hasSlideMotion(doc)) counts.motion += 1;
+  if (hasSections(doc)) counts.sections += 1;
+
+  return counts;
+}
+
+/** Losses of one channel, derived from an already-collected count map (single document walk) */
+function lossesFromCounts(counts: Record<FeatureId, number>, channel: ExportChannel): ExportLoss[] {
+  const order: LossKind[] = ['data', 'semantic', 'visual'];
+  return EXPORT_FEATURES.filter((spec) => spec[channel] !== 'full' && counts[spec.id] > 0)
+    .map((spec) => ({
+      feature: spec.id,
+      label: spec.label,
+      kind: spec.kind,
+      count: counts[spec.id],
+    }))
+    .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+}
+
+/** pptxgen cannot represent something in this document at all → the export must go through legacy */
+function blockedFromCounts(counts: Record<FeatureId, number>): boolean {
+  return EXPORT_FEATURES.some(
+    (spec) => spec.blocking && spec.pptxgen !== 'full' && counts[spec.id] > 0,
+  );
+}
+
+/** Weighted loss score; `Infinity` when pptxgen is disqualified by a blocking feature */
+function scoreOf(losses: ExportLoss[], blocked: boolean): number {
+  if (blocked) return Number.POSITIVE_INFINITY;
+  return losses.reduce((sum, loss) => sum + LOSS_WEIGHT[loss.kind] * loss.count, 0);
+}
+
+/** Losses a specific channel would incur, most severe first */
+export function lossesFor(doc: SlideDoc, channel: ExportChannel): ExportLoss[] {
+  return lossesFromCounts(collectFeatureCounts(doc), channel);
+}
+
+/** `true` when the document contains something pptxgen cannot express at all */
+export function hasBlockingFeature(doc: SlideDoc): boolean {
+  return blockedFromCounts(collectFeatureCounts(doc));
+}
+
+/**
+ * Channel the exporter will use. Mirrors the previous `requiresLegacy` decision exactly: pptxgen
+ * unless a blocking feature forces legacy (`options.channel === 'legacy'` still wins as an override).
+ */
+export function resolveExportChannel(
+  doc: SlideDoc,
+  options: { channel?: ExportChannel } = {},
+): ExportChannel {
+  if (options.channel === 'legacy') return 'legacy';
+  return hasBlockingFeature(doc) ? 'legacy' : 'pptxgen';
+}
+
+/** Full analysis: chosen channel, its losses, and which channel would lose less */
+export function analyzeExport(
+  doc: SlideDoc,
+  options: { channel?: ExportChannel } = {},
+): ExportAnalysis {
+  const counts = collectFeatureCounts(doc);
+  const blocked = blockedFromCounts(counts);
+  const byChannel: Record<ExportChannel, ExportLoss[]> = {
+    pptxgen: lossesFromCounts(counts, 'pptxgen'),
+    legacy: lossesFromCounts(counts, 'legacy'),
+  };
+  const channel: ExportChannel = options.channel === 'legacy' || blocked ? 'legacy' : 'pptxgen';
+  const recommended: ExportChannel =
+    scoreOf(byChannel.legacy, false) < scoreOf(byChannel.pptxgen, blocked) ? 'legacy' : 'pptxgen';
+  const losses = byChannel[channel];
+  return {
+    channel,
+    recommended,
+    losses,
+    byChannel,
+    total: losses.reduce((sum, loss) => sum + loss.count, 0),
+  };
+}
+
+/**
+ * Adapt the ledger to the shared Fidelity dialog: one issue for content that did not survive and one
+ * for structure/appearance differences, with the feature names (untranslated) as `detail`.
+ */
+export function toFidelityIssues(analysis: ExportAnalysis): FidelityIssue[] {
+  const buckets = new Map<FidelitySeverity, { count: number; labels: string[] }>();
+  for (const loss of analysis.losses) {
+    const severity = FIDELITY_SEVERITY[loss.kind];
+    const bucket = buckets.get(severity) ?? { count: 0, labels: [] };
+    bucket.count += loss.count;
+    bucket.labels.push(`${loss.label} ×${loss.count}`);
+    buckets.set(severity, bucket);
+  }
+  return [...buckets.entries()].map(([severity, bucket]) => ({
+    code: severity === 'loss' ? 'slide.exportContentLoss' : 'slide.exportAppearanceLoss',
+    severity,
+    count: bucket.count,
+    messageKey:
+      severity === 'loss' ? 'tools.slide.exportContentLoss' : 'tools.slide.exportAppearanceLoss',
+    detail: bucket.labels.join(', '),
+  }));
+}
+
+/** Lookup helper for the UI / tests */
+export function featureSpec(id: FeatureId): FeatureSpec | undefined {
+  return FEATURE_BY_ID.get(id);
+}

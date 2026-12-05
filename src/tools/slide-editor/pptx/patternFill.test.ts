@@ -2,7 +2,7 @@ import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
 import { createDoc, createShapeElement, createTextElement } from '../model/factory';
 import type { ShapeElement, SlideDoc, TextElement } from '../model/types';
-import { exportPptx } from './export';
+import { analyzeExport, exportPptx } from './export';
 import { importPptxFile } from './import';
 import { slideXml } from './write';
 
@@ -13,7 +13,8 @@ import { slideXml } from './write';
  * 1. **element order** — `fgClr` before `bgClr`, and the whole `pattFill` where a solid/gradient
  *    would sit in `a:spPr` (wrong position → PowerPoint ignores the fill silently);
  * 2. **channel routing** — pptxgenjs has no pattern fill and would degrade to the foreground colour
- *    without a warning, so a pattern must force the hand-written writer;
+ *    without a warning; since M2-2 the default channel keeps its skeleton and `paintPatch` rewrites
+ *    the `p:spPr` fill, so a pattern no longer forces the hand-written writer;
  * 3. **unknown presets** — PowerPoint ships ~50 pattern ids, ours covers 20; an unknown one must be
  *    downgraded on import instead of being written back verbatim.
  */
@@ -67,15 +68,18 @@ describe('a:pattFill 写出', () => {
 });
 
 describe('图案往返与通道', () => {
-  it('带图案的文档走手写通道，导出后可读回 prst 与两种墨色', async () => {
+  it('带图案的文档留在默认通道，补漆后仍可读回 prst 与两种墨色', async () => {
     const doc = createDoc('pattern-roundtrip');
     shapeWithPattern(doc);
+
+    // 图案填充自 M2-2 起由 paintPatch 补写，不再把文档推去手写通道（图表因此保住原生）
+    expect(analyzeExport(doc).channel).toBe('pptxgen');
 
     const exported = await exportPptx(doc);
     expect(exported.ok).toBe(true);
     if (!exported.ok) return;
 
-    // pptxgenjs 写不出 a:pattFill —— 出现它证明分派到手写通道了
+    // pptxgenjs 写不出 a:pattFill —— 出现它证明后处理补漆生效
     const zip = await JSZip.loadAsync(exported.value);
     const xml = (await zip.file('ppt/slides/slide1.xml')?.async('string')) ?? '';
     expect(xml).toContain('<a:pattFill prst="ltDnDiag">');

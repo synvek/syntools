@@ -39,7 +39,8 @@ import { disposeThumbnails } from './render/thumbnail';
 import { createMediaFromFile, revokeAllMediaUrls } from './model/media';
 import { createDoc, createImageElement } from './model/factory';
 import { checkImportFile, importPptxFile } from './pptx/import';
-import { exportPptx, legacyChannelDegradations } from './pptx/export';
+import { exportPptx } from './pptx/export';
+import { analyzeExport, toFidelityIssues } from './pptx/capabilities';
 import { registerSlideStrings } from './strings';
 import { containerElements, useSlideStore } from './store';
 import { countUnresolved } from '../../core/comments/model';
@@ -204,16 +205,9 @@ export default function SlideTool() {
     // Comments now round-trip through `p:cmLst` (M0-6), so they no longer need a loss notice
     const current = useSlideStore.getState().doc;
     const exportIssues: FidelityIssue[] = [];
-    // 动画（p:timing）与节（p14:sectionLst）只能手写通道输出，而手写通道没有原生图表/公式
-    const degraded = legacyChannelDegradations(current);
-    if (degraded > 0) {
-      exportIssues.push({
-        code: 'slide.motionChannel',
-        severity: 'warning',
-        count: degraded,
-        messageKey: 'tools.slide.motionChannelLoss',
-      });
-    }
+    // 能力矩阵给出的损失清单：所选通道（pptxgen / 手写）无法按画布原样导出的东西都在这里，
+    // 不再只覆盖"动画/节把文档推去手写通道"这一种情况（渐变、图片裁剪、组合打平等以前是静默的）
+    exportIssues.push(...toFidelityIssues(analyzeExport(current)));
     // M2-6：跳转页 / 导航已经写成真正的 `ppaction` 链接；只有"播放媒体"缺少 p:timing 支撑，
     // 导出后点了不会有反应，必须明说而不是给个死动作
     const mediaActions = current.slides.reduce(

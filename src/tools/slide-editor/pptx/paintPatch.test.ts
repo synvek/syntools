@@ -1,0 +1,271 @@
+import { describe, expect, it } from 'vitest';
+import {
+  createDoc,
+  createImageElement,
+  createShapeElement,
+  createTextElement,
+} from '../model/factory';
+import type { MediaAsset, ShapeElement, SlideDoc } from '../model/types';
+import { EMU_PER_PX } from '../../../core/drawing/geometry';
+import { needsPaintPatch, patchSlidePaint, repaintShapeBlock } from './paintPatch';
+
+/**
+ * The paint patch (M2-2) is the piece that lets a document keep pptxgenjs' skeleton (charts, tables,
+ * text runs) and still get gradient / pattern paint and the three effects pptxgenjs cannot write.
+ *
+ * What must not break:
+ * 1. **geometry survives** — only the paint after `a:prstGeom` / `a:custGeom` is replaced; moving
+ *    `a:xfrm` would move every patched shape;
+ * 2. **addressing** — only `p:cNvPr/@name="syn:<id>"` shapes that actually need a patch are touched;
+ * 3. **fail-safe** — anything that cannot be rebuilt keeps pptxgenjs' bytes and lands in `failures`
+ *    (a broken patch must never produce a broken package).
+ */
+
+const shapeBlock = (id: string, inner: string): string =>
+  `<p:sp><p:nvSpPr><p:cNvPr id="2" name="syn:${id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>` +
+  `<p:spPr><a:xfrm><a:off x="10" y="20"/><a:ext cx="${100 * EMU_PER_PX}" cy="${50 * EMU_PER_PX}"/></a:xfrm>` +
+  `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${inner}</p:spPr></p:sp>`;
+
+const wrapSlide = (tree: string): string =>
+  '<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' +
+  'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">' +
+  `<p:cSld><p:spTree>${tree}</p:spTree></p:cSld></p:sld>`;
+
+const image: MediaAsset = { id: 'm1', mime: 'image/png', width: 100, height: 100 };
+
+function gradientShape(doc: SlideDoc): ShapeElement {
+  const element = createShapeElement(doc, { kind: 'rect', prst: 'rect' }) as ShapeElement;
+  element.fill = {
+    type: 'gradient',
+    angle: 90,
+    stops: [
+      { offset: 0, color: '#ff0000' },
+      { offset: 1, color: '#0000ff' },
+    ],
+  };
+  doc.slides[0].elements = [element];
+  return element;
+}
+
+const paintOf = (xml: string): string => /<p:spPr>[\s\S]*?<\/p:spPr>/.exec(xml)?.[0] ?? '';
+
+describe('needsPaintPatch：只补 pptxgenjs 会压平的绘制', () => {
+  it('渐变 / 图案填充要补', () => {
+    const doc = createDoc('fills');
+    const shape = createShapeElement(doc, { kind: 'rect', prst: 'rect' }) as ShapeElement;
+    shape.fill = { type: 'gradient', stops: [{ offset: 0, color: '#000000' }] };
+    expect(needsPaintPatch(shape)).toBe(true);
+
+    shape.fill = { type: 'pattern', prst: 'pct5', fgColor: '#000000', bgColor: '#ffffff' };
+    expect(needsPaintPatch(shape)).toBe(true);
+  });
+
+  it('三种效果任一存在就要补', () => {
+    const doc = createDoc('effects');
+    const shape = createShapeElement(doc, { kind: 'rect', prst: 'rect' }) as ShapeElement;
+    expect(needsPaintPatch(shape)).toBe(false);
+
+    shape.glow = { color: '#ffc000', radius: 8 };
+    expect(needsPaintPatch(shape)).toBe(true);
+  });
+
+  it('纯色填充什么都不补（保持 pptxgenjs 原样）', () => {
+    const doc = createDoc('solid');
+    const shape = createShapeElement(doc, { kind: 'rect', prst: 'rect' }) as ShapeElement;
+    shape.fill = { type: 'solid', color: '#ff0000' };
+    expect(needsPaintPatch(shape)).toBe(false);
+  });
+
+  it('图片不参与补漆：p:pic 的绘制要等 M3-1', () => {
+    const doc = createDoc('image');
+    const element = createImageElement(doc, image);
+    element.glow = { color: '#ffc000', radius: 8 };
+    expect(needsPaintPatch(element)).toBe(false);
+  });
+
+  it('文本框与形状同样处理', () => {
+    const doc = createDoc('text');
+    const text = createTextElement(doc, 'hi');
+    text.softEdge = { radius: 5 };
+    expect(needsPaintPatch(text)).toBe(true);
+  });
+});
+
+describe('repaintShapeBlock：只换绘制段', () => {
+  it('a:xfrm 与 a:prstGeom 原样保留，绘制段被替换', () => {
+    const doc = createDoc('repaint');
+    const shape = gradientShape(doc);
+    const block = shapeBlock(shape.id, '<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>');
+
+    const patched = repaintShapeBlock(block, shape);
+    expect(patched).toContain(`<a:off x="10" y="20"/>`);
+    expect(patched).toContain(`<a:ext cx="${100 * EMU_PER_PX}" cy="${50 * EMU_PER_PX}"/>`);
+    expect(patched).toContain('<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>');
+    expect(patched).toContain('<a:gradFill');
+    // 旧的纯色不能再留着，否则 PowerPoint 读第一个填充
+    expect(patched).not.toContain('<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>');
+  });
+
+  it('p:spPr 的属性（如 bwMode）保留', () => {
+    const doc = createDoc('attrs');
+    const shape = gradientShape(doc);
+    const block =
+      '<p:sp><p:nvSpPr><p:cNvPr id="2" name="syn:x"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>' +
+      '<p:spPr bwMode="auto"><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>' +
+      '<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></p:spPr></p:sp>';
+
+    expect(repaintShapeBlock(block, shape)).toContain('<p:spPr bwMode="auto">');
+  });
+
+  it('效果写在填充与描边之后，顺序与手写通道一致', () => {
+    const doc = createDoc('effect-order');
+    const shape = gradientShape(doc);
+    shape.glow = { color: '#38bdf8', radius: 10 };
+    shape.stroke = { color: '#000000', width: 2 };
+
+    const paint = paintOf(repaintShapeBlock(shapeBlock(shape.id, ''), shape));
+    const gradientAt = paint.indexOf('<a:gradFill');
+    const strokeAt = paint.indexOf('<a:ln');
+    const effectAt = paint.indexOf('<a:effectLst>');
+    expect(gradientAt).toBeGreaterThan(-1);
+    expect(strokeAt).toBeGreaterThan(gradientAt);
+    expect(effectAt).toBeGreaterThan(strokeAt);
+  });
+
+  it('没有 p:spPr / 没有几何时抛错，交给上层记账', () => {
+    const doc = createDoc('broken');
+    const shape = gradientShape(doc);
+    expect(() => repaintShapeBlock('<p:sp></p:sp>', shape)).toThrow('p:spPr');
+    expect(() =>
+      repaintShapeBlock(
+        '<p:sp><p:spPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></p:spPr></p:sp>',
+        shape,
+      ),
+    ).toThrow('a:prstGeom');
+  });
+});
+
+describe('patchSlidePaint：定位、背景与失败安全', () => {
+  it('只补「有 marker 且需要补」的形状', () => {
+    const doc = createDoc('locate');
+    const gradient = gradientShape(doc);
+    const plain = createShapeElement(doc, { kind: 'rect', prst: 'rect' }) as ShapeElement;
+    plain.fill = { type: 'solid', color: '#00ff00' };
+    doc.slides[0].elements = [gradient, plain];
+
+    const plainBlock = shapeBlock(plain.id, '<a:solidFill><a:srgbClr val="00FF00"/></a:solidFill>');
+    const xml = wrapSlide(
+      shapeBlock(gradient.id, '<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>') + plainBlock,
+    );
+
+    const result = patchSlidePaint(xml, doc.slides[0]);
+    expect(result.patched).toBe(1);
+    expect(result.failures).toEqual([]);
+    expect(result.xml.match(/<a:gradFill/g)).toHaveLength(1);
+    // 纯色形状逐字节未变
+    expect(result.xml).toContain(plainBlock);
+  });
+
+  it('没有 marker 的形状一律不动（例如表格旗标、pptxgenjs 自己的图形）', () => {
+    const doc = createDoc('no-marker');
+    gradientShape(doc);
+    const block = shapeBlock('someone-else', '').replace('syn:someone-else', 'Rectangle 1');
+    const result = patchSlidePaint(wrapSlide(block), doc.slides[0]);
+    expect(result.patched).toBe(0);
+    expect(result.xml).toBe(wrapSlide(block));
+  });
+
+  it('渐变背景：没有 p:bg 时插到 p:cSld 之后', () => {
+    const doc = createDoc('bg-insert');
+    doc.slides[0].background = {
+      type: 'gradient',
+      angle: 90,
+      stops: [
+        { offset: 0, color: '#ff0000' },
+        { offset: 1, color: '#0000ff' },
+      ],
+    };
+    doc.slides[0].elements = [];
+
+    const result = patchSlidePaint(wrapSlide(''), doc.slides[0]);
+    expect(result.xml).toContain('<p:bg><p:bgPr><a:gradFill');
+    expect(result.xml.indexOf('<p:bg>')).toBeGreaterThan(result.xml.indexOf('<p:cSld>'));
+    // p:bg 必须是 p:cSld 的第一个子节点，否则 PowerPoint 忽略它
+    expect(result.xml.indexOf('<p:bg>')).toBeLessThan(result.xml.indexOf('<p:spTree>'));
+  });
+
+  it('渐变背景：pptxgenjs 已写的 p:bg 被整块替换，不会出现两个', () => {
+    const doc = createDoc('bg-replace');
+    doc.slides[0].background = {
+      type: 'pattern',
+      prst: 'pct10',
+      fgColor: '#1f3864',
+      bgColor: '#ffffff',
+    };
+    doc.slides[0].elements = [];
+
+    const xml =
+      '<p:sld><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>' +
+      '<a:effectLst/></p:bgPr></p:bg><p:spTree/></p:cSld></p:sld>';
+    const result = patchSlidePaint(xml, doc.slides[0]);
+    expect(result.xml.match(/<p:bg>/g)).toHaveLength(1);
+    expect(result.xml).toContain('<a:pattFill prst="pct10">');
+    expect(result.xml).not.toContain('<a:srgbClr val="FFFFFF"/></a:solidFill>');
+  });
+
+  it('纯色背景不写 p:bg（保持 pptxgenjs 原样）', () => {
+    const doc = createDoc('bg-solid');
+    doc.slides[0].background = { type: 'solid', color: '#123456' };
+    const xml = wrapSlide('');
+    expect(patchSlidePaint(xml, doc.slides[0]).xml).toBe(xml);
+  });
+
+  it('失败安全：定位到 marker 但结构不自洽 → 保留原字节并记账', () => {
+    const doc = createDoc('fail');
+    const gradient = gradientShape(doc);
+    const block =
+      `<p:sp><p:nvSpPr><p:cNvPr id="2" name="syn:${gradient.id}"/><p:cNvSpPr/><p:nvPr/>` +
+      `</p:nvSpPr><p:spPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></p:spPr></p:sp>`;
+    const xml = wrapSlide(block);
+
+    const result = patchSlidePaint(xml, doc.slides[0]);
+    expect(result.patched).toBe(0);
+    expect(result.xml).toBe(xml);
+    expect(result.failures).toHaveLength(1);
+    expect(result.failures[0].elementId).toBe(gradient.id);
+  });
+
+  it('图片填充暂时跳过（需要 media 关系，M3-4）', () => {
+    const doc = createDoc('image-fill');
+    const shape = createShapeElement(doc, { kind: 'rect', prst: 'rect' }) as ShapeElement;
+    shape.fill = { type: 'image', mediaId: image.id, mode: 'stretch' };
+    shape.glow = { color: '#ffc000', radius: 8 };
+    doc.slides[0].elements = [shape];
+
+    const block = shapeBlock(shape.id, '<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>');
+    const result = patchSlidePaint(wrapSlide(block), doc.slides[0]);
+    expect(result.patched).toBe(0);
+    expect(result.xml).toContain(block);
+    expect(result.failures.map((failure) => failure.reason)).toEqual([
+      '图片填充需要 media 关系（M3-4）',
+    ]);
+  });
+
+  it('组合里的子元素同样能被定位（p:grpSp 内的 p:sp）', () => {
+    const doc = createDoc('group');
+    const inner = createShapeElement(doc, { kind: 'rect', prst: 'rect' }) as ShapeElement;
+    inner.fill = { type: 'gradient', stops: [{ offset: 0, color: '#000000' }] };
+    doc.slides[0].elements = [
+      {
+        ...createShapeElement(doc, { kind: 'rect', prst: 'rect' }),
+        type: 'group',
+        children: [inner],
+      } as unknown as ShapeElement,
+    ];
+
+    const grouped = `<p:grpSp>${shapeBlock(inner.id, '')}</p:grpSp>`;
+    const result = patchSlidePaint(wrapSlide(grouped), doc.slides[0]);
+    expect(result.patched).toBe(1);
+    expect(result.xml).toContain('<a:gradFill');
+  });
+});

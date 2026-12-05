@@ -357,7 +357,9 @@ function strokeXml(
   // "No stroke" means the a:ln element is absent: emitting <a:noFill/> here put a second fill
   // property into a:spPr (right after the fill), which the schema does not allow
   if (!stroke) return '';
-  const width = Math.max(1, Math.round(stroke.width * 12700));
+  // `stroke.width` is canvas px (the importer converts `a:ln@w` with 12700 EMU/pt × 96/72), so it has
+  // to go back out through the same factor. Multiplying by 12700 alone wrote every stroke 33 % wide.
+  const width = Math.max(1, Math.round(pxToEmu(stroke.width)));
   const color = stroke.color.replace(/^#/, '').toUpperCase();
   const head = ends?.head ? `<a:headEnd type="${ends.head}"/>` : '';
   const tail = ends?.tail ? `<a:tailEnd type="${ends.tail}"/>` : '';
@@ -559,6 +561,32 @@ function effectLstXml(element: {
   // softEdge is the last child the schema allows, after every shadow variant
   if (element.softEdge) parts.push(softEdgeXml(element.softEdge));
   return parts.length > 0 ? `<a:effectLst>${parts.join('')}</a:effectLst>` : '';
+}
+
+/**
+ * Paint subtree of `a:spPr` (fill → line → effects, the schema order) for the pptxgen
+ * post-processing patch (M2-2).
+ *
+ * pptxgenjs can express a solid fill and one outer shadow; everything else it would flatten, so the
+ * post-processor re-paints those shapes with the exact serializers used by the hand-written channel —
+ * one implementation, two writers.
+ */
+export function spPrPaintXml(
+  element: ShapeElement | TextElement,
+  relMap?: Map<string, string>,
+): string {
+  const opacity = element.opacity ?? 1;
+  return [
+    fillXml(element.fill, opacity, relMap),
+    strokeXml(element.stroke, undefined, opacity),
+    effectLstXml(element),
+  ].join('');
+}
+
+/** `p:bgPr` fill for the post-processing patch (gradient / pattern page background) */
+export function slideBackgroundPaintXml(background: SlideBackground | undefined): string {
+  const fill = normalizeBackground(background);
+  return fill && fill.type !== 'none' ? fillXml(fill) : '';
 }
 
 /** Full txBody (namespace-qualified: shapes/tables/image text boxes use different prefixes) */

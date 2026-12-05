@@ -22,6 +22,8 @@ import type {
   TextBody,
   TextElement,
 } from '../model/types';
+import { elementDisplayNames, elementMarker, restoreElementNames } from './markers';
+import { patchSlidePaint } from './paintPatch';
 import type {
   PptxChartOptions,
   PptxFill,
@@ -297,7 +299,7 @@ function addTextElement(slide: PresSlide, element: TextElement, ctx: ExportCtx):
       ? { line: lineToShapeLine(element.stroke, element.opacity ?? 1) }
       : {}),
     isTextBox: true,
-    ...(element.name ? { objectName: element.name } : {}),
+    objectName: elementMarker(element.id),
   };
   if (ctx.hyperlinkOf(element)) options.hyperlink = ctx.hyperlinkOf(element);
   const shadow = shadowToProps(element.shadow);
@@ -341,7 +343,7 @@ function addShapeElement(slide: PresSlide, element: ShapeElement, ctx: ExportCtx
     flipH: element.flipX,
     flipV: element.flipY,
     shape: shapeNameOf(element.geom.prst),
-    ...(element.name ? { objectName: element.name } : {}),
+    objectName: elementMarker(element.id),
   };
   const fill = fillToShapeFill(element.fill, element.opacity ?? 1);
   if (fill) options.fill = fill;
@@ -380,7 +382,7 @@ function addImageElement(slide: PresSlide, element: ImageElement, ctx: ExportCtx
     ...(transparencyOf(1, element.opacity ?? 1) !== undefined
       ? { transparency: transparencyOf(1, element.opacity ?? 1) }
       : {}),
-    ...(element.name ? { objectName: element.name } : {}),
+    objectName: elementMarker(element.id),
     ...(ctx.hyperlinkOf(element) ? { hyperlink: ctx.hyperlinkOf(element) } : {}),
   });
 }
@@ -767,6 +769,8 @@ async function postProcess(bytes: Uint8Array, doc: SlideDoc): Promise<Uint8Array
   const { default: JSZip } = await import('jszip');
   const zip = await JSZip.loadAsync(bytes);
   const tableFlags = tableFlagsBySlide(doc);
+  // Marker → user name: the marker only exists so post-processing can address each shape (M2)
+  const displayNames = elementDisplayNames(doc);
   let changed = false;
   for (const name of Object.keys(zip.files)) {
     if (!SHAPE_ID_PARTS.test(name)) continue;
@@ -794,6 +798,18 @@ async function postProcess(bytes: Uint8Array, doc: SlideDoc): Promise<Uint8Array
           `<a:tblPr firstRow="${item.header ? 1 : 0}" bandRow="${item.band ? 1 : 0}"`,
         );
       });
+      // M2-2：pptxgenjs 只能画纯色填充 + 单个外阴影，其余绘制交给后处理重画（marker 定位）
+      const slide = doc.slides[Number(slideIndex[1]) - 1];
+      if (slide) {
+        const paint = patchSlidePaint(next, slide);
+        if (paint.failures.length > 0) {
+          // 失败即保留 pptxgenjs 原样（绝不产出坏包），但要说出来，否则就是静默降级
+          console.warn('[slide export] 绘制补丁跳过：', paint.failures);
+        }
+        next = paint.xml;
+      }
+      // 最后一步把 marker 换回用户可见名（marker 只服务于这里的后处理）
+      next = restoreElementNames(next, displayNames);
     }
     if (next !== xml) {
       zip.file(name, next);

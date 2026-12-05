@@ -2,7 +2,7 @@ import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
 import { createDoc, createShapeElement, createTextElement } from '../model/factory';
 import type { ShapeElement, SlideDoc } from '../model/types';
-import { exportPptx } from './export';
+import { analyzeExport, exportPptx } from './export';
 import { importPptxFile } from './import';
 import { slideXml } from './write';
 import { EMU_PER_PX } from '../../../core/drawing/geometry';
@@ -13,8 +13,9 @@ import { EMU_PER_PX } from '../../../core/drawing/geometry';
  * Two things are easy to get wrong and are pinned here:
  * 1. **child order** — the schema fixes it (glow before outerShdw), PowerPoint rejects/ignores
  *    effect lists in the wrong order while still opening the file;
- * 2. **channel routing** — pptxgenjs can only express one shadow, so a glow must force the
- *    hand-written writer instead of silently disappearing.
+ * 2. **channel routing** — pptxgenjs can only express one shadow; since M2-2 the default channel
+ *    keeps its skeleton and `paintPatch` appends the `a:effectLst`, so a glow no longer forces the
+ *    hand-written writer (and charts keep their native rendering).
  */
 
 const fileOf = (bytes: Uint8Array, name: string): File => {
@@ -115,15 +116,18 @@ describe('effectLst 写出', () => {
 });
 
 describe('往返与通道', () => {
-  it('带光晕的文档走手写通道，导出后可读回', async () => {
+  it('带光晕的文档留在默认通道，补漆后仍可读回', async () => {
     const doc = createDoc('roundtrip');
     shapeWith(doc, { glow: { color: '#38bdf8', radius: 12, opacity: 0.75 } });
+
+    // 形状效果自 M2-2 起由 paintPatch 补写，不再是 blocking 特性
+    expect(analyzeExport(doc).channel).toBe('pptxgen');
 
     const exported = await exportPptx(doc);
     expect(exported.ok).toBe(true);
     if (!exported.ok) return;
 
-    // pptxgenjs 写不出 a:glow —— 出现它证明分派到手写通道了
+    // pptxgenjs 写不出 a:glow —— 出现它证明后处理补漆生效
     const zip = await JSZip.loadAsync(exported.value);
     const xml = (await zip.file('ppt/slides/slide1.xml')?.async('string')) ?? '';
     expect(xml).toContain(`<a:glow rad="${12 * EMU_PER_PX}">`);
@@ -164,14 +168,14 @@ describe('往返与通道', () => {
     expect(zeroImported.value.doc.slides[0].elements[0]?.softEdge).toBeUndefined();
   });
 
-  it('内阴影往返：dist/dir 解回 px 偏移，走手写通道', async () => {
+  it('内阴影往返：dist/dir 解回 px 偏移，由补漆写入', async () => {
     const doc = createDoc('inner-roundtrip');
     shapeWith(doc, { innerShadow: { color: '#c00000', blur: 6, offsetX: 3, offsetY: 4 } });
     const exported = await exportPptx(doc);
     expect(exported.ok).toBe(true);
     if (!exported.ok) return;
 
-    // pptxgenjs 只有一个 shadow 概念，出现 a:innerShdw 就证明分派到了手写通道
+    // pptxgenjs 只有一个 shadow 概念，出现 a:innerShdw 就证明后处理补漆生效
     const zip = await JSZip.loadAsync(exported.value);
     const xml = (await zip.file('ppt/slides/slide1.xml')?.async('string')) ?? '';
     expect(xml).toContain('<a:innerShdw');

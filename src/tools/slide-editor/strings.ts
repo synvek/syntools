@@ -403,7 +403,8 @@ const zh: ResourceTree = {
       commentLoss: '{{count}} 条批注未写入 PPTX，仅保存在本工具文档中',
       motionLoss:
         '{{count}} 处切换/动画未能还原（仅支持淡出/推入/擦除/拆分/覆盖/缩放切换，与淡入/飞入/擦除/出现入场）',
-      motionChannelLoss: '{{count}} 个原生图表/公式因动画或节改用兼容通道，已转为占位框',
+      exportContentLoss: '{{count}} 处内容无法按原样导出',
+      exportAppearanceLoss: '{{count}} 处结构或外观与画布不同',
       templateGallery: '模板画廊',
       templateAll: '全部',
       templateHint: '纯本地模板：一键替换主题配色、母版与版式，不联网、不上传内容',
@@ -906,8 +907,8 @@ const en: ResourceTree = {
       commentLoss: '{{count}} comments were not written to the PPTX and stay in this document only',
       motionLoss:
         '{{count}} transitions or animations could not be restored (fade, push, wipe, split, cover and zoom transitions plus fade, fly, wipe and appear entrances are supported)',
-      motionChannelLoss:
-        '{{count}} native charts or equations became placeholder frames because animations or sections force the compatibility channel',
+      exportContentLoss: '{{count}} item(s) could not be exported as-is',
+      exportAppearanceLoss: '{{count}} item(s) differ in structure or appearance from the canvas',
       templateGallery: 'Template gallery',
       templateAll: 'All',
       templateHint:
@@ -1406,7 +1407,8 @@ const zhTW: ResourceTree = {
       commentLoss: '{{count}} 則註解未寫入 PPTX，僅保存在本工具文件中',
       motionLoss:
         '{{count}} 處切換/動畫未能還原（僅支援淡出/推入/擦除/拆分/覆蓋/縮放切換，與淡入/飛入/擦除/出現入場）',
-      motionChannelLoss: '{{count}} 個原生圖表/公式因動畫或節改用相容通道，已轉為預留位置',
+      exportContentLoss: '{{count}} 處內容無法按原樣匯出',
+      exportAppearanceLoss: '{{count}} 處結構或外觀與畫布不同',
       templateGallery: '範本庫',
       templateAll: '全部',
       templateHint: '純本機範本：一鍵替換主題配色、母片與版面配置，不連線、不上傳內容',
@@ -1911,8 +1913,8 @@ const ja: ResourceTree = {
         '{{count}} 件のコメントは PPTX に書き出されず、このドキュメントにのみ保存されます',
       motionLoss:
         '{{count}} 件の画面切り替え/アニメーションを再現できませんでした（フェード/プッシュ/ワイプ/分割/カバー/ズーム、フェードイン/フライイン/ワイプ/出現のみ対応）',
-      motionChannelLoss:
-        '{{count}} 件のネイティブグラフ/数式は、アニメーションまたはセクションのために互換チャネルへ切り替えたためプレースホルダーになりました',
+      exportContentLoss: '{{count}} 件の内容は元のまま書き出せませんでした',
+      exportAppearanceLoss: '{{count}} 件の構造または外観がキャンバスと異なります',
       templateGallery: 'テンプレートギャラリー',
       templateAll: 'すべて',
       templateHint:
@@ -2425,8 +2427,9 @@ const fr: ResourceTree = {
         '{{count}} commentaires ne sont pas écrits dans le PPTX et restent dans ce document',
       motionLoss:
         '{{count}} transitions ou animations n’ont pas pu être restaurées (seuls fondu, poussée, balayage, division, couverture et zoom, ainsi que fondu, vol, balayage et apparition instantanée sont pris en charge)',
-      motionChannelLoss:
-        '{{count}} graphiques ou équations natifs sont devenus des espaces réservés : les animations ou les sections imposent le canal de compatibilité',
+      exportContentLoss: '{{count}} élément(s) n’ont pas pu être exportés tels quels',
+      exportAppearanceLoss:
+        '{{count}} élément(s) diffèrent du canevas par la structure ou l’apparence',
       templateGallery: 'Galerie de modèles',
       templateAll: 'Tous',
       templateHint:
@@ -2937,8 +2940,9 @@ const de: ResourceTree = {
         '{{count}} Kommentare wurden nicht in die PPTX geschrieben und bleiben nur in diesem Dokument',
       motionLoss:
         '{{count}} Übergänge oder Animationen konnten nicht wiederhergestellt werden (unterstützt werden Überblenden, Schieben, Wischen, Teilen, Abdecken und Zoom sowie Einblenden, Fliegen, Wischen und Erscheinen)',
-      motionChannelLoss:
-        '{{count}} native Diagramme oder Formeln wurden zu Platzhaltern, weil Animationen oder Abschnitte den Kompatibilitätsweg erzwingen',
+      exportContentLoss: '{{count}} Inhalt(e) konnten nicht unverändert exportiert werden',
+      exportAppearanceLoss:
+        '{{count}} Objekt(e) weichen in Struktur oder Aussehen von der Arbeitsfläche ab',
       templateGallery: 'Vorlagengalerie',
       templateAll: 'Alle',
       templateHint:
@@ -3447,8 +3451,8 @@ const it: ResourceTree = {
         '{{count}} commenti non sono stati scritti nel PPTX e restano solo in questo documento',
       motionLoss:
         '{{count}} transizioni o animazioni non sono state ripristinate (sono supportate dissolvenza, spinta, scorrimento, divisione, copertura e zoom, oltre a dissolvenza, volo, scorrimento e comparsa)',
-      motionChannelLoss:
-        '{{count}} grafici o formule nativi sono diventati segnaposto perché le animazioni o le sezioni impongono il canale di compatibilità',
+      exportContentLoss: 'Impossibile esportare così come sono {{count}} elemento/i',
+      exportAppearanceLoss: '{{count}} elemento/i differiscono dalla tela per struttura o aspetto',
       templateGallery: 'Galleria modelli',
       templateAll: 'Tutti',
       templateHint:
@@ -3956,8 +3960,8 @@ const es: ResourceTree = {
         '{{count}} comentarios no se escribieron en el PPTX y solo permanecen en este documento',
       motionLoss:
         '{{count}} transiciones o animaciones no se pudieron restaurar (solo se admiten fundido, empuje, barrido, división, cubrir y zoom, además de fundido, vuelo, barrido y aparecer)',
-      motionChannelLoss:
-        '{{count}} gráficos o fórmulas nativos se convirtieron en marcos de posición porque las animaciones o las secciones obligan a usar el canal de compatibilidad',
+      exportContentLoss: 'No se pudieron exportar tal cual {{count}} elemento(s)',
+      exportAppearanceLoss: '{{count}} elemento(s) difieren del lienzo en estructura o aspecto',
       templateGallery: 'Galería de plantillas',
       templateAll: 'Todas',
       templateHint:
@@ -4465,8 +4469,8 @@ const pt: ResourceTree = {
         '{{count}} comentários não foram gravados no PPTX e ficam apenas neste documento',
       motionLoss:
         '{{count}} transições ou animações não puderam ser restauradas (apenas fade, push, varredura, divisão, cobertura e zoom, além de fade, voo, varredura e aparecer são suportados)',
-      motionChannelLoss:
-        '{{count}} gráficos ou fórmulas nativos viraram marcadores de posição porque as animações ou as secções exigem o canal de compatibilidade',
+      exportContentLoss: 'Não foi possível exportar tal e qual {{count}} elemento(s)',
+      exportAppearanceLoss: '{{count}} elemento(s) diferem da tela em estrutura ou aspeto',
       templateGallery: 'Galeria de modelos',
       templateAll: 'Todos',
       templateHint:
