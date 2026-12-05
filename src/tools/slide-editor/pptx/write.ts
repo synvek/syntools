@@ -14,6 +14,7 @@ import type {
   AudioElement,
   Fill,
   GlowStyle,
+  IconElement,
   ImageElement,
   InnerShadowStyle,
   LineElement,
@@ -38,6 +39,7 @@ import { escapeXml } from './templates';
 // P3-1.0: geometry strings come from the kernel so docx (wps:wsp) and xlsx (xdr:sp) share them
 import { frameGeomXml, geomXml } from '../../../core/drawing/drawingml';
 import { dashPresetName } from './color';
+import { iconElementKey, iconMediaId } from './iconRaster';
 
 /**
  * SlideElement → DrawingML strings.
@@ -1006,12 +1008,54 @@ export function elementXml(element: SlideElement, relMap: Map<string, string>): 
       };
       return shapeXml(pseudo, pseudo.body);
     }
-    case 'icon':
-      // Built-in SVG icons have no vectorized path in the legacy channel, so they export as an empty placeholder box
-      return '';
+    case 'icon': {
+      // M4-2：图标由 `export.ts` 预先栅格化成 PNG 入包；拿不到就退化为带文案的占位框（不再凭空消失）
+      const rId = relMap?.get(iconMediaId(iconElementKey(element)));
+      if (!rId) {
+        const pseudo: ShapeElement = {
+          id: element.id,
+          type: 'shape',
+          x: element.x,
+          y: element.y,
+          width: element.width,
+          height: element.height,
+          rotation: element.rotation,
+          geom: { kind: 'rect', prst: 'rect' },
+          fill: { type: 'solid', color: '#F1F5F9' },
+          stroke: { color: '#94A3B8', width: 1, dash: [6, 4] },
+          body: {
+            paragraphs: [
+              {
+                runs: [{ text: `Icon: ${element.iconId}`, style: { size: 12, color: '#64748B' } }],
+                align: 'center',
+              },
+            ],
+            anchor: 'middle',
+            wrap: true,
+            autoFit: 'none',
+            margins: { left: 4, top: 2, right: 4, bottom: 2 },
+          },
+        };
+        return shapeXml(pseudo, pseudo.body);
+      }
+      return iconXml(element, rId);
+    }
     default:
       return '';
   }
+}
+
+/** 栅格化后的图标就是一张图片：同一个 `p:pic` 骨架，只是 blip 指向注入进来的关系 */
+function iconXml(element: IconElement, rId: string): string {
+  const id = shapeIdFor(element.id);
+  return [
+    '<p:pic>',
+    `<p:nvPicPr>${cNvPrXml(element.id, id, element.name ?? `Icon ${id}`)}<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>`,
+    imageBlipFillXml({ opacity: element.opacity }, undefined, rId),
+    // 图标固定矩形框；效果（阴影/光晕等）沿用与图片同一套 a:effectLst
+    `<p:spPr>${xfrmXml(element)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${effectLstXml(element)}</p:spPr>`,
+    '</p:pic>',
+  ].join('');
 }
 
 const SLIDE_NS =

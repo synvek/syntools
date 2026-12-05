@@ -32,6 +32,7 @@ import {
 } from './write';
 import { actionOf } from '../model/action';
 import { attachCommentsToPackage } from './comments';
+import { collectIconElements, collectIconMedia, iconElementKey } from './iconRaster';
 
 /**
  * PPTX export dispatcher: SlideDoc → an OPC package that PowerPoint / WPS / LibreOffice can open.
@@ -323,6 +324,8 @@ export async function exportPptxLegacy(doc: SlideDoc): Promise<ToolResult<Uint8A
   if (doc.slides.length === 0) return { ok: false, error: 'EMPTY' };
   const zip = new JSZip();
   const mediaEntries = collectMedia(doc);
+  // M4-2：图标在浏览器里栅格化成 PNG 后与图片一样入包；无 canvas 时返回空表，写出侧退化为占位框
+  const iconEntries = await collectIconMedia(doc, mediaEntries.length + 1);
 
   // Master/layout content used to be dropped entirely (an empty master + blank layout were written), so importing
   // and re-exporting lost the logo, slide numbers and other shared elements. Each part is now written from real content.
@@ -382,6 +385,9 @@ export async function exportPptxLegacy(doc: SlideDoc): Promise<ToolResult<Uint8A
   for (const entry of mediaEntries) {
     zip.file(`ppt/media/${entry.fileName}`, entry.bytes);
   }
+  for (const entry of iconEntries.values()) {
+    zip.file(`ppt/media/${entry.fileName}`, entry.bytes);
+  }
 
   const layoutIndexById = new Map(layouts.map((layout, index) => [layout.id, index]));
   // Slides with notes need extra notesSlide parts, mirrored into [Content_Types].xml
@@ -397,13 +403,21 @@ export async function exportPptxLegacy(doc: SlideDoc): Promise<ToolResult<Uint8A
     // Hidden elements are not exported, matching canvas rendering
     const elements = slide.elements.filter((element) => element.visible !== false);
     const relMap = relMapFor(elements, mediaEntries);
-    const rels = mediaEntries
+    const rels: { rId: string; target: string; type?: 'image' | 'video' | 'audio' }[] = mediaEntries
       .filter((entry) => relMap.has(entry.mediaId))
       .map((entry) => ({
         rId: relMap.get(entry.mediaId) as string,
         target: entry.fileName,
         type: entry.type,
       }));
+    // M4-2：本页用到的图标也占图片关系（排在真实媒体之后）；同一页相同的图标共用一条关系与一份媒体
+    for (const icon of collectIconElements(elements)) {
+      const entry = iconEntries.get(iconElementKey(icon));
+      if (!entry || relMap.has(entry.mediaId)) continue;
+      const rId = `rId${2 + rels.length}`;
+      relMap.set(entry.mediaId, rId);
+      rels.push({ rId, target: entry.fileName, type: 'image' });
+    }
     // M2-6：动作关系排在媒体之后；M4-1：run 超链接再排在动作之后；notes 最后，四段 rId 不能重叠
     const actionLinks = planActionLinks(elements, doc.slides, rels.length + 2);
     const runLinks = planRunHyperlinks(elements, rels.length + actionLinks.rels.length + 2);

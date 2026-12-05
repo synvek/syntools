@@ -307,12 +307,14 @@ export const EXPORT_FEATURES: readonly FeatureSpec[] = [
     legacy: 'degraded',
     blocking: false,
   },
+  // Both channels rasterize the built-in SVG to a PNG (M4-2, `iconRaster.ts`): still an approximations,
+  // since the vector is gone, but the icon is no longer missing from the slide
   {
     id: 'icon',
     label: 'icon',
     kind: 'data',
     pptxgen: 'degraded',
-    legacy: 'dropped',
+    legacy: 'degraded',
     blocking: false,
   },
   // Both channels write `a:hlinkClick` per run: pptxgenjs natively, the hand-written writer since M4-1

@@ -4,6 +4,7 @@ import { backgroundToColor, normalizeBackground } from '../core';
 import { actionOf } from '../model/action';
 import { isSingleSeriesChart } from '../model/chart';
 import { findIcon, iconSvg } from '../model/icons';
+import { iconRasterSize, rasterizeIconPng } from './iconRaster';
 import { extensionForMime } from '../model/media';
 import type {
   ChartElement,
@@ -540,38 +541,6 @@ function addFormulaElement(
   });
 }
 
-/**
- * Built-in SVG → PNG dataURL (rasterized in the browser).
- *
- * Icons are vectors on the canvas (Konva.Path), but pptxgenjs doesn't accept SVG paths, so on export a
- * 24×24 icon is rasterized to a bitmap and inserted as an image. Export is already async, so awaiting one
- * image decode here is acceptable.
- */
-async function rasterizeSvg(svg: string, size: number): Promise<string | null> {
-  try {
-    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
-    try {
-      const image = new Image();
-      await new Promise<void>((resolve, reject) => {
-        image.onload = () => resolve();
-        image.onerror = () => reject(new Error('svg load failed'));
-        image.src = url;
-      });
-      const canvas = document.createElement('canvas');
-      canvas.width = size;
-      canvas.height = size;
-      const context = canvas.getContext('2d');
-      if (!context) return null;
-      context.drawImage(image, 0, 0, size, size);
-      return canvas.toDataURL('image/png');
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-  } catch {
-    return null;
-  }
-}
-
 /** Placeholder box (charts/SmartArt/OLE that failed to parse on import): gray dashed box + caption */
 function addPlaceholderElement(
   slide: PresSlide,
@@ -596,11 +565,12 @@ async function addIconElement(
   element: { x: number; y: number; width: number; height: number; iconId: string; color?: string },
 ): Promise<void> {
   const icon = findIcon(element.iconId);
-  const size = Math.round(Math.min(element.width, element.height) * 2);
-  const data = icon ? await rasterizeSvg(iconSvg(icon, element.color ?? '#2563EB'), size) : null;
-  if (data) {
+  const raster = icon
+    ? await rasterizeIconPng(iconSvg(icon, element.color ?? '#2563EB'), iconRasterSize(element))
+    : null;
+  if (raster) {
     slide.addImage({
-      data,
+      data: raster.dataUrl,
       x: toIn(element.x),
       y: toIn(element.y),
       w: toIn(element.width),
