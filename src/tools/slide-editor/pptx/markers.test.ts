@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
 import { exportPptx } from './export';
+import type { PptxExportOptions } from './export';
 import {
   ELEMENT_MARKER_PREFIX,
   containsElementMarker,
@@ -28,8 +29,12 @@ import type { ImageElement, MediaAsset, ShapeElement, SlideDoc, TextElement } fr
 const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 const media: MediaAsset = { id: 'm1', mime: 'image/png', width: 120, height: 80, bytes: pngBytes };
 
-async function slideXmlOf(doc: SlideDoc, index = 1): Promise<string> {
-  const result = await exportPptx(doc);
+async function slideXmlOf(
+  doc: SlideDoc,
+  index = 1,
+  options: PptxExportOptions = {},
+): Promise<string> {
+  const result = await exportPptx(doc, options);
   expect(result.ok).toBe(true);
   if (!result.ok) return '';
   const zip = await JSZip.loadAsync(result.value);
@@ -114,7 +119,9 @@ describe('导出时的 marker 生命周期', () => {
     } as unknown as ShapeElement;
     doc.slides[0].elements = [group];
 
-    const xml = await slideXmlOf(doc);
+    // 组合在 pptxgen 下是一条损失，记账路由会把文档推去手写通道；marker 只存在于 pptxgen，
+    // 所以这里显式要求走 pptxgen 才能验证「子元素的 marker 也被还原」
+    const xml = await slideXmlOf(doc, 1, { channel: 'pptxgen' });
     // pptxgenjs 没有组合概念：子元素提到顶层，组合节点的名字随之丢失（已记在能力矩阵 group 一项）
     expect(xml).toContain('name="Inner"');
     expect(xml).not.toContain('name="Group A"');

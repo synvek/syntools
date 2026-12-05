@@ -211,6 +211,8 @@ export default function SlideTool() {
     exportIssues.push(
       ...toFidelityIssues(
         analyzeExport(current, {
+          // 报告里的通道必须就是真正写出这些字节的通道（pptxgen 失败会自动降级到 legacy）
+          channel: result.value.channel,
           paintPatchFailures: result.value.diagnostics.paintPatchFailures.length,
         }),
       ),

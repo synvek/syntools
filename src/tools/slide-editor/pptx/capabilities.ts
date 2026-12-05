@@ -571,15 +571,27 @@ export function hasBlockingFeature(doc: SlideDoc): boolean {
 }
 
 /**
- * Channel the exporter will use. Mirrors the previous `requiresLegacy` decision exactly: pptxgen
- * unless a blocking feature forces legacy (`options.channel === 'legacy'` still wins as an override).
+ * Channel that loses the least for this document (M5-1: the ledger now *is* the routing rule, not an
+ * advisory hint). `pptxgen` wins ties — it is the pipeline with native charts/tables and the patch layer.
+ */
+function recommendedFromCounts(counts: Record<FeatureId, number>): ExportChannel {
+  const blocked = blockedFromCounts(counts);
+  const pptxgen = scoreOf(lossesFromCounts(counts, 'pptxgen'), blocked);
+  const legacy = scoreOf(lossesFromCounts(counts, 'legacy'), false);
+  return legacy < pptxgen ? 'legacy' : 'pptxgen';
+}
+
+/**
+ * Channel the exporter will use: an explicit `options.channel` always wins (compatibility mode), the
+ * default follows the loss ledger — a document whose master shapes or unsupported objects survive only
+ * in the hand-written writer now goes there automatically.
  */
 export function resolveExportChannel(
   doc: SlideDoc,
   options: { channel?: ExportChannel } = {},
 ): ExportChannel {
-  if (options.channel === 'legacy') return 'legacy';
-  return hasBlockingFeature(doc) ? 'legacy' : 'pptxgen';
+  if (options.channel) return options.channel;
+  return recommendedFromCounts(collectFeatureCounts(doc));
 }
 
 /** Options for `analyzeExport`; `channel` and the runtime diagnostics are independent */
@@ -598,14 +610,14 @@ export function analyzeExport(doc: SlideDoc, options: ExportAnalysisOptions = {}
   const counts = collectFeatureCounts(doc);
   const failures = options.paintPatchFailures ?? 0;
   if (failures > 0) counts.paintPatch = failures;
-  const blocked = blockedFromCounts(counts);
   const byChannel: Record<ExportChannel, ExportLoss[]> = {
     pptxgen: lossesFromCounts(counts, 'pptxgen'),
     legacy: lossesFromCounts(counts, 'legacy'),
   };
-  const channel: ExportChannel = options.channel === 'legacy' || blocked ? 'legacy' : 'pptxgen';
-  const recommended: ExportChannel =
-    scoreOf(byChannel.legacy, false) < scoreOf(byChannel.pptxgen, blocked) ? 'legacy' : 'pptxgen';
+  const recommended = recommendedFromCounts(counts);
+  // 运行时失败只影响 `recommended`：`channel` 是「实际产出字节的通道」，补漆失败发生在 pptxgen
+  // 跑完之后，不能反过来把报告改成 legacy（调用方要传真实通道，见 `PptxExportResult.channel`）
+  const channel: ExportChannel = options.channel ?? resolveExportChannel(doc);
   const losses = byChannel[channel];
   return {
     channel,

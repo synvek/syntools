@@ -624,5 +624,17 @@ describe('导出诊断（M2-3）：失败可见，但绝不出坏包', () => {
     if (!result.ok) return;
     expect(result.value.diagnostics.paintPatchFailures).toEqual([]);
     expect(result.value.bytes.byteLength).toBeGreaterThan(0);
+    expect(result.value.channel).toBe('pptxgen');
+  });
+
+  it('手写通道的结果如实标注 channel，且诊断恒为空', async () => {
+    const doc = createDoc('legacy');
+    doc.slides[0].elements = [createShapeElement(doc, { kind: 'rect', prst: 'rect' })];
+
+    const result = await exportPptxWithDiagnostics(doc, { channel: 'legacy' });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.channel).toBe('legacy');
+    expect(result.value.diagnostics.paintPatchFailures).toEqual([]);
   });
 });

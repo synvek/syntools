@@ -59,6 +59,8 @@ export interface PptxExportOptions {
 /** Bytes plus what the channel could not paint faithfully (currently: skipped paint patches) */
 export interface PptxExportResult {
   bytes: Uint8Array;
+  /** Channel that actually produced these bytes (a pptxgen failure falls back to legacy) */
+  channel: PptxExportChannel;
   diagnostics: PptxExportDiagnostics;
 }
 
@@ -289,7 +291,14 @@ export async function exportPptxWithDiagnostics(
   const legacy = async (): Promise<ToolResult<PptxExportResult>> => {
     const result = await withComments(await exportPptxLegacy(doc), doc);
     return result.ok
-      ? { ok: true, value: { bytes: result.value, diagnostics: { paintPatchFailures: [] } } }
+      ? {
+          ok: true,
+          value: {
+            bytes: result.value,
+            channel: 'legacy',
+            diagnostics: { paintPatchFailures: [] },
+          },
+        }
       : result;
   };
 
@@ -300,7 +309,7 @@ export async function exportPptxWithDiagnostics(
     if (result.ok) {
       const commented = await withComments(result, doc);
       return commented.ok
-        ? { ok: true, value: { bytes: commented.value, diagnostics } }
+        ? { ok: true, value: { bytes: commented.value, channel: 'pptxgen', diagnostics } }
         : commented;
     }
     // An empty document needs no fallback (legacy returns EMPTY too); other failures fall back
