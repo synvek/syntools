@@ -59,6 +59,22 @@ export function normalizePartPath(partPath: string, target: string): string {
 }
 
 /**
+ * Drop `[Content_Types].xml` overrides whose part is not in the package.
+ *
+ * pptxgenjs writes one `slideMaster{idx+1}` override **per slide** (its `contentTypesXml` loops over
+ * `slides` and emits both overrides), so any deck with more than one slide declares masters 2..n that
+ * were never written. A dangling override is an invalid OPC package — PowerPoint answers it with
+ * "needs repair" — so the post-process drops exactly those entries and keeps every real part.
+ */
+export function pruneOrphanOverrides(typesXml: string, parts: Set<string>): string {
+  return typesXml.replace(/<Override\b[^>]*\/>/g, (tag) => {
+    const partName = /PartName="([^"]+)"/.exec(tag)?.[1];
+    if (!partName) return tag;
+    return parts.has(partName.replace(/^\//, '')) ? tag : '';
+  });
+}
+
+/**
  * Read File contents: prefer the modern `file.arrayBuffer()`,
  * falling back to FileReader when missing (old Safari / jsdom).
  */

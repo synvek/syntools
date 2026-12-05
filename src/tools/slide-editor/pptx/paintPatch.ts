@@ -217,7 +217,6 @@ export function repaintPictureBlock(block: string, element: ImageElement): strin
   const xfrm = /<a:xfrm\b[\s\S]*?<\/a:xfrm>/.exec(block)?.[0];
   if (!xfrm) throw new Error('p:pic 缺少 a:xfrm');
 
-  const blipFill = imageBlipFillXml(element, element.crop, embed);
   const nvPicPr = NVPICPR.exec(block)?.[0];
   if (!nvPicPr) throw new Error('p:pic 缺少 p:nvPicPr');
 
@@ -225,7 +224,8 @@ export function repaintPictureBlock(block: string, element: ImageElement): strin
     return [
       '<p:sp>',
       nvSpPrFromPicture(nvPicPr),
-      `<p:spPr>${xfrm}<a:prstGeom prst="${element.clipShape}"><a:avLst/></a:prstGeom>${blipFill}${imageOutlinePaintXml(element)}</p:spPr>`,
+      // 形状的填充是 a:blipFill；p:pic 的直接子元素必须是 p:blipFill（写错 PowerPoint 会删掉这张图）
+      `<p:spPr>${xfrm}<a:prstGeom prst="${element.clipShape}"><a:avLst/></a:prstGeom>${imageBlipFillXml(element, element.crop, embed)}${imageOutlinePaintXml(element)}</p:spPr>`,
       '</p:sp>',
     ].join('');
   }
@@ -233,7 +233,7 @@ export function repaintPictureBlock(block: string, element: ImageElement): strin
   return [
     '<p:pic>',
     nvPicPr,
-    blipFill,
+    imageBlipFillXml(element, element.crop, embed, 'p'),
     `<p:spPr>${xfrm}${imageFramePaintXml(element)}</p:spPr>`,
     '</p:pic>',
   ].join('');

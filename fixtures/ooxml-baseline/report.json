@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-16T05:56:21.124Z",
+  "generatedAt": "2026-12-05T14:38:46.959Z",
   "generator": "src/tools/baseline/roundtrip.test.ts",
   "total": 50,
   "externalSamples": 18,
@@ -98,7 +98,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 56559,
+        "bytes": 19783,
         "parts": 49,
         "slideParts": 3,
         "mediaParts": 1,
@@ -200,7 +200,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 49301,
+        "bytes": 15790,
         "parts": 41,
         "slideParts": 1,
         "mediaParts": 1,
@@ -302,7 +302,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 6846,
+        "bytes": 6902,
         "parts": 24,
         "slideParts": 1,
         "mediaParts": 0,
@@ -404,7 +404,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 6765,
+        "bytes": 6820,
         "parts": 24,
         "slideParts": 1,
         "mediaParts": 0,
@@ -506,7 +506,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 6808,
+        "bytes": 6866,
         "parts": 24,
         "slideParts": 1,
         "mediaParts": 0,
@@ -572,14 +572,14 @@
         "media": 0,
         "masterElements": 0,
         "layoutElements": 0,
-        "elements": 3,
+        "elements": 4,
         "text": 1,
-        "shape": 2,
-        "line": 0,
+        "shape": 1,
+        "line": 1,
         "table": 0,
         "chart": 0,
         "image": 0,
-        "group": 0,
+        "group": 1,
         "icon": 0,
         "formula": 0,
         "placeholder": 0,
@@ -589,7 +589,7 @@
         "numbered": 0,
         "filledTextFrames": 0,
         "shapeTextFrames": 0,
-        "prstShapes": 2,
+        "prstShapes": 1,
         "custGeomShapes": 0,
         "custGeomPoints": 0,
         "adjValues": 0,
@@ -605,14 +605,14 @@
         "shadows": 0,
         "rotations": 0,
         "flips": 0,
-        "slidesWithBackground": 1
+        "slidesWithBackground": 0
       },
       "issues": [],
       "artifacts": {
-        "bytes": 47267,
-        "parts": 41,
+        "bytes": 6962,
+        "parts": 24,
         "slideParts": 1,
-        "mediaParts": 1,
+        "mediaParts": 0,
         "chartParts": 0,
         "headerParts": 0,
         "footerParts": 0,
@@ -696,7 +696,7 @@
         "custGeomShapes": 0,
         "custGeomPoints": 0,
         "adjValues": 0,
-        "gradientFills": 0,
+        "gradientFills": 1,
         "boundConnectors": 0,
         "arrowHeads": 0,
         "arrowTails": 0,
@@ -712,7 +712,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 46313,
+        "bytes": 15321,
         "parts": 41,
         "slideParts": 1,
         "mediaParts": 1,
@@ -815,7 +815,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 47002,
+        "bytes": 15365,
         "parts": 41,
         "slideParts": 1,
         "mediaParts": 1,
@@ -917,7 +917,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 15839,
+        "bytes": 15840,
         "parts": 41,
         "slideParts": 1,
         "mediaParts": 1,
@@ -1019,7 +1019,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 15777,
+        "bytes": 15778,
         "parts": 41,
         "slideParts": 1,
         "mediaParts": 1,
@@ -1224,7 +1224,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 96533,
+        "bytes": 28692,
         "parts": 51,
         "slideParts": 2,
         "mediaParts": 1,
@@ -1327,7 +1327,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 46582,
+        "bytes": 15472,
         "parts": 42,
         "slideParts": 1,
         "mediaParts": 2,
@@ -1430,7 +1430,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 47593,
+        "bytes": 15510,
         "parts": 41,
         "slideParts": 1,
         "mediaParts": 1,
@@ -1532,7 +1532,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 46891,
+        "bytes": 15378,
         "parts": 41,
         "slideParts": 1,
         "mediaParts": 1,
@@ -1586,7 +1586,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 6480,
+        "bytes": 6481,
         "parts": 16,
         "slideParts": 0,
         "mediaParts": 0,
@@ -1640,7 +1640,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 6171,
+        "bytes": 6172,
         "parts": 15,
         "slideParts": 0,
         "mediaParts": 0,
@@ -1694,7 +1694,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 6538,
+        "bytes": 6539,
         "parts": 16,
         "slideParts": 0,
         "mediaParts": 0,
@@ -1748,7 +1748,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 7154,
+        "bytes": 7155,
         "parts": 17,
         "slideParts": 0,
         "mediaParts": 0,
@@ -1803,7 +1803,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 6242,
+        "bytes": 6243,
         "parts": 15,
         "slideParts": 0,
         "mediaParts": 0,
@@ -1858,7 +1858,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 6190,
+        "bytes": 6191,
         "parts": 15,
         "slideParts": 0,
         "mediaParts": 0,
@@ -1913,7 +1913,7 @@
       },
       "issues": [{ "code": "sheet.chartsKept", "count": 1 }],
       "artifacts": {
-        "bytes": 8930,
+        "bytes": 8931,
         "parts": 24,
         "slideParts": 0,
         "mediaParts": 0,
@@ -1968,7 +1968,7 @@
       },
       "issues": [{ "code": "sheet.shapesKept", "count": 2 }],
       "artifacts": {
-        "bytes": 7867,
+        "bytes": 7868,
         "parts": 20,
         "slideParts": 0,
         "mediaParts": 0,
@@ -2022,7 +2022,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 8157,
+        "bytes": 8158,
         "parts": 21,
         "slideParts": 0,
         "mediaParts": 0,
@@ -2089,7 +2089,7 @@
       },
       "issues": [{ "code": "rte.shapes", "count": 3 }],
       "artifacts": {
-        "bytes": 10350,
+        "bytes": 10349,
         "parts": 24,
         "slideParts": 0,
         "mediaParts": 0,
@@ -2222,7 +2222,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 9760,
+        "bytes": 9762,
         "parts": 24,
         "slideParts": 0,
         "mediaParts": 0,
@@ -2288,7 +2288,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 9769,
+        "bytes": 9772,
         "parts": 24,
         "slideParts": 0,
         "mediaParts": 0,
@@ -2354,7 +2354,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 9939,
+        "bytes": 9933,
         "parts": 24,
         "slideParts": 0,
         "mediaParts": 0,
@@ -2487,7 +2487,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 9921,
+        "bytes": 9918,
         "parts": 24,
         "slideParts": 0,
         "mediaParts": 0,
@@ -2553,7 +2553,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 9761,
+        "bytes": 9762,
         "parts": 24,
         "slideParts": 0,
         "mediaParts": 0,
@@ -2623,7 +2623,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 34280,
+        "bytes": 34270,
         "parts": 28,
         "slideParts": 0,
         "mediaParts": 0,
@@ -2708,7 +2708,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 34283,
+        "bytes": 34259,
         "parts": 28,
         "slideParts": 0,
         "mediaParts": 0,
@@ -2793,7 +2793,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 39459,
+        "bytes": 39457,
         "parts": 28,
         "slideParts": 0,
         "mediaParts": 0,
@@ -2878,7 +2878,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 34127,
+        "bytes": 34117,
         "parts": 28,
         "slideParts": 0,
         "mediaParts": 0,
@@ -2962,7 +2962,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 39583,
+        "bytes": 39568,
         "parts": 28,
         "slideParts": 0,
         "mediaParts": 0,
@@ -3045,7 +3045,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 40929,
+        "bytes": 40926,
         "parts": 28,
         "slideParts": 0,
         "mediaParts": 0,
@@ -3130,7 +3130,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 41249,
+        "bytes": 41250,
         "parts": 28,
         "slideParts": 0,
         "mediaParts": 0,
@@ -3216,7 +3216,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 40926,
+        "bytes": 40928,
         "parts": 28,
         "slideParts": 0,
         "mediaParts": 0,
@@ -3302,7 +3302,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 40951,
+        "bytes": 40958,
         "parts": 28,
         "slideParts": 0,
         "mediaParts": 0,
@@ -3387,7 +3387,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 39184,
+        "bytes": 39185,
         "parts": 28,
         "slideParts": 0,
         "mediaParts": 0,
@@ -3459,7 +3459,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 37808,
+        "bytes": 37950,
         "parts": 46,
         "slideParts": 0,
         "mediaParts": 0,
@@ -3529,7 +3529,7 @@
         { "code": "sheet.dvKept", "count": 5 }
       ],
       "artifacts": {
-        "bytes": 56482,
+        "bytes": 56670,
         "parts": 76,
         "slideParts": 0,
         "mediaParts": 0,
@@ -3601,7 +3601,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 37834,
+        "bytes": 37970,
         "parts": 46,
         "slideParts": 0,
         "mediaParts": 0,
@@ -3666,7 +3666,7 @@
         { "code": "sheet.dvKept", "count": 5 }
       ],
       "artifacts": {
-        "bytes": 61076,
+        "bytes": 61259,
         "parts": 78,
         "slideParts": 0,
         "mediaParts": 0,
@@ -3736,7 +3736,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 41039,
+        "bytes": 41238,
         "parts": 46,
         "slideParts": 0,
         "mediaParts": 0,
@@ -3770,7 +3770,7 @@
         "charts": 0,
         "shapes": 6,
         "images": 2,
-        "rawChartParts": 11,
+        "rawChartParts": 29,
         "cfRules": 1,
         "dvRules": 5,
         "commentThreads": 0
@@ -3788,21 +3788,21 @@
         "charts": 0,
         "shapes": 6,
         "images": 2,
-        "rawChartParts": 11,
+        "rawChartParts": 29,
         "cfRules": 1,
         "dvRules": 5,
         "commentThreads": 0
       },
       "issues": [
-        { "code": "sheet.importChartsReadonly", "count": 11 },
+        { "code": "sheet.importChartsReadonly", "count": 29 },
         { "code": "sheet.importPicturesReadonly", "count": 1 },
         { "code": "sheet.shapesKept", "count": 6 },
         { "code": "sheet.cfKept", "count": 1 },
         { "code": "sheet.dvKept", "count": 5 }
       ],
       "artifacts": {
-        "bytes": 60074,
-        "parts": 78,
+        "bytes": 68372,
+        "parts": 97,
         "slideParts": 0,
         "mediaParts": 0,
         "chartParts": 0,
@@ -3871,7 +3871,7 @@
       },
       "issues": [{ "code": "sheet.cfKept", "count": 1 }],
       "artifacts": {
-        "bytes": 40688,
+        "bytes": 40755,
         "parts": 45,
         "slideParts": 0,
         "mediaParts": 0,
@@ -3939,7 +3939,7 @@
         { "code": "sheet.dvKept", "count": 1 }
       ],
       "artifacts": {
-        "bytes": 55563,
+        "bytes": 55642,
         "parts": 71,
         "slideParts": 0,
         "mediaParts": 0,

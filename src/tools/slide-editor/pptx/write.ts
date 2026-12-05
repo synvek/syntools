@@ -389,7 +389,9 @@ function runXml(text: string, style: RunStyle | undefined): string {
     style?.bold ? 'b="1"' : '',
     style?.italic ? 'i="1"' : '',
     style?.underline ? 'u="sng"' : '',
-    style?.strike ? 'strike="sng"' : '',
+    // ST_TextStrikeType 只有 noStrike / sngStrike / dblStrike；写成 "sng" 不合 schema，
+    // PowerPoint 会判定整包损坏并"修复"（删除线被丢成 noStrike，标题带 Repaired）
+    style?.strike ? 'strike="sngStrike"' : '',
     // Letter spacing (a:spc, unit 1/100 pt) and baseline (unit 0.1%)
     style?.spacing ? `spc="${ptToHundredthsPt(style.spacing)}"` : '',
     // The model stores the raw ST_Percentage value (30000 = 30%), so it is written verbatim
@@ -665,13 +667,18 @@ export type PicturePaintSource = Pick<
 >;
 
 /**
- * `a:blipFill` of a picture: crop (`a:srcRect`), transparency (`a:alphaModFix`) and
+ * Blip fill of a picture: crop (`a:srcRect`), transparency (`a:alphaModFix`) and
  * brightness/contrast (`a:lum`, after `alphaModFix` per CT_Blip).
+ *
+ * `wrapper` 决定前缀而不是随手写 `a:`：图片填充长在 `p:spPr` 里，名字是 `a:blipFill`；
+ * 而 `p:pic` 的直接子元素按 schema 是 `p:blipFill`。写错前缀 PowerPoint 不会报错，而是把整张图
+ * 当成损坏内容丢掉（打开后标题带 Repaired、图片消失），所以两处必须分开。
  */
 export function imageBlipFillXml(
   element: Pick<PicturePaintSource, 'opacity' | 'adjust'>,
   crop: ImageElement['crop'],
   rId: string,
+  wrapper: 'a' | 'p' = 'a',
 ): string {
   const srcRect = crop
     ? `<a:srcRect l="${Math.round(crop.left * 100000)}" t="${Math.round(crop.top * 100000)}" r="${Math.round(crop.right * 100000)}" b="${Math.round(crop.bottom * 100000)}"/>`
@@ -684,7 +691,7 @@ export function imageBlipFillXml(
   const contrast = clampAdjust(element.adjust?.contrast);
   const lumXml =
     bright === 0 && contrast === 0 ? '' : `<a:lum bright="${bright}%" contrast="${contrast}%"/>`;
-  return `<a:blipFill rotWithShape="1"><a:blip r:embed="${rId}">${alphaXml}${lumXml}</a:blip>${srcRect}<a:stretch><a:fillRect/></a:stretch></a:blipFill>`;
+  return `<${wrapper}:blipFill rotWithShape="1"><a:blip r:embed="${rId}">${alphaXml}${lumXml}</a:blip>${srcRect}<a:stretch><a:fillRect/></a:stretch></${wrapper}:blipFill>`;
 }
 
 /** Outline (`a:ln`) + effects (`a:effectLst`) of a picture; the clip-shape form brings its own geometry */
@@ -707,7 +714,6 @@ export function imageFramePaintXml(element: PicturePaintSource): string {
 
 function imageXml(element: ImageElement, rId: string): string {
   const id = shapeIdFor(element.id);
-  const blipFill = imageBlipFillXml(element, element.crop, rId);
 
   // 裁剪为形状：写成"形状 + 图片填充"，这是 PowerPoint 自己对这类图片的内部表示
   if (element.clipShape) {
@@ -715,7 +721,7 @@ function imageXml(element: ImageElement, rId: string): string {
       '<p:sp>',
       `<p:nvSpPr>${cNvPrXml(element.id, id, element.name ?? `Image ${id}`)}<p:cNvSpPr/><p:nvPr/></p:nvSpPr>`,
       // spPr 子元素顺序：a:xfrm → a:prstGeom → 填充 → a:ln → a:effectLst
-      `<p:spPr>${xfrmXml(element)}<a:prstGeom prst="${element.clipShape}"><a:avLst/></a:prstGeom>${blipFill}${imageOutlinePaintXml(element)}</p:spPr>`,
+      `<p:spPr>${xfrmXml(element)}<a:prstGeom prst="${element.clipShape}"><a:avLst/></a:prstGeom>${imageBlipFillXml(element, element.crop, rId)}${imageOutlinePaintXml(element)}</p:spPr>`,
       '</p:sp>',
     ].join('');
   }
@@ -723,7 +729,7 @@ function imageXml(element: ImageElement, rId: string): string {
   return [
     '<p:pic>',
     `<p:nvPicPr>${cNvPrXml(element.id, id, element.name ?? `Image ${id}`)}<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>`,
-    blipFill,
+    imageBlipFillXml(element, element.crop, rId, 'p'),
     // A picture frame keeps its rounding, outline and effects (previously forced to a plain rect)
     `<p:spPr>${xfrmXml(element)}${imageFramePaintXml(element)}</p:spPr>`,
     '</p:pic>',
@@ -1051,7 +1057,7 @@ function iconXml(element: IconElement, rId: string): string {
   return [
     '<p:pic>',
     `<p:nvPicPr>${cNvPrXml(element.id, id, element.name ?? `Icon ${id}`)}<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>`,
-    imageBlipFillXml({ opacity: element.opacity }, undefined, rId),
+    imageBlipFillXml({ opacity: element.opacity }, undefined, rId, 'p'),
     // 图标固定矩形框；效果（阴影/光晕等）沿用与图片同一套 a:effectLst
     `<p:spPr>${xfrmXml(element)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${effectLstXml(element)}</p:spPr>`,
     '</p:pic>',

@@ -5,6 +5,7 @@ import {
   createDoc,
   createFormulaElement,
   createShapeElement,
+  createSlide,
   createTableElement,
   createTextElement,
 } from '../model/factory';
@@ -220,5 +221,22 @@ describe('pptxgenjs 导出通道', () => {
     expect(xml).toContain('组内文本');
     // 110in·px → EMU：100+10=110px
     expect(xml).toContain('x="1047750"');
+  });
+
+  it('M5-3: Content_Types 不声明包里不存在的部件（pptxgenjs 每页多写一条 slideMaster Override）', async () => {
+    const doc = createDoc('multi-slide');
+    doc.slides.push(createSlide(doc), createSlide(doc));
+    for (const slide of doc.slides)
+      slide.elements = [createShapeElement(doc, { kind: 'rect', prst: 'rect' })];
+
+    const { zip } = await zipped(doc);
+    const types = (await zip.file('[Content_Types].xml')?.async('string')) ?? '';
+    const declared = [...types.matchAll(/PartName="([^"]+)"/g)].map((match) =>
+      match[1].replace(/^\//, ''),
+    );
+    const parts = new Set(Object.keys(zip.files));
+    expect(declared.length).toBeGreaterThan(0);
+    for (const part of declared) expect(parts.has(part), part).toBe(true);
+    expect(types).not.toContain('/ppt/slideMasters/slideMaster2.xml');
   });
 });

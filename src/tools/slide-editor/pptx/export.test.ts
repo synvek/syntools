@@ -74,6 +74,51 @@ describe('pptx 导出包结构', () => {
     expect(master).not.toContain('clrMapOvr');
   });
 
+  it('M5-3: slideMaster 的 p:clrMap 在 p:cSld 之后（写进 cSld 必然触发修复）', async () => {
+    const { zip } = await exported();
+    const master = (await zip.file('ppt/slideMasters/slideMaster1.xml')?.async('string')) ?? '';
+    const cSldEnd = master.indexOf('</p:cSld>');
+    const clrMap = master.indexOf('<p:clrMap ');
+    expect(cSldEnd).toBeGreaterThan(0);
+    expect(clrMap).toBeGreaterThan(cSldEnd);
+    expect(master.indexOf('<p:sldLayoutIdLst>')).toBeGreaterThan(clrMap);
+  });
+
+  it('M5-3: 多套母版时 p:sldLayoutId/@id 全篇唯一，且每套母版只认领自己的版式', async () => {
+    const doc = createDoc('multi-master');
+    const second = doc.masters[0];
+    const secondLayout = { ...doc.layouts[0], id: 'layout-second', masterId: second.id };
+    second.id = 'master-second';
+    secondLayout.masterId = second.id;
+    doc.masters.push(second);
+    doc.layouts.push(secondLayout);
+
+    const result = await exportPptxLegacy(doc);
+    expect(result.ok).toBe(true);
+    const bytes = (result as { ok: true; value: Uint8Array }).value;
+    const zip = await JSZip.loadAsync(bytes);
+
+    const ids: string[] = [];
+    for (const part of ['ppt/slideMasters/slideMaster1.xml', 'ppt/slideMasters/slideMaster2.xml']) {
+      const xml = (await zip.file(part)?.async('string')) ?? '';
+      ids.push(
+        ...(xml.match(/<p:sldLayoutId id="(\d+)"/g) ?? []).map((tag) => /"(\d+)"/.exec(tag)![1]),
+      );
+    }
+    expect(ids.length).toBe(2);
+    expect(new Set(ids).size).toBe(ids.length);
+
+    // 每套母版只列自己的版式：master1 → layout1，master2 → layout2
+    const rels1 =
+      (await zip.file('ppt/slideMasters/_rels/slideMaster1.xml.rels')?.async('string')) ?? '';
+    const rels2 =
+      (await zip.file('ppt/slideMasters/_rels/slideMaster2.xml.rels')?.async('string')) ?? '';
+    expect(rels1).toContain('slideLayout1.xml');
+    expect(rels1).not.toContain('slideLayout2.xml');
+    expect(rels2).toContain('slideLayout2.xml');
+    expect(rels2).not.toContain('slideLayout1.xml');
+  });
+
   it('spTree 的 nvGrpSpPr 必须包含必需的 cNvPr（否则提示修复）', async () => {
     const { zip } = await exported();
     for (const part of [
@@ -500,5 +545,86 @@ describe('节（p14:sectionLst）', () => {
     const xml = (await zip.file('ppt/presentation.xml')?.async('string')) ?? '';
     expect(xml).not.toContain('sectionLst');
     expect(xml).not.toContain('xmlns:p14');
+  });
+});
+
+// 这些写法不合 schema 时 PowerPoint 不报错，而是"修复"：打开后标题带 Repaired、内容被悄悄丢掉。
+// M5-3 用 5 个真实样本逐个开 PowerPoint 才暴露出来，所以在这里钉死。
+describe('M5-3: PowerPoint 修复触发点', () => {
+  it('p:pic 的直接子元素是 p:blipFill（写成 a:blipFill 会让图片整张消失）', async () => {
+    const doc = createDoc('pic');
+    doc.media.png = {
+      id: 'png',
+      mime: 'image/png',
+      width: 1,
+      height: 1,
+      bytes: PNG_1PX,
+    };
+    const image = createImageElement(doc, doc.media.png);
+    doc.slides[0].elements = [image];
+
+    const result = await exportPptxLegacy(doc);
+    expect(result.ok).toBe(true);
+    const zip = await JSZip.loadAsync((result as { ok: true; value: Uint8Array }).value);
+    const xml = (await zip.file('ppt/slides/slide1.xml')?.async('string')) ?? '';
+    expect(xml).toContain('<p:blipFill');
+    expect(xml).not.toContain('<a:blipFill');
+  });
+
+  it('形状的图片填充仍写 a:blipFill（clipShape 走 p:sp 分支）', async () => {
+    const doc = createDoc('clip');
+    doc.media.png = {
+      id: 'png',
+      mime: 'image/png',
+      width: 1,
+      height: 1,
+      bytes: PNG_1PX,
+    };
+    const image = createImageElement(doc, doc.media.png);
+    image.clipShape = 'ellipse';
+    doc.slides[0].elements = [image];
+
+    const result = await exportPptxLegacy(doc);
+    expect(result.ok).toBe(true);
+    const zip = await JSZip.loadAsync((result as { ok: true; value: Uint8Array }).value);
+    const xml = (await zip.file('ppt/slides/slide1.xml')?.async('string')) ?? '';
+    expect(xml).toContain('<a:blipFill');
+    expect(xml).not.toContain('<p:blipFill');
+  });
+
+  it('删除线写 sngStrike（"sng" 不是 ST_TextStrikeType 的合法值）', async () => {
+    const doc = createDoc('strike');
+    const text = createTextElement(doc, 'x') as TextElement;
+    text.body.paragraphs[0].runs = [{ text: 'x', style: { strike: true } }];
+    doc.slides[0].elements = [text];
+
+    const result = await exportPptxLegacy(doc);
+    expect(result.ok).toBe(true);
+    const zip = await JSZip.loadAsync((result as { ok: true; value: Uint8Array }).value);
+    const xml = (await zip.file('ppt/slides/slide1.xml')?.async('string')) ?? '';
+    expect(xml).toContain('strike="sngStrike"');
+    expect(xml).not.toContain('strike="sng"');
+  });
+
+  it('同页既有媒体又有备注时 rId 不重复（重复关系 Id 会让整包被判损坏）', async () => {
+    const doc = createDoc('rid');
+    doc.media.png = { id: 'png', mime: 'image/png', width: 1, height: 1, bytes: PNG_1PX };
+    doc.media.png2 = { id: 'png2', mime: 'image/png', width: 1, height: 1, bytes: PNG_1PX };
+    // 第一张图只放在第 1 页之外的地方：第 2 页引用的是"后面的"媒体，编号若不紧凑就会撞号
+    const first = createImageElement(doc, doc.media.png);
+    const second = createImageElement(doc, doc.media.png2);
+    doc.slides.push(createSlide(doc));
+    doc.slides[0].elements = [second];
+    doc.slides[1].elements = [first];
+    doc.slides[0].notes = 'speaker notes';
+
+    const result = await exportPptxLegacy(doc);
+    expect(result.ok).toBe(true);
+    const zip = await JSZip.loadAsync((result as { ok: true; value: Uint8Array }).value);
+    for (const part of ['ppt/slides/_rels/slide1.xml.rels', 'ppt/slides/_rels/slide2.xml.rels']) {
+      const rels = (await zip.file(part)?.async('string')) ?? '';
+      const ids = [...rels.matchAll(/Id="([^"]+)"/g)].map((match) => match[1]);
+      expect(new Set(ids).size, part).toBe(ids.length);
+    }
   });
 });

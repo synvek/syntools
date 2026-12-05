@@ -18,6 +18,7 @@ import {
   slideLayoutXml,
   slideMasterRels,
   slideMasterXml,
+  SLD_LAYOUT_ID_BASE,
   themeXml,
 } from './templates';
 import {
@@ -235,19 +236,31 @@ function planRunHyperlinks(
   return { links, rels };
 }
 
-/** mediaId used by each slide → rId (from rId2; rId1 is always the layout) */
-function relMapFor(
+/**
+ * Media relationships of one slide: `rId2`… in the order the media appear in `mediaEntries`.
+ *
+ * The ids must stay **compact** (one per referenced media) because icons, action links, run hyperlinks and
+ * the notesSlide all continue numbering from `rels.length + 2`. Numbering by the global media index left
+ * holes as soon as a slide referenced a later media only, and the next segment then reused a live id —
+ * a video slide with notes ended up with two `rId4`s, which PowerPoint reports as a damaged file.
+ */
+function slideMediaRels(
   slideElements: SlideDoc['slides'][number]['elements'],
   mediaEntries: MediaEntry[],
-): Map<string, string> {
-  const map = new Map<string, string>();
-  mediaEntries.forEach((entry, index) => map.set(entry.mediaId, `rId${index + 2}`));
+): {
+  relMap: Map<string, string>;
+  rels: { rId: string; target: string; type?: 'image' | 'video' | 'audio' }[];
+} {
   const referenced = referencedMediaIds(slideElements);
-  const result = new Map<string, string>();
-  for (const [mediaId, rId] of map) {
-    if (referenced.has(mediaId)) result.set(mediaId, rId);
+  const relMap = new Map<string, string>();
+  const rels: { rId: string; target: string; type?: 'image' | 'video' | 'audio' }[] = [];
+  for (const entry of mediaEntries) {
+    if (!referenced.has(entry.mediaId)) continue;
+    const rId = `rId${rels.length + 2}`;
+    relMap.set(entry.mediaId, rId);
+    rels.push({ rId, target: entry.fileName, type: entry.type });
   }
-  return result;
+  return { relMap, rels };
 }
 
 /**
@@ -359,18 +372,29 @@ export async function exportPptxLegacy(doc: SlideDoc): Promise<ToolResult<Uint8A
   zip.file('ppt/_rels/presentation.xml.rels', presentationRels(doc.slides.length, masters.length));
   zip.file('ppt/theme/theme1.xml', themeXml(doc.theme));
 
+  // 每套母版只认领自己名下的版式；`p:sldLayoutId/@id` 还要全篇唯一，所以起点随已写版式数递增
+  const layoutsOfMaster = masters.map(() => [] as number[]);
+  layoutMasterIndex.forEach((masterIndex, layoutIndex) => {
+    layoutsOfMaster[masterIndex].push(layoutIndex);
+  });
+  let layoutIdBase = SLD_LAYOUT_ID_BASE;
   masters.forEach((master, index) => {
+    const owned = layoutsOfMaster[index];
     // M4-1：母版上的 run 超链接也要有关系，否则按能力账本"支持"却写不出去
-    const runLinks = planRunHyperlinks(master.elements ?? [], layouts.length + 2);
+    const runLinks = planRunHyperlinks(master.elements ?? [], owned.length + 2);
     setRunHyperlinks(runLinks.links);
     zip.file(
       `ppt/slideMasters/slideMaster${index + 1}.xml`,
-      slideMasterXml(layouts.length, masterShapes(index)),
+      slideMasterXml(owned.length, masterShapes(index), layoutIdBase),
     );
+    layoutIdBase += owned.length;
     setRunHyperlinks(undefined);
     zip.file(
       `ppt/slideMasters/_rels/slideMaster${index + 1}.xml.rels`,
-      slideMasterRels(layouts.length, runLinks.rels),
+      slideMasterRels(
+        owned.map((layoutIndex) => `slideLayout${layoutIndex + 1}.xml`),
+        runLinks.rels,
+      ),
     );
   });
   layouts.forEach((layout, index) => {
@@ -411,14 +435,7 @@ export async function exportPptxLegacy(doc: SlideDoc): Promise<ToolResult<Uint8A
   doc.slides.forEach((slide, index) => {
     // Hidden elements are not exported, matching canvas rendering
     const elements = slide.elements.filter((element) => element.visible !== false);
-    const relMap = relMapFor(elements, mediaEntries);
-    const rels: { rId: string; target: string; type?: 'image' | 'video' | 'audio' }[] = mediaEntries
-      .filter((entry) => relMap.has(entry.mediaId))
-      .map((entry) => ({
-        rId: relMap.get(entry.mediaId) as string,
-        target: entry.fileName,
-        type: entry.type,
-      }));
+    const { relMap, rels } = slideMediaRels(elements, mediaEntries);
     // M4-2：本页用到的图标也占图片关系（排在真实媒体之后）；同一页相同的图标共用一条关系与一份媒体
     for (const icon of collectIconElements(elements)) {
       const entry = iconEntries.get(iconElementKey(icon));

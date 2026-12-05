@@ -24,6 +24,7 @@ import type {
   TextElement,
 } from '../model/types';
 import { elementDisplayNames, elementMarker, restoreElementNames } from './markers';
+import { pruneOrphanOverrides } from './opc';
 import { patchSlidePaint, type PptxExportDiagnostics } from './paintPatch';
 import {
   pictureFillMediaIds,
@@ -843,6 +844,17 @@ async function postProcess(
         zip.file(typesPath, updated);
         changed = true;
       }
+    }
+  }
+  // pptxgenjs 给每张幻灯片都顺带声明一个 slideMaster{idx+1} Override，多页文档因此引用了不存在的母版部件
+  // （PowerPoint 判定为"需要修复"）；这里按包里真实存在的部件裁掉这类悬空声明
+  const typesPath = '[Content_Types].xml';
+  const typesXml = await zip.file(typesPath)?.async('string');
+  if (typesXml) {
+    const pruned = pruneOrphanOverrides(typesXml, new Set(Object.keys(zip.files)));
+    if (pruned !== typesXml) {
+      zip.file(typesPath, pruned);
+      changed = true;
     }
   }
   if (!changed) return bytes;
