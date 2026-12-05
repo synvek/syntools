@@ -314,6 +314,34 @@ describe('通道选择（与旧 requiresLegacy 行为一致）', () => {
   });
 });
 
+describe('补漆失败（M2-3）', () => {
+  it('运行时失败按 paintPatch 一条计入所选通道，手写通道不受影响', () => {
+    const doc = docWith(createShapeElement(createDoc('x'), { kind: 'rect', prst: 'rect' }));
+
+    // 失败数只能由导出侧传入：文档本身看不出补漆会跳过谁
+    expect(collectFeatureCounts(doc).paintPatch).toBe(0);
+    expect(analyzeExport(doc).losses).toEqual([]);
+
+    const analysis = analyzeExport(doc, { paintPatchFailures: 2 });
+    expect(analysis.channel).toBe('pptxgen');
+    expect(analysis.losses).toEqual([
+      { feature: 'paintPatch', label: 'paint patch fallback', kind: 'visual', count: 2 },
+    ]);
+    expect(analysis.byChannel.legacy).toEqual([]);
+    expect(toFidelityIssues(analysis)[0].detail).toContain('paint patch fallback ×2');
+  });
+
+  it('失败不会让文档被扣上 blocking（导出已经成功，只是外观降级）', () => {
+    const doc = docWith(createShapeElement(createDoc('x'), { kind: 'rect', prst: 'rect' }));
+    const analysis = analyzeExport(doc, { paintPatchFailures: 1 });
+    // 通道不变（导出确实已经走完 pptxgen），失败只是外观损失
+    expect(analysis.channel).toBe('pptxgen');
+    expect(hasBlockingFeature(doc)).toBe(false);
+    // `recommended` 是可选的建议值：此刻手写通道确实会更好，所以翻到 legacy 是对的
+    expect(analysis.recommended).toBe('legacy');
+  });
+});
+
 describe('Fidelity 适配', () => {
   it('数据丢失与外观差异各合并为一条，detail 列特性名', () => {
     const doc = createDoc('mixed');

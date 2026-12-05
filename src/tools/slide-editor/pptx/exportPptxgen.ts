@@ -23,7 +23,7 @@ import type {
   TextElement,
 } from '../model/types';
 import { elementDisplayNames, elementMarker, restoreElementNames } from './markers';
-import { patchSlidePaint } from './paintPatch';
+import { patchSlidePaint, type PptxExportDiagnostics } from './paintPatch';
 import type {
   PptxChartOptions,
   PptxFill,
@@ -765,7 +765,11 @@ function tableFlagsBySlide(doc: SlideDoc): { header: boolean; band: boolean }[][
   });
 }
 
-async function postProcess(bytes: Uint8Array, doc: SlideDoc): Promise<Uint8Array> {
+async function postProcess(
+  bytes: Uint8Array,
+  doc: SlideDoc,
+  diagnostics?: PptxExportDiagnostics,
+): Promise<Uint8Array> {
   const { default: JSZip } = await import('jszip');
   const zip = await JSZip.loadAsync(bytes);
   const tableFlags = tableFlagsBySlide(doc);
@@ -803,8 +807,10 @@ async function postProcess(bytes: Uint8Array, doc: SlideDoc): Promise<Uint8Array
       if (slide) {
         const paint = patchSlidePaint(next, slide);
         if (paint.failures.length > 0) {
-          // 失败即保留 pptxgenjs 原样（绝不产出坏包），但要说出来，否则就是静默降级
+          // 失败即保留 pptxgenjs 原样（绝不产出坏包），但要说出来，否则就是静默降级：
+          // console 只用于排障，用户可见的提示走 diagnostics → `analyzeExport` 的 paintPatch 损失
           console.warn('[slide export] 绘制补丁跳过：', paint.failures);
+          diagnostics?.paintPatchFailures.push(...paint.failures);
         }
         next = paint.xml;
       }
@@ -833,7 +839,10 @@ async function postProcess(bytes: Uint8Array, doc: SlideDoc): Promise<Uint8Array
  * Keeps the same `ToolResult<Uint8Array>` contract and error codes as the hand-written channel, so
  * pptx/export.ts can dispatch between the two.
  */
-export async function exportPptxPptxGen(doc: SlideDoc): Promise<ToolResult<Uint8Array>> {
+export async function exportPptxPptxGen(
+  doc: SlideDoc,
+  diagnostics?: PptxExportDiagnostics,
+): Promise<ToolResult<Uint8Array>> {
   if (!doc.slides || doc.slides.length === 0) return { ok: false, error: 'EMPTY' };
 
   try {
@@ -866,10 +875,10 @@ export async function exportPptxPptxGen(doc: SlideDoc): Promise<ToolResult<Uint8
 
     const output = await pres.write({ outputType: 'uint8array', compression: true });
     if (output instanceof Uint8Array) {
-      return { ok: true, value: await postProcess(output, doc) };
+      return { ok: true, value: await postProcess(output, doc, diagnostics) };
     }
     if (output instanceof ArrayBuffer) {
-      return { ok: true, value: await postProcess(new Uint8Array(output), doc) };
+      return { ok: true, value: await postProcess(new Uint8Array(output), doc, diagnostics) };
     }
     return { ok: false, error: 'EXPORT_FAILED' };
   } catch {

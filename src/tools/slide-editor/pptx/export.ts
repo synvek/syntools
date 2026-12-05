@@ -3,6 +3,7 @@ import type { ToolResult } from '@/core/types';
 import { createLayout, createMaster } from '../model/factory';
 import { extensionForMime, mediaKind } from '../model/media';
 import { resolveExportChannel } from './capabilities';
+import type { PptxExportDiagnostics } from './paintPatch';
 import type { SlideDoc, SlideElement } from '../model/types';
 import {
   appXml,
@@ -52,6 +53,14 @@ export type PptxExportChannel = 'pptxgen' | 'legacy';
 export interface PptxExportOptions {
   channel?: PptxExportChannel;
 }
+
+/** Bytes plus what the channel could not paint faithfully (currently: skipped paint patches) */
+export interface PptxExportResult {
+  bytes: Uint8Array;
+  diagnostics: PptxExportDiagnostics;
+}
+
+export type { PptxExportDiagnostics } from './paintPatch';
 
 interface MediaEntry {
   mediaId: string;
@@ -226,21 +235,51 @@ async function withComments(
   return { ok: true, value: await attachCommentsToPackage(result.value, doc) };
 }
 
+/**
+ * Export with the channel's diagnostics attached.
+ *
+ * A patch that could not rebuild a shape must not fail the export (the pptxgenjs bytes are kept), but
+ * it must reach the report — otherwise "gradient flattened to a solid" is silent again (M2-3). Callers
+ * that only need bytes use `exportPptx`.
+ */
+export async function exportPptxWithDiagnostics(
+  doc: SlideDoc,
+  options: PptxExportOptions = {},
+): Promise<ToolResult<PptxExportResult>> {
+  if (!doc.slides || doc.slides.length === 0) return { ok: false, error: 'EMPTY' };
+
+  // 手写通道不跑补漆，诊断恒为空
+  const legacy = async (): Promise<ToolResult<PptxExportResult>> => {
+    const result = await withComments(await exportPptxLegacy(doc), doc);
+    return result.ok
+      ? { ok: true, value: { bytes: result.value, diagnostics: { paintPatchFailures: [] } } }
+      : result;
+  };
+
+  if (resolveExportChannel(doc, options) === 'pptxgen') {
+    const { exportPptxPptxGen } = await import('./exportPptxgen');
+    const diagnostics: PptxExportDiagnostics = { paintPatchFailures: [] };
+    const result = await exportPptxPptxGen(doc, diagnostics);
+    if (result.ok) {
+      const commented = await withComments(result, doc);
+      return commented.ok
+        ? { ok: true, value: { bytes: commented.value, diagnostics } }
+        : commented;
+    }
+    // An empty document needs no fallback (legacy returns EMPTY too); other failures fall back
+    if (result.error !== 'EMPTY') return legacy();
+    return result;
+  }
+
+  return legacy();
+}
+
 export async function exportPptx(
   doc: SlideDoc,
   options: PptxExportOptions = {},
 ): Promise<ToolResult<Uint8Array>> {
-  if (!doc.slides || doc.slides.length === 0) return { ok: false, error: 'EMPTY' };
-
-  if (resolveExportChannel(doc, options) === 'pptxgen') {
-    const { exportPptxPptxGen } = await import('./exportPptxgen');
-    const result = await exportPptxPptxGen(doc);
-    if (result.ok) return withComments(result, doc);
-    // An empty document needs no fallback (legacy returns EMPTY too); other failures fall back
-    if (result.error !== 'EMPTY') return withComments(await exportPptxLegacy(doc), doc);
-    return result;
-  }
-  return withComments(await exportPptxLegacy(doc), doc);
+  const result = await exportPptxWithDiagnostics(doc, options);
+  return result.ok ? { ok: true, value: result.value.bytes } : result;
 }
 
 /** Hand-written channel: explicit DrawingML (compatibility mode) */

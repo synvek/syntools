@@ -44,6 +44,7 @@ export type FeatureId =
   | 'softEdge'
   | 'innerShadow'
   | 'unsupportedEffect'
+  | 'paintPatch'
   | 'imageCrop'
   | 'imageAdjust'
   | 'imageClipShape'
@@ -169,6 +170,20 @@ export const EXPORT_FEATURES: readonly FeatureSpec[] = [
     label: 'image corner/stroke',
     kind: 'visual',
     pptxgen: 'degraded',
+    legacy: 'full',
+    blocking: false,
+  },
+  /**
+   * Runtime-only entry (M2-3): the paint patch could not rebuild an element, so its pptxgenjs bytes
+   * were kept — that element silently falls back to "gradient flattened / effects gone". It is not
+   * derivable from the document, so `collectFeatureCounts` always reports 0 and only
+   * `analyzeExport(doc, { paintPatchFailures })` can raise it. Legacy never needs the patch.
+   */
+  {
+    id: 'paintPatch',
+    label: 'paint patch fallback',
+    kind: 'visual',
+    pptxgen: 'dropped',
     legacy: 'full',
     blocking: false,
   },
@@ -536,12 +551,22 @@ export function resolveExportChannel(
   return hasBlockingFeature(doc) ? 'legacy' : 'pptxgen';
 }
 
+/** Options for `analyzeExport`; `channel` and the runtime diagnostics are independent */
+export interface ExportAnalysisOptions {
+  channel?: ExportChannel;
+  /**
+   * M2-3: elements the paint patch could not rebuild during the export that just ran. Not derivable
+   * from the document, so the caller passes what `PptxExportDiagnostics` collected; each one becomes
+   * a `paintPatch` loss, so a skipped patch can never be silent.
+   */
+  paintPatchFailures?: number;
+}
+
 /** Full analysis: chosen channel, its losses, and which channel would lose less */
-export function analyzeExport(
-  doc: SlideDoc,
-  options: { channel?: ExportChannel } = {},
-): ExportAnalysis {
+export function analyzeExport(doc: SlideDoc, options: ExportAnalysisOptions = {}): ExportAnalysis {
   const counts = collectFeatureCounts(doc);
+  const failures = options.paintPatchFailures ?? 0;
+  if (failures > 0) counts.paintPatch = failures;
   const blocked = blockedFromCounts(counts);
   const byChannel: Record<ExportChannel, ExportLoss[]> = {
     pptxgen: lossesFromCounts(counts, 'pptxgen'),

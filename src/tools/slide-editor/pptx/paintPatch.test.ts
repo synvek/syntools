@@ -7,7 +7,15 @@ import {
 } from '../model/factory';
 import type { MediaAsset, ShapeElement, SlideDoc } from '../model/types';
 import { EMU_PER_PX } from '../../../core/drawing/geometry';
-import { needsPaintPatch, patchSlidePaint, repaintShapeBlock } from './paintPatch';
+import { exportPptxWithDiagnostics } from './export';
+import { exportPptxPptxGen } from './exportPptxgen';
+import { importPptxFile } from './import';
+import {
+  needsPaintPatch,
+  patchSlidePaint,
+  repaintShapeBlock,
+  type PptxExportDiagnostics,
+} from './paintPatch';
 
 /**
  * The paint patch (M2-2) is the piece that lets a document keep pptxgenjs' skeleton (charts, tables,
@@ -267,5 +275,63 @@ describe('patchSlidePaint：定位、背景与失败安全', () => {
     const result = patchSlidePaint(wrapSlide(grouped), doc.slides[0]);
     expect(result.patched).toBe(1);
     expect(result.xml).toContain('<a:gradFill');
+  });
+});
+
+describe('导出诊断（M2-3）：失败可见，但绝不出坏包', () => {
+  const fileOf = (bytes: Uint8Array, name: string): File => {
+    const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    return { name, size: bytes.byteLength, arrayBuffer: async () => buffer } as unknown as File;
+  };
+
+  /** 形状图片填充 + 光晕：补漆一定会跳过它（media 关系要等 M3-4）*/
+  const docWithSkippedPatch = (): SlideDoc => {
+    const doc = createDoc('diag');
+    const shape = createShapeElement(doc, { kind: 'rect', prst: 'rect' }) as ShapeElement;
+    shape.fill = { type: 'image', mediaId: image.id, mode: 'stretch' };
+    shape.glow = { color: '#ffc000', radius: 8 };
+    doc.slides[0].elements = [shape];
+    return doc;
+  };
+
+  it('补漆失败写入 diagnostics，导出仍成功且包可读回', async () => {
+    const doc = docWithSkippedPatch();
+    const diagnostics: PptxExportDiagnostics = { paintPatchFailures: [] };
+
+    const result = await exportPptxPptxGen(doc, diagnostics);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(diagnostics.paintPatchFailures).toHaveLength(1);
+
+    // 失败安全：保留 pptxgenjs 字节，包必须还能被自己的导入器读回（M2-3 验收）
+    const imported = await importPptxFile(fileOf(result.value, 'skipped-patch.pptx'));
+    expect(imported.ok).toBe(true);
+    if (!imported.ok) return;
+    expect(imported.value.doc.slides[0].elements).toHaveLength(1);
+  });
+
+  it('不给 diagnostics 时不崩（其余调用方无需关心）', async () => {
+    const result = await exportPptxPptxGen(docWithSkippedPatch());
+    expect(result.ok).toBe(true);
+  });
+
+  it('exportPptxWithDiagnostics 正常文档诊断为空，并返回同样的字节', async () => {
+    const doc = createDoc('clean');
+    const shape = createShapeElement(doc, { kind: 'rect', prst: 'rect' }) as ShapeElement;
+    shape.fill = {
+      type: 'gradient',
+      angle: 90,
+      stops: [
+        { offset: 0, color: '#ff0000' },
+        { offset: 1, color: '#0000ff' },
+      ],
+    };
+    doc.slides[0].elements = [shape];
+
+    const result = await exportPptxWithDiagnostics(doc);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.diagnostics.paintPatchFailures).toEqual([]);
+    expect(result.value.bytes.byteLength).toBeGreaterThan(0);
   });
 });

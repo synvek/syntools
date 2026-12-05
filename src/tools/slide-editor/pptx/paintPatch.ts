@@ -32,6 +32,17 @@ export interface PaintPatchResult {
 }
 
 /**
+ * What the pptxgen channel hands back to the exporter (M2-3).
+ *
+ * A failed patch is *not* an export failure — the element keeps pptxgenjs' bytes and the package stays
+ * valid — but it is a silent downgrade unless it reaches the loss ledger. The caller passes a
+ * mutable object, fills it during `postProcess`, and reports the count afterwards.
+ */
+export interface PptxExportDiagnostics {
+  paintPatchFailures: PaintPatchFailure[];
+}
+
+/**
  * Whether pptxgenjs would flatten this element's paint. Only these are touched — every other shape
  * keeps the bytes pptxgenjs wrote, so the patch cannot change what already looked right.
  */

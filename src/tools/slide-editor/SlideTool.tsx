@@ -39,7 +39,7 @@ import { disposeThumbnails } from './render/thumbnail';
 import { createMediaFromFile, revokeAllMediaUrls } from './model/media';
 import { createDoc, createImageElement } from './model/factory';
 import { checkImportFile, importPptxFile } from './pptx/import';
-import { exportPptx } from './pptx/export';
+import { exportPptxWithDiagnostics } from './pptx/export';
 import { analyzeExport, toFidelityIssues } from './pptx/capabilities';
 import { registerSlideStrings } from './strings';
 import { containerElements, useSlideStore } from './store';
@@ -191,14 +191,14 @@ export default function SlideTool() {
   const handleExport = useCallback(async () => {
     setFailure(null);
     setBusy('export');
-    const result = await exportPptx(useSlideStore.getState().doc);
+    const result = await exportPptxWithDiagnostics(useSlideStore.getState().doc);
     setBusy(null);
     if (!result.ok) {
       setFailure(result as Failure);
       return;
     }
     downloadBytes(
-      result.value,
+      result.value.bytes,
       buildExportFilename(useSlideStore.getState().doc.name || 'presentation', 'pptx'),
       PPTX_MIME,
     );
@@ -207,7 +207,14 @@ export default function SlideTool() {
     const exportIssues: FidelityIssue[] = [];
     // 能力矩阵给出的损失清单：所选通道（pptxgen / 手写）无法按画布原样导出的东西都在这里，
     // 不再只覆盖"动画/节把文档推去手写通道"这一种情况（渐变、图片裁剪、组合打平等以前是静默的）
-    exportIssues.push(...toFidelityIssues(analyzeExport(current)));
+    // M2-3：补漆失败的元素保留了 pptxgenjs 原样（渐变被压成纯色 / 效果丢失），必须一并报出来
+    exportIssues.push(
+      ...toFidelityIssues(
+        analyzeExport(current, {
+          paintPatchFailures: result.value.diagnostics.paintPatchFailures.length,
+        }),
+      ),
+    );
     // M2-6：跳转页 / 导航已经写成真正的 `ppaction` 链接；只有"播放媒体"缺少 p:timing 支撑，
     // 导出后点了不会有反应，必须明说而不是给个死动作
     const mediaActions = current.slides.reduce(
