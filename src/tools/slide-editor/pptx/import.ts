@@ -448,6 +448,8 @@ async function parseShape(
       : undefined;
   }
   const stroke = parseStroke(childOf(spPr, 'ln'), palette);
+  // 「形状 + 图片填充」形式带着裁剪框（M3-1），与 p:pic 同一套规则
+  const crop = readPictureCrop(childOf(spPr, 'blipFill'));
   const shadow = parseShadow(spPr, palette);
   const glow = parseGlow(spPr, palette);
   const softEdge = parseSoftEdge(spPr);
@@ -481,6 +483,8 @@ async function parseShape(
       mediaId: fill.mediaId,
       clipShape: geometry.prst,
       ...(fill.alpha !== undefined ? { opacity: fill.alpha } : {}),
+      // 裁剪框带在 blipFill 里，与 p:pic 同一套规则
+      ...(crop ? { crop } : {}),
       ...(stroke ? { stroke } : {}),
     };
     const imageRef = attr(childOf(nvSpPr, 'cNvPr'), 'id');
@@ -516,6 +520,29 @@ async function parseShape(
   return element;
 }
 
+/**
+ * `a:blipFill/a:srcRect` → the model's crop (`p:pic` and the "shape + picture fill" form share it).
+ *
+ * All-zero `srcRect` is PowerPoint's "no crop", so it is dropped instead of being round-tripped.
+ */
+function readPictureCrop(blipFill: XmlNode | undefined): ImageElement['crop'] {
+  const srcRect = childOf(blipFill, 'srcRect');
+  if (!srcRect) return undefined;
+  const left = numAttr(srcRect, 'l');
+  const top = numAttr(srcRect, 't');
+  const right = numAttr(srcRect, 'r');
+  const bottom = numAttr(srcRect, 'b');
+  if (left === undefined && top === undefined && right === undefined && bottom === undefined) {
+    return undefined;
+  }
+  return {
+    left: (left ?? 0) / 100000,
+    top: (top ?? 0) / 100000,
+    right: (right ?? 0) / 100000,
+    bottom: (bottom ?? 0) / 100000,
+  };
+}
+
 /** p:pic → ImageElement */
 async function parsePicture(
   node: XmlNode,
@@ -546,25 +573,17 @@ async function parsePicture(
   const action = elementActionOf(cNvPrOf(node, 'nvPicPr'), ctx);
   // Pictures can carry a frame line and a rounding radius too; both were dropped on import
   const stroke = parseStroke(childOf(spPr, 'ln'), palette);
+  // 效果与形状同一套 `a:effectLst`（M3-1/M3-2）：图片上的阴影/光晕/柔化/内阴影也要读回
+  const shadow = parseShadow(spPr, palette);
+  const glow = parseGlow(spPr, palette);
+  const softEdge = parseSoftEdge(spPr);
+  const innerShadow = parseInnerShadow(spPr, palette);
   const pictureGeom = parseShapeGeometry(spPr);
   const roundAdj = pictureGeom.prst === 'roundRect' ? (pictureGeom.adj?.adj1 ?? 0.167) : 0;
   const cornerRadius =
     roundAdj > 0 ? Math.round(roundAdj * Math.min(emuPx(xfrm?.width), emuPx(xfrm?.height))) : 0;
 
-  const srcRect = childOf(blipFill, 'srcRect');
-  const crop =
-    srcRect &&
-    (numAttr(srcRect, 'l') !== undefined ||
-      numAttr(srcRect, 't') !== undefined ||
-      numAttr(srcRect, 'r') !== undefined ||
-      numAttr(srcRect, 'b') !== undefined)
-      ? {
-          left: (numAttr(srcRect, 'l') ?? 0) / 100000,
-          top: (numAttr(srcRect, 't') ?? 0) / 100000,
-          right: (numAttr(srcRect, 'r') ?? 0) / 100000,
-          bottom: (numAttr(srcRect, 'b') ?? 0) / 100000,
-        }
-      : undefined;
+  const crop = readPictureCrop(blipFill);
 
   // 亮度 / 对比度（M2-2）：a:lum 是 blip 上的色彩调整节点
   const lum = childOf(blip, 'lum');
@@ -588,6 +607,10 @@ async function parsePicture(
     ...(opacity !== undefined && opacity < 1 ? { opacity } : {}),
     ...(cornerRadius > 0 ? { cornerRadius } : {}),
     ...(stroke ? { stroke } : {}),
+    ...(shadow ? { shadow } : {}),
+    ...(glow ? { glow } : {}),
+    ...(softEdge ? { softEdge } : {}),
+    ...(innerShadow ? { innerShadow } : {}),
     ...(name ? { name } : {}),
     ...(action ? { action } : {}),
     ...(hiddenOf(node, 'nvPicPr') ? { visible: false } : {}),

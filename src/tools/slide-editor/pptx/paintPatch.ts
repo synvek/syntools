@@ -14,9 +14,15 @@
  * behaviour) and is reported in `failures` — a broken patch must never produce a broken package.
  */
 import { normalizeBackground } from '../core';
-import type { ShapeElement, Slide, SlideElement, TextElement } from '../model/types';
+import type { ImageElement, ShapeElement, Slide, SlideElement, TextElement } from '../model/types';
 import { elementIdFromMarker } from './markers';
-import { slideBackgroundPaintXml, spPrPaintXml } from './write';
+import {
+  imageBlipFillXml,
+  imageFramePaintXml,
+  imageOutlinePaintXml,
+  slideBackgroundPaintXml,
+  spPrPaintXml,
+} from './write';
 
 export interface PaintPatchFailure {
   elementId?: string;
@@ -53,6 +59,28 @@ export function needsPaintPatch(element: SlideElement): boolean {
   return Boolean(element.glow || element.softEdge || element.innerShadow);
 }
 
+/**
+ * Whether pptxgenjs' `p:pic` loses part of the model (M3-1).
+ *
+ * `addImage` takes data/x/y/w/h/rotate/flip/transparency only, so crop, brightness/contrast, a clip
+ * shape, rounding, outline and every effect are dropped silently. Opacity is excluded: pptxgenjs
+ * already writes `a:alphaModFix` for it.
+ */
+export function needsPicturePatch(element: SlideElement): boolean {
+  if (element.type !== 'image') return false;
+  return Boolean(
+    element.crop ||
+    element.adjust ||
+    element.clipShape ||
+    element.cornerRadius ||
+    element.stroke ||
+    element.shadow ||
+    element.glow ||
+    element.softEdge ||
+    element.innerShadow,
+  );
+}
+
 /** `<p:sp>` blocks in a slide part. `p:sp` never nests inside itself (`p:grpSp` holds them) */
 const SHAPE_BLOCK = /<p:sp>[\s\S]*?<\/p:sp>/g;
 const SHAPE_PROPERTIES = /<p:spPr(\s[^>]*)?>([\s\S]*?)<\/p:spPr>/;
@@ -83,6 +111,52 @@ export function repaintShapeBlock(block: string, element: ShapeElement | TextEle
   return block.slice(0, start) + spPr + block.slice(start + match[0].length);
 }
 
+/** `p:pic` blocks; `p:pic` never nests inside itself either */
+const PICTURE_BLOCK = /<p:pic>[\s\S]*?<\/p:pic>/g;
+const NVPICPR = /<p:nvPicPr>[\s\S]*?<\/p:nvPicPr>/;
+
+/** `p:sp` needs `p:cNvSpPr` where `p:pic` has `p:cNvPicPr`; the `p:cNvPr` (id/name/descr/hlink) is kept */
+function nvSpPrFromPicture(nvPicPr: string): string {
+  const cNvPr =
+    /<p:cNvPr\b[\s\S]*?<\/p:cNvPr>/.exec(nvPicPr)?.[0] ?? /<p:cNvPr\b[^>]*\/>/.exec(nvPicPr)?.[0];
+  if (!cNvPr) throw new Error('p:pic 缺少 p:cNvPr');
+  return `<p:nvSpPr>${cNvPr}<p:cNvSpPr/><p:nvPr/></p:nvSpPr>`;
+}
+
+/**
+ * Rebuild a picture's paint (M3-1) from the model, keeping pptxgenjs' `a:xfrm` and blip relationship.
+ *
+ * `clipShape` turns the picture into a shape with a picture fill — the representation PowerPoint itself
+ * uses — because a `p:pic` cannot clip to a preset geometry.
+ */
+export function repaintPictureBlock(block: string, element: ImageElement): string {
+  const embed = /<a:blip\b[^>]*\br:embed="([^"]+)"/.exec(block)?.[1];
+  if (!embed) throw new Error('p:pic 缺少 a:blip@r:embed，无法保留图片关系');
+  const xfrm = /<a:xfrm\b[\s\S]*?<\/a:xfrm>/.exec(block)?.[0];
+  if (!xfrm) throw new Error('p:pic 缺少 a:xfrm');
+
+  const blipFill = imageBlipFillXml(element, element.crop, embed);
+  const nvPicPr = NVPICPR.exec(block)?.[0];
+  if (!nvPicPr) throw new Error('p:pic 缺少 p:nvPicPr');
+
+  if (element.clipShape) {
+    return [
+      '<p:sp>',
+      nvSpPrFromPicture(nvPicPr),
+      `<p:spPr>${xfrm}<a:prstGeom prst="${element.clipShape}"><a:avLst/></a:prstGeom>${blipFill}${imageOutlinePaintXml(element)}</p:spPr>`,
+      '</p:sp>',
+    ].join('');
+  }
+
+  return [
+    '<p:pic>',
+    nvPicPr,
+    blipFill,
+    `<p:spPr>${xfrm}${imageFramePaintXml(element)}</p:spPr>`,
+    '</p:pic>',
+  ].join('');
+}
+
 /**
  * `p:bg` for a gradient / pattern page background. pptxgenjs writes `p:bg` only for solid colours, so a
  * gradient needs the element inserted right after `<p:cSld>`.
@@ -106,7 +180,7 @@ function patchBackground(xml: string, slide: Slide): string {
   return xml.slice(0, at) + background + xml.slice(at);
 }
 
-/** Patch one slide part: page background, then every marked shape pptxgenjs would flatten */
+/** Patch one slide part: page background, then every marked shape / picture pptxgenjs would flatten */
 export function patchSlidePaint(xml: string, slide: Slide): PaintPatchResult {
   const byId = new Map<string, SlideElement>();
   const walk = (elements: SlideElement[]): void => {
@@ -120,9 +194,11 @@ export function patchSlidePaint(xml: string, slide: Slide): PaintPatchResult {
   let patched = 0;
   const failures: PaintPatchFailure[] = [];
 
+  const markedId = (block: string): string | undefined =>
+    elementIdFromMarker(/<p:cNvPr[^>]*\bname="([^"]*)"/.exec(block)?.[1]);
+
   const next = xml.replace(SHAPE_BLOCK, (block) => {
-    const marker = /<p:cNvPr[^>]*\bname="([^"]*)"/.exec(block)?.[1];
-    const id = elementIdFromMarker(marker);
+    const id = markedId(block);
     if (!id) return block;
 
     const element = byId.get(id);
@@ -147,5 +223,24 @@ export function patchSlidePaint(xml: string, slide: Slide): PaintPatchResult {
     }
   });
 
-  return { xml: patchBackground(next, slide), patched, failures };
+  const withPictures = next.replace(PICTURE_BLOCK, (block) => {
+    const id = markedId(block);
+    if (!id) return block;
+    const element = byId.get(id);
+    if (!element || !needsPicturePatch(element) || element.type !== 'image') return block;
+
+    try {
+      const repainted = repaintPictureBlock(block, element);
+      patched += 1;
+      return repainted;
+    } catch (error) {
+      failures.push({
+        elementId: id,
+        reason: error instanceof Error ? error.message : String(error),
+      });
+      return block;
+    }
+  });
+
+  return { xml: patchBackground(withPictures, slide), patched, failures };
 }

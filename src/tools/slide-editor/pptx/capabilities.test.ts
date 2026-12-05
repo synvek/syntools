@@ -127,7 +127,7 @@ describe('特性计数', () => {
     expect(counts.unsupportedEffect).toBe(0);
   });
 
-  it('图片属性，以及图片上的每个效果都算 unsupportedEffect', () => {
+  it('图片属性；图片效果与形状同口径（p:pic 补丁写 p:spPr，M3-1）', () => {
     const doc = createDoc('image');
     const element = createImageElement(doc, image) as ImageElement;
     element.glow = { color: '#ffc000', radius: 8, opacity: 0.6 };
@@ -141,15 +141,27 @@ describe('特性计数', () => {
     doc.slides[0].elements = [element];
 
     const counts = collectFeatureCounts(doc);
-    // `p:pic` 没有可重画的 p:spPr，两个通道都写不进去 → 四个效果全部计入 unsupportedEffect
-    expect(counts.glow).toBe(0);
-    expect(counts.softEdge).toBe(0);
-    expect(counts.innerShadow).toBe(0);
-    expect(counts.unsupportedEffect).toBe(4);
+    // 图片由 `p:pic` 补丁重建 spPr → 效果与形状一样是"能写出来"的特性，不再算损失
+    expect(counts.glow).toBe(1);
+    expect(counts.softEdge).toBe(1);
+    expect(counts.innerShadow).toBe(1);
+    expect(counts.unsupportedEffect).toBe(0);
     expect(counts.imageCrop).toBe(1);
     expect(counts.imageAdjust).toBe(1);
     expect(counts.imageClipShape).toBe(1);
     expect(counts.imageFrame).toBe(1);
+  });
+
+  it('没有 spPr 的对象（图表）效果仍计入 unsupportedEffect', () => {
+    const doc = createDoc('chart-effects');
+    const chart = createChartElement(doc, 'bar');
+    chart.glow = { color: '#ffc000', radius: 8 };
+    chart.shadow = { color: '#000', blur: 4, offsetX: 1, offsetY: 1 };
+    doc.slides[0].elements = [chart];
+
+    const counts = collectFeatureCounts(doc);
+    expect(counts.glow).toBe(0);
+    expect(counts.unsupportedEffect).toBe(2);
   });
 
   it('组合内的元素递归计数', () => {
@@ -252,16 +264,22 @@ describe('通道选择（与旧 requiresLegacy 行为一致）', () => {
     expect(analysis.recommended).toBe('pptxgen');
   });
 
-  it('图片裁剪是"外观差异"，不是数据丢失', () => {
+  it('图片 6 项属性自 M3-1 起两通道无损，不再产生提示', () => {
     const doc = createDoc('image');
     const element = createImageElement(doc, image) as ImageElement;
     element.crop = { left: 0.2, top: 0, right: 0, bottom: 0 };
+    element.adjust = { brightness: 0.2 };
+    element.clipShape = 'ellipse';
+    element.cornerRadius = 8;
+    element.stroke = { color: '#ff0000', width: 2 };
+    element.glow = { color: '#ffc000', radius: 8 };
     doc.slides[0].elements = [element];
 
-    const issues = toFidelityIssues(analyzeExport(doc));
-    expect(issues).toHaveLength(1);
-    expect(issues[0].severity).toBe('warning');
-    expect(issues[0].detail).toContain('image crop ×1');
+    const analysis = analyzeExport(doc);
+    expect(analysis.channel).toBe('pptxgen');
+    expect(analysis.losses).toEqual([]);
+    expect(analysis.byChannel.legacy).toEqual([]);
+    expect(toFidelityIssues(analysis)).toEqual([]);
   });
 
   it('形状上的 glow 由补丁重画，不再把文档推去手写通道', () => {
@@ -275,24 +293,18 @@ describe('通道选择（与旧 requiresLegacy 行为一致）', () => {
     expect(analysis.losses).toEqual([]);
   });
 
-  it('图片上的效果两个通道都丢，但仍走 pptxgen（不阻塞路由）', () => {
+  it('图片效果由 p:pic 补丁写入，两通道都无损且不阻塞路由', () => {
     const doc = createDoc('image-glow');
     const element = createImageElement(doc, image) as ImageElement;
     element.glow = { color: '#ffc000', radius: 8, opacity: 0.6 };
+    element.shadow = { color: '#000', blur: 4, offsetX: 1, offsetY: 1 };
     doc.slides[0].elements = [element];
 
     expect(hasBlockingFeature(doc)).toBe(false);
     const analysis = analyzeExport(doc);
     expect(analysis.channel).toBe('pptxgen');
-    expect(analysis.losses).toEqual([
-      {
-        feature: 'unsupportedEffect',
-        label: 'effect on unsupported object',
-        kind: 'visual',
-        count: 1,
-      },
-    ]);
-    expect(analysis.byChannel.legacy).toEqual(analysis.losses);
+    expect(analysis.losses).toEqual([]);
+    expect(analysis.byChannel.legacy).toEqual([]);
   });
 
   it('图表在 pptxgen 下无损；被动画推去手写通道后变成一条数据损失', () => {
@@ -346,10 +358,10 @@ describe('Fidelity 适配', () => {
   it('数据丢失与外观差异各合并为一条，detail 列特性名', () => {
     const doc = createDoc('mixed');
     const chart = createChartElement(doc, 'line');
-    const element = createImageElement(doc, image) as ImageElement;
-    element.shadow = { color: '#000', blur: 4, offsetX: 1, offsetY: 1 };
-    doc.slides[0].elements = [chart, element];
-    // 动画把文档推去手写通道：图表在那里是灰占位（内容损失），图片阴影两通道都丢（外观差异）
+    // 图表没有 p:spPr，效果两通道都丢 → 外观差异
+    chart.glow = { color: '#ffc000', radius: 8 };
+    doc.slides[0].elements = [chart];
+    // 动画把文档推去手写通道：图表在那里是灰占位 → 内容损失
     doc.slides[0].transition = { type: 'fade', duration: 400, advanceOnClick: true };
 
     const issues = toFidelityIssues(analyzeExport(doc));

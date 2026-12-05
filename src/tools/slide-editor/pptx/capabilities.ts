@@ -140,12 +140,13 @@ export const EXPORT_FEATURES: readonly FeatureSpec[] = [
     legacy: 'full',
     blocking: false,
   },
-  // `addImage` takes data/x/y/w/h/rotate/flip/transparency only
+  // `addImage` takes data/x/y/w/h/rotate/flip/transparency only, but the `p:pic` patch (M3-1)
+  // rebuilds `a:blipFill` + `p:spPr` from the same serializers the hand-written channel uses
   {
     id: 'imageCrop',
     label: 'image crop',
     kind: 'visual',
-    pptxgen: 'degraded',
+    pptxgen: 'full',
     legacy: 'full',
     blocking: false,
   },
@@ -153,15 +154,16 @@ export const EXPORT_FEATURES: readonly FeatureSpec[] = [
     id: 'imageAdjust',
     label: 'image brightness',
     kind: 'visual',
-    pptxgen: 'degraded',
+    pptxgen: 'full',
     legacy: 'full',
     blocking: false,
   },
+  // `clipShape` has no `p:pic` form at all: the patch rewrites the picture as a shape + picture fill
   {
     id: 'imageClipShape',
     label: 'image clip shape',
     kind: 'visual',
-    pptxgen: 'degraded',
+    pptxgen: 'full',
     legacy: 'full',
     blocking: false,
   },
@@ -169,7 +171,7 @@ export const EXPORT_FEATURES: readonly FeatureSpec[] = [
     id: 'imageFrame',
     label: 'image corner/stroke',
     kind: 'visual',
-    pptxgen: 'degraded',
+    pptxgen: 'full',
     legacy: 'full',
     blocking: false,
   },
@@ -187,8 +189,8 @@ export const EXPORT_FEATURES: readonly FeatureSpec[] = [
     legacy: 'full',
     blocking: false,
   },
-  // Effects on an object with no paintable `p:spPr` (picture, chart, table): neither channel rewrites
-  // their XML — `p:pic` effects are M3-2 — so every effect there is lost, on both channels
+  // Effects on an object that has no `p:spPr` to hold `a:effectLst` at all (chart, table, connector,
+  // placeholder): both channels still draw the object, neither can carry the effect
   {
     id: 'unsupportedEffect',
     label: 'effect on unsupported object',
@@ -410,9 +412,12 @@ export function collectFeatureCounts(doc: SlideDoc): Record<FeatureId, number> {
     for (const element of elements) {
       if (onMaster && !MASTER_SAFE_TYPES.has(element.type)) counts.masterObject += 1;
 
-      // Only shape/text carry a `p:spPr` the post-processor can repaint (M2-2). On anything else
-      // (picture, chart, table) both channels drop the effect, so each one is a shared loss instead.
-      if (element.type === 'shape' || element.type === 'text') {
+      // Shape/text are repainted by `paintPatch` (M2-2) and pictures by the `p:pic` patch (M3-1), so
+      // their effects survive both channels. Everything else (chart, table, connector, placeholder)
+      // has no `p:spPr` to hold `a:effectLst` → each effect is a loss shared by both channels.
+      const paintable =
+        element.type === 'shape' || element.type === 'text' || element.type === 'image';
+      if (paintable) {
         if (element.glow) counts.glow += 1;
         if (element.softEdge) counts.softEdge += 1;
         if (element.innerShadow) counts.innerShadow += 1;
@@ -420,6 +425,8 @@ export function collectFeatureCounts(doc: SlideDoc): Record<FeatureId, number> {
         if (element.glow) counts.unsupportedEffect += 1;
         if (element.softEdge) counts.unsupportedEffect += 1;
         if (element.innerShadow) counts.unsupportedEffect += 1;
+        // 外阴影在形状/文本框/图片上都写得出来，只有这类没有 spPr 的对象两通道都丢
+        if (element.shadow) counts.unsupportedEffect += 1;
       }
 
       const action = actionOf(element);
@@ -470,7 +477,6 @@ export function collectFeatureCounts(doc: SlideDoc): Record<FeatureId, number> {
         }
         if (element.clipShape) counts.imageClipShape += 1;
         if (element.cornerRadius || element.stroke) counts.imageFrame += 1;
-        if (element.shadow) counts.unsupportedEffect += 1;
       }
 
       if (element.type === 'chart') counts.chart += 1;

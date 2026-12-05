@@ -5,14 +5,16 @@ import {
   createShapeElement,
   createTextElement,
 } from '../model/factory';
-import type { MediaAsset, ShapeElement, SlideDoc } from '../model/types';
+import type { ImageElement, MediaAsset, ShapeElement, SlideDoc } from '../model/types';
 import { EMU_PER_PX } from '../../../core/drawing/geometry';
 import { exportPptxWithDiagnostics } from './export';
 import { exportPptxPptxGen } from './exportPptxgen';
 import { importPptxFile } from './import';
 import {
   needsPaintPatch,
+  needsPicturePatch,
   patchSlidePaint,
+  repaintPictureBlock,
   repaintShapeBlock,
   type PptxExportDiagnostics,
 } from './paintPatch';
@@ -38,6 +40,15 @@ const wrapSlide = (tree: string): string =>
   '<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' +
   'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">' +
   `<p:cSld><p:spTree>${tree}</p:spTree></p:cSld></p:sld>`;
+
+/** pptxgenjs' `p:pic` shape (elementOrder, `descr`, empty `p:cNvPr`) as it appears before name restore */
+const picBlock = (id: string, inner = '', embed = 'rId1'): string =>
+  `<p:pic><p:nvPicPr><p:cNvPr id="3" name="syn:${id}" descr="preencoded.png"></p:cNvPr>` +
+  '<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr></p:nvPr></p:nvPicPr>' +
+  `<p:blipFill><a:blip r:embed="${embed}"><a:alphaModFix amt="80000"/></a:blip>` +
+  '<a:stretch><a:fillRect/></a:stretch></p:blipFill>' +
+  `<p:spPr><a:xfrm><a:off x="10" y="20"/><a:ext cx="${200 * EMU_PER_PX}" cy="${100 * EMU_PER_PX}"/></a:xfrm>` +
+  `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${inner}</p:spPr></p:pic>`;
 
 const image: MediaAsset = { id: 'm1', mime: 'image/png', width: 100, height: 100 };
 
@@ -84,11 +95,46 @@ describe('needsPaintPatch：只补 pptxgenjs 会压平的绘制', () => {
     expect(needsPaintPatch(shape)).toBe(false);
   });
 
-  it('图片不参与补漆：p:pic 的绘制要等 M3-1', () => {
+  it('图片不走形状补丁（p:pic 有自己的 needsPicturePatch）', () => {
     const doc = createDoc('image');
     const element = createImageElement(doc, image);
     element.glow = { color: '#ffc000', radius: 8 };
     expect(needsPaintPatch(element)).toBe(false);
+    expect(needsPicturePatch(element)).toBe(true);
+  });
+
+  it('图片：六项属性任一存在就要补 p:pic', () => {
+    const doc = createDoc('picture-needs');
+    const element = createImageElement(doc, image) as ImageElement;
+    expect(needsPicturePatch(element)).toBe(false);
+
+    element.crop = { left: 0.1, top: 0, right: 0, bottom: 0 };
+    expect(needsPicturePatch(element)).toBe(true);
+
+    const plain = createImageElement(doc, image) as ImageElement;
+    plain.adjust = { brightness: 0.2 };
+    expect(needsPicturePatch(plain)).toBe(true);
+
+    const clipped = createImageElement(doc, image) as ImageElement;
+    clipped.clipShape = 'ellipse';
+    expect(needsPicturePatch(clipped)).toBe(true);
+
+    const framed = createImageElement(doc, image) as ImageElement;
+    framed.cornerRadius = 8;
+    expect(needsPicturePatch(framed)).toBe(true);
+
+    const outlined = createImageElement(doc, image) as ImageElement;
+    outlined.stroke = { color: '#ff0000', width: 2 };
+    expect(needsPicturePatch(outlined)).toBe(true);
+
+    const shadowed = createImageElement(doc, image) as ImageElement;
+    shadowed.shadow = { color: '#000000', blur: 4, offsetX: 1, offsetY: 1 };
+    expect(needsPicturePatch(shadowed)).toBe(true);
+
+    // 透明度不算：pptxgenjs 自己就会写 a:alphaModFix
+    const faded = createImageElement(doc, image) as ImageElement;
+    faded.opacity = 0.5;
+    expect(needsPicturePatch(faded)).toBe(false);
   });
 
   it('文本框与形状同样处理', () => {
@@ -275,6 +321,98 @@ describe('patchSlidePaint：定位、背景与失败安全', () => {
     const result = patchSlidePaint(wrapSlide(grouped), doc.slides[0]);
     expect(result.patched).toBe(1);
     expect(result.xml).toContain('<a:gradFill');
+  });
+});
+
+describe('repaintPictureBlock：p:pic 补丁（M3-1）', () => {
+  const pictureWith = (doc: SlideDoc): ImageElement => {
+    const element = createImageElement(doc, image) as ImageElement;
+    doc.slides[0].elements = [element];
+    return element;
+  };
+
+  it('保留 a:xfrm 与 p:nvPicPr（id / descr / 图片锁），重写 a:blipFill 与 p:spPr', () => {
+    const doc = createDoc('pic');
+    const element = pictureWith(doc);
+    element.crop = { left: 0.1, top: 0.25, right: 0.05, bottom: 0 };
+    element.opacity = 0.8;
+    // 模型里 brightness/contrast 是百分比整数（-100…100），不是 0~1 的小数
+    element.adjust = { brightness: 20, contrast: -10 };
+
+    const patched = repaintPictureBlock(picBlock(element.id), element);
+    expect(patched.startsWith('<p:pic>')).toBe(true);
+    expect(patched).toContain(`<a:off x="10" y="20"/>`);
+    expect(patched).toContain(`descr="preencoded.png"`);
+    expect(patched).toContain('<a:picLocks noChangeAspect="1"/>');
+    // 关系不能丢，否则图片变空白
+    expect(patched).toContain('<a:blip r:embed="rId1">');
+    // srcRect 以 1/1000 百分比写（0.1 → 10000）
+    expect(patched).toContain('<a:srcRect l="10000" t="25000" r="5000" b="0"/>');
+    expect(patched).toContain('<a:alphaModFix amt="80000"/>');
+    expect(patched).toContain('<a:lum bright="20%" contrast="-10%"/>');
+  });
+
+  it('圆角写成 roundRect，描边与效果按 schema 顺序跟在后面', () => {
+    const doc = createDoc('pic-frame');
+    const element = pictureWith(doc);
+    element.cornerRadius = 10;
+    element.stroke = { color: '#ff0000', width: 2 };
+    element.glow = { color: '#38bdf8', radius: 8 };
+    element.shadow = { color: '#000000', blur: 4, offsetX: 2, offsetY: 2 };
+
+    const paint =
+      /<p:spPr>[\s\S]*?<\/p:spPr>/.exec(repaintPictureBlock(picBlock(element.id), element))?.[0] ??
+      '';
+    // 10 / min(200,100) = 0.1
+    expect(paint).toContain(
+      '<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj1" fmla="val 10000"/></a:avLst></a:prstGeom>',
+    );
+    const strokeAt = paint.indexOf('<a:ln');
+    const effectAt = paint.indexOf('<a:effectLst>');
+    expect(strokeAt).toBeGreaterThan(-1);
+    expect(effectAt).toBeGreaterThan(strokeAt);
+  });
+
+  it('clipShape 改写成 p:sp + 图片填充（p:pic 无法裁剪为预设形状）', () => {
+    const doc = createDoc('pic-clip');
+    const element = pictureWith(doc);
+    element.clipShape = 'ellipse';
+    element.crop = { left: 0.2, top: 0, right: 0, bottom: 0 };
+    element.stroke = { color: '#ff0000', width: 2 };
+
+    const patched = repaintPictureBlock(picBlock(element.id), element);
+    expect(patched.startsWith('<p:sp>')).toBe(true);
+    expect(patched).toContain('<p:cNvSpPr/>');
+    expect(patched).not.toContain('<p:cNvPicPr>');
+    expect(patched).toContain('<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom>');
+    // 图片填充在形状里，关系仍是同一个
+    expect(patched).toContain('<a:blipFill rotWithShape="1">');
+    expect(patched).toContain('r:embed="rId1"');
+    expect(patched).toContain('<a:srcRect l="20000" t="0" r="0" b="0"/>');
+    expect(patched).toContain('<a:ln');
+  });
+
+  it('没有 a:blip@r:embed 时抛错（关系丢了就没法安全重建）', () => {
+    const doc = createDoc('pic-broken');
+    const element = pictureWith(doc);
+    element.crop = { left: 0.1, top: 0, right: 0, bottom: 0 };
+    const block = picBlock(element.id).replace(' r:embed="rId1"', '');
+    expect(() => repaintPictureBlock(block, element)).toThrow('r:embed');
+  });
+
+  it('patchSlidePaint 能定位并补 p:pic，未标记的图片原样保留', () => {
+    const doc = createDoc('pic-patch');
+    const element = pictureWith(doc);
+    element.crop = { left: 0.1, top: 0, right: 0, bottom: 0 };
+
+    const foreign = picBlock('someone-else').replace('name="syn:someone-else"', 'name="Picture 2"');
+    const xml = wrapSlide(picBlock(element.id) + foreign);
+    const result = patchSlidePaint(xml, doc.slides[0]);
+
+    expect(result.patched).toBe(1);
+    expect(result.failures).toEqual([]);
+    expect(result.xml).toContain('<a:srcRect l="10000"');
+    expect(result.xml).toContain(foreign);
   });
 });
 

@@ -14,7 +14,7 @@ import type {
   AudioElement,
   Fill,
   GlowStyle,
-  ImageClipShape,
+  ImageElement,
   InnerShadowStyle,
   LineElement,
   Paragraph,
@@ -634,25 +634,33 @@ function clampAdjust(value: number | undefined): number {
   return Math.max(-100, Math.min(100, Math.round(value)));
 }
 
-function imageXml(
-  element: {
-    id?: string;
-    name?: string;
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-    rotation?: number;
-    opacity?: number;
-    stroke?: Stroke;
-    cornerRadius?: number;
-    adjust?: { brightness?: number; contrast?: number };
-    clipShape?: ImageClipShape;
-  },
+/**
+ * `p:pic` 的绘制参数。抽出来是因为两条通道要写同一份字节：
+ * 手写通道直接生成 `p:pic`，pptxgen 通道则由 `paintPatch` 替换该图片的绘制子树（M3-1）。
+ */
+export type PicturePaintSource = Pick<
+  ImageElement,
+  | 'opacity'
+  | 'adjust'
+  | 'width'
+  | 'height'
+  | 'cornerRadius'
+  | 'stroke'
+  | 'shadow'
+  | 'glow'
+  | 'softEdge'
+  | 'innerShadow'
+>;
+
+/**
+ * `a:blipFill` of a picture: crop (`a:srcRect`), transparency (`a:alphaModFix`) and
+ * brightness/contrast (`a:lum`, after `alphaModFix` per CT_Blip).
+ */
+export function imageBlipFillXml(
+  element: Pick<PicturePaintSource, 'opacity' | 'adjust'>,
+  crop: ImageElement['crop'],
   rId: string,
-  crop: { left: number; top: number; right: number; bottom: number } | undefined,
 ): string {
-  const id = shapeIdFor(element.id);
   const srcRect = crop
     ? `<a:srcRect l="${Math.round(crop.left * 100000)}" t="${Math.round(crop.top * 100000)}" r="${Math.round(crop.right * 100000)}" b="${Math.round(crop.bottom * 100000)}"/>`
     : '';
@@ -660,20 +668,42 @@ function imageXml(
   const opacity = Math.min(1, Math.max(0, element.opacity ?? 1));
   const alphaXml = opacity < 1 ? `<a:alphaModFix amt="${Math.round(opacity * 100000)}"/>` : '';
   // 亮度/对比度（M2-2）：a:lum 是 CT_Blip 的合法子元素，且排在 alphaModFix 之后
-  const adjust = element.adjust;
-  const bright = clampAdjust(adjust?.brightness);
-  const contrast = clampAdjust(adjust?.contrast);
+  const bright = clampAdjust(element.adjust?.brightness);
+  const contrast = clampAdjust(element.adjust?.contrast);
   const lumXml =
     bright === 0 && contrast === 0 ? '' : `<a:lum bright="${bright}%" contrast="${contrast}%"/>`;
-  const blipFill = `<a:blipFill rotWithShape="1"><a:blip r:embed="${rId}">${alphaXml}${lumXml}</a:blip>${srcRect}<a:stretch><a:fillRect/></a:stretch></a:blipFill>`;
+  return `<a:blipFill rotWithShape="1"><a:blip r:embed="${rId}">${alphaXml}${lumXml}</a:blip>${srcRect}<a:stretch><a:fillRect/></a:stretch></a:blipFill>`;
+}
+
+/** Outline (`a:ln`) + effects (`a:effectLst`) of a picture; the clip-shape form brings its own geometry */
+export function imageOutlinePaintXml(element: PicturePaintSource): string {
+  return [strokeXml(element.stroke), effectLstXml(element)].join('');
+}
+
+/**
+ * Frame paint of a picture: rounding (`a:prstGeom`) → outline → effects.
+ *
+ * Shared with the pptxgen channel's `paintPatch`, so a picture frame cannot mean two different things
+ * in the two writers (previously rounding/outline were forced to a plain rect and effects were lost).
+ */
+export function imageFramePaintXml(element: PicturePaintSource): string {
+  return [
+    frameGeomXml(element.width, element.height, element.cornerRadius),
+    imageOutlinePaintXml(element),
+  ].join('');
+}
+
+function imageXml(element: ImageElement, rId: string): string {
+  const id = shapeIdFor(element.id);
+  const blipFill = imageBlipFillXml(element, element.crop, rId);
 
   // 裁剪为形状：写成"形状 + 图片填充"，这是 PowerPoint 自己对这类图片的内部表示
   if (element.clipShape) {
     return [
       '<p:sp>',
       `<p:nvSpPr>${cNvPrXml(element.id, id, element.name ?? `Image ${id}`)}<p:cNvSpPr/><p:nvPr/></p:nvSpPr>`,
-      // spPr 子元素顺序：a:xfrm → a:prstGeom → 填充 → a:ln
-      `<p:spPr>${xfrmXml(element)}<a:prstGeom prst="${element.clipShape}"><a:avLst/></a:prstGeom>${blipFill}${strokeXml(element.stroke)}</p:spPr>`,
+      // spPr 子元素顺序：a:xfrm → a:prstGeom → 填充 → a:ln → a:effectLst
+      `<p:spPr>${xfrmXml(element)}<a:prstGeom prst="${element.clipShape}"><a:avLst/></a:prstGeom>${blipFill}${imageOutlinePaintXml(element)}</p:spPr>`,
       '</p:sp>',
     ].join('');
   }
@@ -681,9 +711,9 @@ function imageXml(
   return [
     '<p:pic>',
     `<p:nvPicPr>${cNvPrXml(element.id, id, element.name ?? `Image ${id}`)}<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>`,
-    `<p:blipFill><a:blip r:embed="${rId}">${alphaXml}${lumXml}</a:blip>${srcRect}<a:stretch><a:fillRect/></a:stretch></p:blipFill>`,
-    // A picture frame keeps its rounding and outline (previously forced to a plain rect with no line)
-    `<p:spPr>${xfrmXml(element)}${frameGeomXml(element.width, element.height, element.cornerRadius)}${strokeXml(element.stroke)}</p:spPr>`,
+    blipFill,
+    // A picture frame keeps its rounding, outline and effects (previously forced to a plain rect)
+    `<p:spPr>${xfrmXml(element)}${imageFramePaintXml(element)}</p:spPr>`,
     '</p:pic>',
   ].join('');
 }
@@ -864,7 +894,7 @@ export function elementXml(element: SlideElement, relMap: Map<string, string>): 
     case 'image': {
       const rId = relMap.get(element.mediaId);
       if (!rId) return '';
-      return imageXml(element, rId, element.crop);
+      return imageXml(element, rId);
     }
     case 'video':
     case 'audio': {
