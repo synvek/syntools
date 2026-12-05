@@ -389,6 +389,38 @@ describe('超链接与元素名称', () => {
     expect(runs[2]?.style?.hyperlink).toBe('https://example.com/other');
   });
 
+  it('占位符 p:ph 经默认通道保留（M4-3：pptxgenjs 骨架 + nvPr 补丁）', async () => {
+    const doc = textDoc((text) => {
+      text.placeholder = { kind: 'title', index: '1' };
+    });
+
+    const defaultExport = await exportPptx(doc);
+    expect(defaultExport.ok).toBe(true);
+    if (!defaultExport.ok) return;
+    const xml = await slideXmlOf(defaultExport.value);
+    expect(xml).toContain('<p:ph type="title" idx="1"/>');
+
+    const back = await roundTripDefault(doc);
+    const element = back.slides[0].elements[0] as TextElement;
+    expect(element.placeholder).toEqual({ kind: 'title', index: '1' });
+  });
+
+  it('占位符 p:ph 经手写通道保留（M4-3）', async () => {
+    const doc = textDoc((text) => {
+      text.placeholder = { kind: 'ctrTitle' };
+    });
+
+    const legacyExport = await exportPptxLegacy(doc);
+    expect(legacyExport.ok).toBe(true);
+    if (!legacyExport.ok) return;
+    // 没有 idx 时只写 type
+    expect(await slideXmlOf(legacyExport.value)).toContain('<p:ph type="ctrTitle"/>');
+
+    const back = await roundTrip(doc);
+    const element = back.slides[0].elements[0] as TextElement;
+    expect(element.placeholder).toEqual({ kind: 'ctrTitle' });
+  });
+
   it('母版上的 run 超链接也有关系（rId 不与版式/主题冲突，M4-1）', async () => {
     const doc = createDoc('master-link');
     const master = createMaster();

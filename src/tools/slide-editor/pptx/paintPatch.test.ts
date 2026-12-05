@@ -13,11 +13,13 @@ import { importPptxFile } from './import';
 import {
   needsPaintPatch,
   needsPicturePatch,
+  needsPlaceholderPatch,
   needsTextVertPatch,
   patchSlidePaint,
   repaintPictureBlock,
   repaintShapeBlock,
   setBodyVert,
+  setPlaceholderRef,
   type PptxExportDiagnostics,
 } from './paintPatch';
 
@@ -487,6 +489,29 @@ describe('竖排文本补丁（M3-3）', () => {
     expect(selfClosing).toContain('<a:bodyPr vert="wordArtVert"/>');
   });
 
+  it('setPlaceholderRef：替换已有 p:ph、填满空的 p:nvPr、插到有子节点的 p:nvPr 最前', () => {
+    const block = (nvPr: string) =>
+      `<p:sp><p:nvSpPr><p:cNvPr id="4" name="x"/><p:cNvSpPr/>${nvPr}</p:nvSpPr><p:spPr/></p:sp>`;
+
+    expect(setPlaceholderRef(block('<p:nvPr/>'), { kind: 'body' })).toContain(
+      '<p:nvPr><p:ph type="body"/></p:nvPr>',
+    );
+    expect(
+      setPlaceholderRef(block('<p:nvPr><a:videoFile r:link="rId1"/></p:nvPr>'), {
+        kind: 'pic',
+        index: '3',
+      }),
+    ).toContain('<p:nvPr><p:ph type="pic" idx="3"/><a:videoFile r:link="rId1"/></p:nvPr>');
+    expect(
+      setPlaceholderRef(block('<p:nvPr><p:ph type="body" idx="9"/></p:nvPr>'), {
+        kind: 'title',
+        index: '1',
+      }),
+    ).toContain('<p:nvPr><p:ph type="title" idx="1"/></p:nvPr>');
+
+    expect(() => setPlaceholderRef('<p:sp><p:nvSpPr/></p:sp>', { kind: 'body' })).toThrow('p:nvPr');
+  });
+
   it('缺 p:txBody / a:bodyPr 时抛错（交给上层记账）', () => {
     expect(() => setBodyVert('<p:sp></p:sp>', 'vert')).toThrow('p:txBody');
     expect(() => setBodyVert('<p:sp><p:txBody><a:lstStyle/></p:txBody></p:sp>', 'vert')).toThrow(
@@ -510,6 +535,24 @@ describe('竖排文本补丁（M3-3）', () => {
     expect(result.failures).toEqual([]);
     expect(result.xml).toContain('<a:bodyPr wrap="square" vert="vert270">');
     expect(result.xml).toContain(plainBlock);
+  });
+
+  it('占位符：p:ph 写进 p:nvPr，且与补漆同时命中只计一次', () => {
+    const doc = createDoc('placeholder');
+    const element = createTextElement(doc, 'hi') as TextElement;
+    expect(needsPlaceholderPatch(element)).toBe(false);
+    element.placeholder = { kind: 'title', index: '1' };
+    expect(needsPlaceholderPatch(element)).toBe(true);
+    element.body.vert = 'vert';
+    element.glow = { color: '#ffc000', radius: 8 };
+    doc.slides[0].elements = [element];
+
+    const result = patchSlidePaint(wrapSlide(textBlock(element.id)), doc.slides[0]);
+    expect(result.patched).toBe(1);
+    expect(result.failures).toEqual([]);
+    expect(result.xml).toContain('<p:nvPr><p:ph type="title" idx="1"/></p:nvPr>');
+    expect(result.xml).toContain('vert="vert"');
+    expect(result.xml).toContain('<a:effectLst>');
   });
 
   it('补漆与竖排同时命中时只计一次 patched', () => {

@@ -16,6 +16,7 @@
 import { normalizeBackground } from '../core';
 import type {
   ImageElement,
+  PlaceholderRef,
   ShapeElement,
   Slide,
   SlideElement,
@@ -132,6 +133,45 @@ export function repaintShapeBlock(
  */
 export function needsTextVertPatch(element: SlideElement): boolean {
   return element.type === 'text' && Boolean(element.body?.vert && element.body.vert !== 'horz');
+}
+
+/**
+ * Whether pptxgenjs loses the placeholder reference (M4-3). `addText` knows nothing about `p:ph`, so an
+ * imported title/body would come back as an ordinary text box: no layout inheritance, no "click to add
+ * title" prompt, and PowerPoint stops treating it as a placeholder at all.
+ */
+export function needsPlaceholderPatch(element: SlideElement): boolean {
+  return Boolean(element.placeholder);
+}
+
+const PLACEHOLDER_TAG = /<p:ph\b[^>]*\/>/;
+const EMPTY_NV_PR = /<p:nvPr(\s[^>]*)?\/>/;
+const NV_PR_OPEN = /<p:nvPr(\s[^>]*)?>/;
+
+/**
+ * Write `<p:ph type="…" idx="…"/>` into the shape's `p:nvPr` (first child per CT_ApplicationNonVisual).
+ *
+ * Replaces an existing reference when there is one — pptxgenjs never writes it, but a block may already
+ * carry it if a table cell or another writer got there first.
+ */
+export function setPlaceholderRef(block: string, ref: PlaceholderRef): string {
+  const attributes = ` type="${ref.kind}"${ref.index ? ` idx="${ref.index}"` : ''}`;
+  const tag = `<p:ph${attributes}/>`;
+
+  const existing = PLACEHOLDER_TAG.exec(block);
+  if (existing) {
+    return block.slice(0, existing.index) + tag + block.slice(existing.index + existing[0].length);
+  }
+
+  const empty = EMPTY_NV_PR.exec(block);
+  if (empty) {
+    return `${block.slice(0, empty.index)}<p:nvPr>${tag}</p:nvPr>${block.slice(empty.index + empty[0].length)}`;
+  }
+
+  const open = NV_PR_OPEN.exec(block);
+  if (!open) throw new Error('形状缺少 p:nvPr，无法写入 p:ph');
+  const at = open.index + open[0].length;
+  return block.slice(0, at) + tag + block.slice(at);
 }
 
 const TEXT_BODY = /<p:txBody>[\s\S]*?<\/p:txBody>/;
@@ -277,6 +317,16 @@ export function patchSlidePaint(
         } catch (error) {
           fail(error);
         }
+      }
+    }
+
+    // M4-3：`addText` 不写 `p:ph`，占位符会退化成普通文本框（丢布局继承与编辑提示）
+    if (needsPlaceholderPatch(element) && element.placeholder) {
+      try {
+        out = setPlaceholderRef(out, element.placeholder);
+        touched = true;
+      } catch (error) {
+        fail(error);
       }
     }
 

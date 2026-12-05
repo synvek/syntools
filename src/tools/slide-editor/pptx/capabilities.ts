@@ -64,6 +64,7 @@ export type FeatureId =
   | 'icon'
   | 'runHyperlink'
   | 'formula'
+  | 'placeholderRef'
   | 'placeholderElement'
   | 'masterObject';
 
@@ -336,6 +337,21 @@ export const EXPORT_FEATURES: readonly FeatureSpec[] = [
     legacy: 'degraded',
     blocking: false,
   },
+  /**
+   * A slide shape that *is* a placeholder (`p:ph type/idx`, inherited from an imported deck): both
+   * channels write the reference — the hand-written writer inline, pptxgenjs by the `p:sp` patch (M4-3)
+   * — so PowerPoint keeps treating it as a title/body instead of a plain text box.
+   */
+  {
+    id: 'placeholderRef',
+    label: 'placeholder shape',
+    kind: 'semantic',
+    pptxgen: 'full',
+    legacy: 'full',
+    blocking: false,
+  },
+  // Degraded *content* box (SmartArt/OLE/chart that failed to parse): still a labelled rectangle, and it
+  // was never a deck placeholder, so it deliberately gets no `p:ph`
   {
     id: 'placeholderElement',
     label: 'placeholder',
@@ -490,6 +506,8 @@ export function collectFeatureCounts(doc: SlideDoc): Record<FeatureId, number> {
       if (element.type === 'icon') counts.icon += 1;
       if (element.type === 'formula') counts.formula += 1;
       if (element.type === 'placeholder') counts.placeholderElement += 1;
+      // 真正的占位符（标题/正文…）：`p:ph` 丢失后 PowerPoint 只当普通文本框，属于语义降级
+      if (element.placeholder) counts.placeholderRef += 1;
       if (element.type === 'video' || element.type === 'audio') counts.media += 1;
     }
   };
