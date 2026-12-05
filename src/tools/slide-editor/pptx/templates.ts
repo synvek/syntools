@@ -230,7 +230,10 @@ export function slideMasterXml(layoutCount = 1, extraShapes = ''): string {
 }
 
 /** Master rels: layouts in order, then the theme (the theme rId must come after every layout) */
-export function slideMasterRels(layoutCount = 1): string {
+export function slideMasterRels(
+  layoutCount = 1,
+  links: { rId: string; target: string }[] = [],
+): string {
   const layouts = Array.from(
     { length: Math.max(1, layoutCount) },
     (_, index) =>
@@ -241,6 +244,10 @@ export function slideMasterRels(layoutCount = 1): string {
     `<Relationships xmlns="${XMLNS.packageRelationships}">`,
     ...layouts,
     `<Relationship Id="rId${Math.max(1, layoutCount) + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/>`,
+    ...links.map(
+      (link) =>
+        `<Relationship Id="${link.rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${escapeXml(link.target)}" TargetMode="External"/>`,
+    ),
     '</Relationships>',
   ].join('');
 }
@@ -263,11 +270,18 @@ export function slideLayoutXml(name: string, type: string, extraShapes = ''): st
   ].join('');
 }
 
-export function slideLayoutRels(masterIndex = 0): string {
+export function slideLayoutRels(
+  masterIndex = 0,
+  links: { rId: string; target: string }[] = [],
+): string {
   return [
     XML_DECLARATION,
     `<Relationships xmlns="${XMLNS.packageRelationships}">`,
     `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster${masterIndex + 1}.xml"/>`,
+    ...links.map(
+      (link) =>
+        `<Relationship Id="${link.rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${escapeXml(link.target)}" TargetMode="External"/>`,
+    ),
     '</Relationships>',
   ].join('');
 }

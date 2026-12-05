@@ -26,6 +26,7 @@ import {
   elementXml,
   resetShapeIds,
   setElementLinks,
+  setRunHyperlinks,
   slideRelsXml,
   slideXml,
 } from './write';
@@ -196,6 +197,41 @@ function planActionLinks(
   return { links, rels, playMedia };
 }
 
+/**
+ * M4-1：run 级超链接 → 外部关系（同一页相同 URL 只开一条；`RunStyle.hyperlink` 是字符串，
+ * 内部跳转走元素级 `action`，不在这里）。
+ */
+function planRunHyperlinks(
+  elements: SlideElement[],
+  firstRId: number,
+): { links: Map<string, string>; rels: { rId: string; target: string }[] } {
+  const links = new Map<string, string>();
+  const rels: { rId: string; target: string }[] = [];
+  let next = firstRId;
+
+  const walk = (list: SlideElement[]): void => {
+    for (const element of list) {
+      if (element.type === 'group') {
+        walk(element.children);
+        continue;
+      }
+      if (element.type !== 'text') continue;
+      for (const paragraph of element.body?.paragraphs ?? []) {
+        for (const run of paragraph.runs ?? []) {
+          const url = run.style?.hyperlink?.trim();
+          if (!url || links.has(url)) continue;
+          const rId = `rId${next++}`;
+          links.set(url, rId);
+          rels.push({ rId, target: url });
+        }
+      }
+    }
+  };
+
+  walk(elements);
+  return { links, rels };
+}
+
 /** mediaId used by each slide → rId (from rId2; rId1 is always the layout) */
 function relMapFor(
   slideElements: SlideDoc['slides'][number]['elements'],
@@ -311,28 +347,35 @@ export async function exportPptxLegacy(doc: SlideDoc): Promise<ToolResult<Uint8A
   zip.file('ppt/_rels/presentation.xml.rels', presentationRels(doc.slides.length, masters.length));
   zip.file('ppt/theme/theme1.xml', themeXml(doc.theme));
 
-  masters.forEach((_master, index) => {
+  masters.forEach((master, index) => {
+    // M4-1：母版上的 run 超链接也要有关系，否则按能力账本"支持"却写不出去
+    const runLinks = planRunHyperlinks(master.elements ?? [], layouts.length + 2);
+    setRunHyperlinks(runLinks.links);
     zip.file(
       `ppt/slideMasters/slideMaster${index + 1}.xml`,
       slideMasterXml(layouts.length, masterShapes(index)),
     );
+    setRunHyperlinks(undefined);
     zip.file(
       `ppt/slideMasters/_rels/slideMaster${index + 1}.xml.rels`,
-      slideMasterRels(layouts.length),
+      slideMasterRels(layouts.length, runLinks.rels),
     );
   });
   layouts.forEach((layout, index) => {
+    const runLinks = planRunHyperlinks(layout.elements ?? [], 2);
+    setRunHyperlinks(runLinks.links);
     const shapes = (layout.elements ?? [])
       .filter((element) => element.visible !== false)
       .map((element) => elementXml(element, emptyRelMap))
       .join('');
+    setRunHyperlinks(undefined);
     zip.file(
       `ppt/slideLayouts/slideLayout${index + 1}.xml`,
       slideLayoutXml(layout.name || doc.name || 'Title Slide', 'blank', shapes),
     );
     zip.file(
       `ppt/slideLayouts/_rels/slideLayout${index + 1}.xml.rels`,
-      slideLayoutRels(layoutMasterIndex[index]),
+      slideLayoutRels(layoutMasterIndex[index], runLinks.rels),
     );
   });
 
@@ -361,15 +404,17 @@ export async function exportPptxLegacy(doc: SlideDoc): Promise<ToolResult<Uint8A
         target: entry.fileName,
         type: entry.type,
       }));
-    // M2-6：动作关系排在媒体之后，notes 再排在动作之后，三段 rId 不能重叠
+    // M2-6：动作关系排在媒体之后；M4-1：run 超链接再排在动作之后；notes 最后，四段 rId 不能重叠
     const actionLinks = planActionLinks(elements, doc.slides, rels.length + 2);
+    const runLinks = planRunHyperlinks(elements, rels.length + actionLinks.rels.length + 2);
     const notes = slide.notes?.trim()
       ? {
-          rId: `rId${rels.length + actionLinks.rels.length + 2}`,
+          rId: `rId${rels.length + actionLinks.rels.length + runLinks.rels.length + 2}`,
           target: `notesSlide${index + 1}.xml`,
         }
       : null;
     setElementLinks(actionLinks.links);
+    setRunHyperlinks(runLinks.links);
     zip.file(
       `ppt/slides/slide${index + 1}.xml`,
       slideXml(
@@ -385,11 +430,15 @@ export async function exportPptxLegacy(doc: SlideDoc): Promise<ToolResult<Uint8A
     );
     zip.file(
       `ppt/slides/_rels/slide${index + 1}.xml.rels`,
-      slideRelsXml(rels, layoutIndexById.get(slide.layoutId ?? '') ?? 0, notes, actionLinks.rels),
+      slideRelsXml(rels, layoutIndexById.get(slide.layoutId ?? '') ?? 0, notes, [
+        ...actionLinks.rels,
+        ...runLinks.rels,
+      ]),
     );
   });
-  // 动作关系是"当前页"的临时状态，导出结束必须清掉，避免影响后续单元素写入
+  // 动作/超链接关系是"当前页"的临时状态，导出结束必须清掉，避免影响后续单元素写入
   setElementLinks(undefined);
+  setRunHyperlinks(undefined);
 
   for (const entry of notesSlides) {
     zip.file(

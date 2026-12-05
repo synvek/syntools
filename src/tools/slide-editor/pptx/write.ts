@@ -89,6 +89,13 @@ export function setElementLinks(links?: Map<string, ElementLink>): void {
   elementLinks = links;
 }
 
+/** M4-1：run 级超链接 url → `rId`，由导出器按页规划（同一页相同 URL 共用一条关系） */
+let runHyperlinks: Map<string, string> | undefined;
+
+export function setRunHyperlinks(links?: Map<string, string>): void {
+  runHyperlinks = links;
+}
+
 function cNvPrXml(elementId: string | undefined, id: number, name: string): string {
   const link = elementId ? elementLinks?.get(elementId) : undefined;
   const head = `<p:cNvPr id="${id}" name="${escapeXml(name)}"`;
@@ -409,8 +416,11 @@ function runXml(text: string, style: RunStyle | undefined): string {
     const face = escapeXml(style.font);
     parts.push(`<a:latin typeface="${face}"/><a:ea typeface="${face}"/><a:cs typeface="${face}"/>`);
   }
-  // Note: run-level hyperlinks need an OPC relationship (rId), and the legacy channel doesn't maintain
-  // hyperlink rels, so a:hlinkClick is not written here — hyperlinks are fully exported by the pptxgen channel.
+  // M4-1：run 级超链接要一条外部关系（`r:id`）。关系由 `export.ts` 每页规划后经 `setRunHyperlinks`
+  // 注入 —— 拿不到 rId（例如母版里没规划）时不写，避免写出悬空引用
+  const hyperlink = style?.hyperlink?.trim();
+  const hyperlinkRId = hyperlink ? runHyperlinks?.get(hyperlink) : undefined;
+  if (hyperlinkRId) parts.push(`<a:hlinkClick r:id="${hyperlinkRId}"/>`);
   const children =
     parts.length > 0 ? `<a:rPr ${attrs}>${parts.join('')}</a:rPr>` : `<a:rPr ${attrs}/>`;
   // A hard line break (Shift+Enter) is `a:br` in DrawingML — a literal LF inside `a:t` is not a

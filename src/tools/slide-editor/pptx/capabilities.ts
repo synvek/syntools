@@ -315,12 +315,14 @@ export const EXPORT_FEATURES: readonly FeatureSpec[] = [
     legacy: 'dropped',
     blocking: false,
   },
+  // Both channels write `a:hlinkClick` per run: pptxgenjs natively, the hand-written writer since M4-1
+  // (relationship planned per slide/master/layout by `export.ts`)
   {
     id: 'runHyperlink',
     label: 'run hyperlink',
     kind: 'semantic',
     pptxgen: 'full',
-    legacy: 'dropped',
+    legacy: 'full',
     blocking: false,
   },
   // Degraded identically by both channels — reported, never a routing argument

@@ -4,6 +4,7 @@ import {
   createChartElement,
   createDoc,
   createLineElement,
+  createMaster,
   createShapeElement,
   createTableElement,
   createTextElement,
@@ -329,6 +330,85 @@ describe('超链接与元素名称', () => {
     const back = await roundTripDefault(doc);
     const element = back.slides[0].elements[0] as TextElement;
     expect(element.body.paragraphs[0].runs[0]?.style?.hyperlink).toBe('https://example.com/docs');
+  });
+
+  it('run 级超链接经手写通道往返保留（M4-1）', async () => {
+    const doc = textDoc((text) => {
+      text.body.paragraphs[0].runs = [
+        { text: 'docs', style: { hyperlink: 'https://example.com/docs' } },
+      ];
+    });
+
+    const exported = await exportPptxLegacy(doc);
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) return;
+
+    // `a:hlinkClick` 必须是 `a:rPr` 的子元素，并且 r:id 指向真正存在的外部关系
+    const xml = await slideXmlOf(exported.value);
+    const rId = /<a:rPr[^>]*>[\s\S]*?<a:hlinkClick r:id="(rId\d+)"\/>/.exec(xml)?.[1] ?? '';
+    expect(rId).not.toBe('');
+    const rels = await slideXmlOf(exported.value, 'ppt/slides/_rels/slide1.xml.rels');
+    expect(rels).toContain(`Id="${rId}"`);
+    expect(rels).toContain('Target="https://example.com/docs" TargetMode="External"');
+
+    const back = await roundTrip(doc);
+    const element = back.slides[0].elements[0] as TextElement;
+    expect(element.body.paragraphs[0].runs[0]?.style?.hyperlink).toBe('https://example.com/docs');
+  });
+
+  it('手写通道：同页相同 URL 共用一条关系，且与动作/备注 rId 不冲突（M4-1）', async () => {
+    const doc = textDoc((text) => {
+      text.body.paragraphs[0].runs = [
+        { text: 'a', style: { hyperlink: 'https://example.com/same' } },
+        { text: 'b', style: { hyperlink: 'https://example.com/same' } },
+        { text: 'c', style: { hyperlink: 'https://example.com/other' } },
+      ];
+    });
+    const shape = createShapeElement(doc, { kind: 'rect', prst: 'rect' }) as ShapeElement;
+    shape.action = { type: 'url', url: 'https://example.com/click' };
+    doc.slides[0].elements = [doc.slides[0].elements[0], shape];
+    doc.slides[0].notes = '备注';
+
+    const exported = await exportPptxLegacy(doc);
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) return;
+
+    const rels = await slideXmlOf(exported.value, 'ppt/slides/_rels/slide1.xml.rels');
+    const ids = [...rels.matchAll(/Id="(rId\d+)"/g)].map((match) => match[1]);
+    // 关系 Id 不能重复，否则 PowerPoint 只认最后一条
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(rels.match(/Target="https:\/\/example\.com\/same"/g)).toHaveLength(1);
+    expect(rels).toContain('Target="https://example.com/other" TargetMode="External"');
+    expect(rels).toContain('Target="https://example.com/click" TargetMode="External"');
+
+    const back = await roundTrip(doc);
+    const text = back.slides[0].elements[0] as TextElement;
+    const runs = text.body.paragraphs[0].runs;
+    expect(runs[0]?.style?.hyperlink).toBe('https://example.com/same');
+    expect(runs[1]?.style?.hyperlink).toBe('https://example.com/same');
+    expect(runs[2]?.style?.hyperlink).toBe('https://example.com/other');
+  });
+
+  it('母版上的 run 超链接也有关系（rId 不与版式/主题冲突，M4-1）', async () => {
+    const doc = createDoc('master-link');
+    const master = createMaster();
+    const text = createTextElement(doc, 'footer') as TextElement;
+    text.body.paragraphs[0].runs = [
+      { text: 'site', style: { hyperlink: 'https://example.com/m' } },
+    ];
+    master.elements = [text];
+    doc.masters = [master];
+
+    const exported = await exportPptxLegacy(doc);
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) return;
+
+    const rels = await slideXmlOf(exported.value, 'ppt/slideMasters/_rels/slideMaster1.xml.rels');
+    const ids = [...rels.matchAll(/Id="(rId\d+)"/g)].map((match) => match[1]);
+    expect(rels).toContain('Target="https://example.com/m" TargetMode="External"');
+    expect(new Set(ids).size).toBe(ids.length);
+    const masterXml = await slideXmlOf(exported.value, 'ppt/slideMasters/slideMaster1.xml');
+    expect(masterXml).toMatch(/<a:hlinkClick r:id="rId\d+"\/>/);
   });
 
   it('元素级超链接与名称经默认通道往返保留', async () => {
