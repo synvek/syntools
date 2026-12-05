@@ -42,6 +42,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "baseline:roundtrip": "node scripts/roundtrip-baseline.mjs",
+    "ooxml:validate": "python3 scripts/ooxml-schema-validate.py",
     "size": "node scripts/check-bundle-size.mjs",
     "e2e": "playwright test",
     "prepare": "husky",

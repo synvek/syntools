@@ -223,6 +223,19 @@ describe('pptxgenjs 导出通道', () => {
     expect(xml).toContain('x="1047750"');
   });
 
+  it('M5-3: presentation.xml 里 notesMasterIdLst 排在 sldIdLst 之前（CT_Presentation 顺序）', async () => {
+    const doc = createDoc('notes-order');
+    doc.slides[0].elements = [createTextElement(doc, 'x') as TextElement];
+    doc.slides[0].notes = 'speaker notes';
+
+    const { zip } = await zipped(doc);
+    const presentation = (await zip.file('ppt/presentation.xml')?.async('string')) ?? '';
+    expect(presentation).toContain('<p:notesMasterIdLst>');
+    expect(presentation.indexOf('<p:notesMasterIdLst>')).toBeLessThan(
+      presentation.indexOf('<p:sldIdLst>'),
+    );
+  });
+
   it('M5-3: Content_Types 不声明包里不存在的部件（pptxgenjs 每页多写一条 slideMaster Override）', async () => {
     const doc = createDoc('multi-slide');
     doc.slides.push(createSlide(doc), createSlide(doc));

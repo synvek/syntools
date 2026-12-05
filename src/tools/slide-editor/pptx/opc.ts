@@ -75,6 +75,21 @@ export function pruneOrphanOverrides(typesXml: string, parts: Set<string>): stri
 }
 
 /**
+ * Move `p:notesMasterIdLst` in front of `p:sldIdLst`.
+ *
+ * CT_Presentation 的子元素顺序是 sldMasterIdLst → notesMasterIdLst → handoutMasterIdLst → sldIdLst →
+ * sldSz → notesSz …；pptxgenjs 把 notesMasterIdLst 写在 sldIdLst 之后，任何"有备注 + 走 pptxgen"的
+ * 导出都会带这处 schema 违规（PowerPoint 容忍，但 `scripts/ooxml-schema-validate.py` 会报）。
+ */
+export function reorderPresentationParts(xml: string): string {
+  const notesMaster = /<p:notesMasterIdLst>[\s\S]*?<\/p:notesMasterIdLst>/.exec(xml)?.[0];
+  if (!notesMaster) return xml;
+  const sldIdList = xml.indexOf('<p:sldIdLst>');
+  if (sldIdList < 0 || xml.indexOf(notesMaster) < sldIdList) return xml;
+  return xml.replace(notesMaster, '').replace('<p:sldIdLst>', `${notesMaster}<p:sldIdLst>`);
+}
+
+/**
  * Read File contents: prefer the modern `file.arrayBuffer()`,
  * falling back to FileReader when missing (old Safari / jsdom).
  */

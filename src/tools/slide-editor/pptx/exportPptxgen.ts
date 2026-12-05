@@ -24,7 +24,7 @@ import type {
   TextElement,
 } from '../model/types';
 import { elementDisplayNames, elementMarker, restoreElementNames } from './markers';
-import { pruneOrphanOverrides } from './opc';
+import { pruneOrphanOverrides, reorderPresentationParts } from './opc';
 import { patchSlidePaint, type PptxExportDiagnostics } from './paintPatch';
 import {
   pictureFillMediaIds,
@@ -854,6 +854,16 @@ async function postProcess(
     const pruned = pruneOrphanOverrides(typesXml, new Set(Object.keys(zip.files)));
     if (pruned !== typesXml) {
       zip.file(typesPath, pruned);
+      changed = true;
+    }
+  }
+  // pptxgenjs 把 notesMasterIdLst 写在 sldIdLst 之后，不合 CT_Presentation 的顺序
+  const presentationPath = 'ppt/presentation.xml';
+  const presentation = await zip.file(presentationPath)?.async('string');
+  if (presentation) {
+    const reordered = reorderPresentationParts(presentation);
+    if (reordered !== presentation) {
+      zip.file(presentationPath, reordered);
       changed = true;
     }
   }

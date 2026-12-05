@@ -16,6 +16,9 @@ dist-ssr
 # Coverage
 coverage
 
+# Local tool caches (e.g. the OOXML schemas cloned by scripts/ooxml-schema-validate.py)
+.cache
+
 # Playwright
 playwright-report
 test-results
