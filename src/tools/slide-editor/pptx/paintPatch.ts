@@ -62,7 +62,10 @@ export interface PptxExportDiagnostics {
 export function needsPaintPatch(element: SlideElement): boolean {
   if (element.type !== 'shape' && element.type !== 'text') return false;
   const fill = element.fill;
-  if (fill && (fill.type === 'gradient' || fill.type === 'pattern')) return true;
+  // Picture fill is patched too: pptxgenjs would paint the fallback colour (M3-4 injects the rels)
+  if (fill && (fill.type === 'gradient' || fill.type === 'pattern' || fill.type === 'image')) {
+    return true;
+  }
   return Boolean(element.glow || element.softEdge || element.innerShadow);
 }
 
@@ -106,14 +109,18 @@ function endOfGeometry(inner: string): number {
 }
 
 /** Replace everything after the geometry with the model's paint (fill → line → effects) */
-export function repaintShapeBlock(block: string, element: ShapeElement | TextElement): string {
+export function repaintShapeBlock(
+  block: string,
+  element: ShapeElement | TextElement,
+  relMap?: Map<string, string>,
+): string {
   const match = SHAPE_PROPERTIES.exec(block);
   if (!match) throw new Error('p:sp 缺少 p:spPr');
   const inner = match[2];
   const geometryEnd = endOfGeometry(inner);
   if (geometryEnd < 0) throw new Error('p:spPr 里找不到 a:prstGeom / a:custGeom，无法定位绘制段');
 
-  const spPr = `<p:spPr${match[1] ?? ''}>${inner.slice(0, geometryEnd)}${spPrPaintXml(element)}</p:spPr>`;
+  const spPr = `<p:spPr${match[1] ?? ''}>${inner.slice(0, geometryEnd)}${spPrPaintXml(element, relMap)}</p:spPr>`;
   const start = match.index;
   return block.slice(0, start) + spPr + block.slice(start + match[0].length);
 }
@@ -215,8 +222,18 @@ function patchBackground(xml: string, slide: Slide): string {
   return xml.slice(0, at) + background + xml.slice(at);
 }
 
+/** Options of `patchSlidePaint`; picture fills need the slide's injected media relationships (M3-4) */
+export interface PaintPatchOptions {
+  /** mediaId → `rId` for picture fills on this slide (`planPictureFillMedia`) */
+  relMap?: Map<string, string>;
+}
+
 /** Patch one slide part: page background, then every marked shape / picture / text pptxgenjs would flatten */
-export function patchSlidePaint(xml: string, slide: Slide): PaintPatchResult {
+export function patchSlidePaint(
+  xml: string,
+  slide: Slide,
+  options: PaintPatchOptions = {},
+): PaintPatchResult {
   const byId = new Map<string, SlideElement>();
   const walk = (elements: SlideElement[]): void => {
     for (const element of elements) {
@@ -249,12 +266,13 @@ export function patchSlidePaint(xml: string, slide: Slide): PaintPatchResult {
     };
 
     if ((element.type === 'shape' || element.type === 'text') && needsPaintPatch(element)) {
-      if (element.fill?.type === 'image') {
-        // A picture fill needs a blip relationship on the slide part (M3-4); leave pptxgenjs' output
-        failures.push({ elementId: id, reason: '图片填充需要 media 关系（M3-4）' });
+      const fill = element.fill;
+      if (fill?.type === 'image' && !options.relMap?.has(fill.mediaId)) {
+        // 没有关系就没有 r:embed；`fillXml` 会退化成 noFill，等于静默丢图，宁可保留 pptxgenjs 原样并记账
+        failures.push({ elementId: id, reason: `图片填充缺少媒体关系（M3-4）：${fill.mediaId}` });
       } else {
         try {
-          out = repaintShapeBlock(out, element);
+          out = repaintShapeBlock(out, element, options.relMap);
           touched = true;
         } catch (error) {
           fail(error);

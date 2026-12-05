@@ -301,20 +301,38 @@ describe('patchSlidePaint：定位、背景与失败安全', () => {
     expect(result.failures[0].elementId).toBe(gradient.id);
   });
 
-  it('图片填充暂时跳过（需要 media 关系，M3-4）', () => {
+  it('图片填充带 relMap 时正常补 a:blipFill（M3-4）', () => {
     const doc = createDoc('image-fill');
     const shape = createShapeElement(doc, { kind: 'rect', prst: 'rect' }) as ShapeElement;
-    shape.fill = { type: 'image', mediaId: image.id, mode: 'stretch' };
-    shape.glow = { color: '#ffc000', radius: 8 };
+    shape.fill = { type: 'image', mediaId: image.id, mode: 'tile', scale: 40 };
+    doc.slides[0].elements = [shape];
+
+    const block = shapeBlock(shape.id, '<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>');
+    const result = patchSlidePaint(wrapSlide(block), doc.slides[0], {
+      relMap: new Map([[image.id, 'rId7']]),
+    });
+
+    expect(result.patched).toBe(1);
+    expect(result.failures).toEqual([]);
+    expect(result.xml).toContain('<a:blipFill rotWithShape="1">');
+    expect(result.xml).toContain('r:embed="rId7"');
+    expect(result.xml).toContain('<a:tile tx="0" ty="0" sx="40000" sy="40000"');
+    // 原来的纯色兜底必须消失，否则 PowerPoint 读第一个填充
+    expect(result.xml).not.toContain('<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>');
+  });
+
+  it('图片填充拿不到关系时保留原字节并记账（不写悬空 r:embed）', () => {
+    const doc = createDoc('image-fill-missing');
+    const shape = createShapeElement(doc, { kind: 'rect', prst: 'rect' }) as ShapeElement;
+    shape.fill = { type: 'image', mediaId: 'gone', mode: 'stretch' };
     doc.slides[0].elements = [shape];
 
     const block = shapeBlock(shape.id, '<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>');
     const result = patchSlidePaint(wrapSlide(block), doc.slides[0]);
     expect(result.patched).toBe(0);
     expect(result.xml).toContain(block);
-    expect(result.failures.map((failure) => failure.reason)).toEqual([
-      '图片填充需要 media 关系（M3-4）',
-    ]);
+    expect(result.failures).toHaveLength(1);
+    expect(result.failures[0].reason).toContain('gone');
   });
 
   it('组合里的子元素同样能被定位（p:grpSp 内的 p:sp）', () => {

@@ -24,6 +24,12 @@ import type {
 } from '../model/types';
 import { elementDisplayNames, elementMarker, restoreElementNames } from './markers';
 import { patchSlidePaint, type PptxExportDiagnostics } from './paintPatch';
+import {
+  pictureFillMediaIds,
+  planPictureFillMedia,
+  withMediaContentTypes,
+  type InjectedMedia,
+} from './mediaPatch';
 import type {
   PptxChartOptions,
   PptxFill,
@@ -775,6 +781,13 @@ async function postProcess(
   const tableFlags = tableFlagsBySlide(doc);
   // Marker → user name: the marker only exists so post-processing can address each shape (M2)
   const displayNames = elementDisplayNames(doc);
+  // M3-4：图片填充的媒体 pptxgenjs 不会打包（它只打包自己 addImage 的图），这里补 media + rels + Content_Types
+  const mediaPartNames = Object.keys(zip.files)
+    .filter((name) => name.startsWith('ppt/media/'))
+    .map((name) => name.slice('ppt/media/'.length));
+  const injectedMedia: InjectedMedia[] = [];
+  const relsUpdates = new Map<string, string>();
+  const mediaExtensions: { ext: string; mime: string }[] = [];
   let changed = false;
   for (const name of Object.keys(zip.files)) {
     if (!SHAPE_ID_PARTS.test(name)) continue;
@@ -805,7 +818,27 @@ async function postProcess(
       // M2-2：pptxgenjs 只能画纯色填充 + 单个外阴影，其余绘制交给后处理重画（marker 定位）
       const slide = doc.slides[Number(slideIndex[1]) - 1];
       if (slide) {
-        const paint = patchSlidePaint(next, slide);
+        const relsPath = `ppt/slides/_rels/slide${slideIndex[1]}.xml.rels`;
+        const relsXml = (await zip.file(relsPath)?.async('string')) ?? '';
+        const plan = planPictureFillMedia({
+          mediaIds: pictureFillMediaIds(slide.elements ?? []),
+          media: doc.media,
+          relsXml,
+          mediaPartNames: [
+            ...mediaPartNames,
+            ...injectedMedia.map((item) => item.path.slice('ppt/media/'.length)),
+          ],
+        });
+        if (plan.relationships) {
+          relsUpdates.set(
+            relsPath,
+            relsXml.replace('</Relationships>', `${plan.relationships}</Relationships>`),
+          );
+        }
+        injectedMedia.push(...plan.media);
+        mediaExtensions.push(...plan.extensions);
+
+        const paint = patchSlidePaint(next, slide, { relMap: plan.relMap });
         if (paint.failures.length > 0) {
           // 失败即保留 pptxgenjs 原样（绝不产出坏包），但要说出来，否则就是静默降级：
           // console 只用于排障，用户可见的提示走 diagnostics → `analyzeExport` 的 paintPatch 损失
@@ -820,6 +853,26 @@ async function postProcess(
     if (next !== xml) {
       zip.file(name, next);
       changed = true;
+    }
+  }
+  for (const item of injectedMedia) {
+    zip.file(item.path, item.bytes);
+    changed = true;
+  }
+  for (const [path, xml] of relsUpdates) {
+    if (xml === (await zip.file(path)?.async('string'))) continue;
+    zip.file(path, xml);
+    changed = true;
+  }
+  if (mediaExtensions.length > 0) {
+    const typesPath = '[Content_Types].xml';
+    const types = await zip.file(typesPath)?.async('string');
+    if (types) {
+      const updated = withMediaContentTypes(types, mediaExtensions);
+      if (updated !== types) {
+        zip.file(typesPath, updated);
+        changed = true;
+      }
     }
   }
   if (!changed) return bytes;

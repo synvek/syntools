@@ -2,7 +2,7 @@ import JSZip from 'jszip';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDoc, createImageElement, createShapeElement } from '../model/factory';
 import type { MediaAsset, ShapeElement, SlideDoc } from '../model/types';
-import { exportPptx } from './export';
+import { analyzeExport, exportPptx } from './export';
 import { importPptxFile } from './import';
 import { slideXml } from './write';
 
@@ -100,6 +100,9 @@ describe('a:blipFill 写出', () => {
 describe('媒体打包', () => {
   it('图片填充的媒体会进包，并在 slide rels 里注册', async () => {
     const doc = docWith({ type: 'image', mediaId: 'media1', mode: 'stretch' });
+    // M3-4：pptxgenjs 只会打包 addImage 的图，图片填充的 media/rels 由 mediaPatch 补 → 仍走 pptxgen 通道
+    expect(analyzeExport(doc).channel).toBe('pptxgen');
+
     const exported = await exportPptx(doc);
     expect(exported.ok).toBe(true);
     if (!exported.ok) return;
@@ -108,6 +111,13 @@ describe('媒体打包', () => {
     expect(zip.file('ppt/media/image1.png')).toBeTruthy();
     const rels = (await zip.file('ppt/slides/_rels/slide1.xml.rels')?.async('string')) ?? '';
     expect(rels).toContain('Target="../media/image1.png"');
+    // r:embed 指向的那条关系必须真的存在
+    const slideXmlText = (await zip.file('ppt/slides/slide1.xml')?.async('string')) ?? '';
+    const embed = /<a:blip[^>]*r:embed="([^"]+)"/.exec(slideXmlText)?.[1] ?? '';
+    expect(embed).not.toBe('');
+    expect(rels).toContain(`Id="${embed}"`);
+    const types = (await zip.file('[Content_Types].xml')?.async('string')) ?? '';
+    expect(types).toMatch(/<Default[^>]*Extension="png"/);
 
     // 只有图片填充也会画一个 p:sp，不是 p:pic
     const xml = (await zip.file('ppt/slides/slide1.xml')?.async('string')) ?? '';

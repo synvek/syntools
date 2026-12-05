@@ -114,13 +114,15 @@ export const EXPORT_FEATURES: readonly FeatureSpec[] = [
     legacy: 'full',
     blocking: false,
   },
+  // pptxgenjs would paint the fallback colour; `paintPatch` writes `a:blipFill` and M3-4 adds the
+  // media part + slide relationship + [Content_Types] entry that `r:embed` needs
   {
     id: 'imageFill',
     label: 'picture fill',
     kind: 'visual',
-    pptxgen: 'dropped',
+    pptxgen: 'full',
     legacy: 'full',
-    blocking: true,
+    blocking: false,
   },
   // pptxgenjs itself writes only one outer shadow, but the patch appends `a:effectLst` to `p:spPr`
   { id: 'glow', label: 'glow', kind: 'visual', pptxgen: 'full', legacy: 'full', blocking: false },

@@ -73,7 +73,6 @@ describe('能力矩阵自洽', () => {
         'connectorBinding',
         'customGeometry',
         'hiddenSlide',
-        'imageFill',
         'media',
         'motion',
         'sections',
