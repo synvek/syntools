@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06T08:45:56.713Z",
+  "generatedAt": "2026-12-06T09:30:25.911Z",
   "generator": "src/tools/baseline/roundtrip.test.ts",
   "total": 50,
   "externalSamples": 18,
@@ -302,7 +302,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 8523,
+        "bytes": 8522,
         "parts": 27,
         "slideParts": 1,
         "mediaParts": 0,
@@ -404,7 +404,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 8439,
+        "bytes": 8438,
         "parts": 27,
         "slideParts": 1,
         "mediaParts": 0,
@@ -609,7 +609,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 8581,
+        "bytes": 8580,
         "parts": 27,
         "slideParts": 1,
         "mediaParts": 0,
@@ -712,7 +712,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 17130,
+        "bytes": 17129,
         "parts": 42,
         "slideParts": 1,
         "mediaParts": 1,
@@ -815,7 +815,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 17174,
+        "bytes": 17173,
         "parts": 42,
         "slideParts": 1,
         "mediaParts": 1,
@@ -1121,7 +1121,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 23038,
+        "bytes": 23039,
         "parts": 45,
         "slideParts": 1,
         "mediaParts": 1,
@@ -1224,7 +1224,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 30496,
+        "bytes": 30499,
         "parts": 52,
         "slideParts": 2,
         "mediaParts": 1,
@@ -2222,7 +2222,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 9761,
+        "bytes": 9762,
         "parts": 24,
         "slideParts": 0,
         "mediaParts": 0,
@@ -2288,7 +2288,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 9771,
+        "bytes": 9770,
         "parts": 24,
         "slideParts": 0,
         "mediaParts": 0,
@@ -2354,7 +2354,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 9934,
+        "bytes": 9933,
         "parts": 24,
         "slideParts": 0,
         "mediaParts": 0,
@@ -2420,7 +2420,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 10624,
+        "bytes": 10623,
         "parts": 26,
         "slideParts": 0,
         "mediaParts": 0,
@@ -2487,7 +2487,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 9918,
+        "bytes": 9920,
         "parts": 24,
         "slideParts": 0,
         "mediaParts": 0,
@@ -2553,7 +2553,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 9762,
+        "bytes": 9761,
         "parts": 24,
         "slideParts": 0,
         "mediaParts": 0,
@@ -2623,7 +2623,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 34270,
+        "bytes": 34255,
         "parts": 28,
         "slideParts": 0,
         "mediaParts": 0,
@@ -2708,7 +2708,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 34276,
+        "bytes": 34258,
         "parts": 28,
         "slideParts": 0,
         "mediaParts": 0,
@@ -2878,7 +2878,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 34111,
+        "bytes": 34118,
         "parts": 28,
         "slideParts": 0,
         "mediaParts": 0,
@@ -3045,7 +3045,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 40921,
+        "bytes": 40927,
         "parts": 28,
         "slideParts": 0,
         "mediaParts": 0,
@@ -3130,7 +3130,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 41260,
+        "bytes": 41258,
         "parts": 28,
         "slideParts": 0,
         "mediaParts": 0,
@@ -3216,7 +3216,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 40927,
+        "bytes": 40932,
         "parts": 28,
         "slideParts": 0,
         "mediaParts": 0,
@@ -3302,7 +3302,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 40967,
+        "bytes": 40959,
         "parts": 28,
         "slideParts": 0,
         "mediaParts": 0,
@@ -3387,7 +3387,7 @@
       },
       "issues": [],
       "artifacts": {
-        "bytes": 39179,
+        "bytes": 39181,
         "parts": 28,
         "slideParts": 0,
         "mediaParts": 0,
@@ -3529,7 +3529,7 @@
         { "code": "sheet.dvKept", "count": 5 }
       ],
       "artifacts": {
-        "bytes": 56670,
+        "bytes": 56671,
         "parts": 76,
         "slideParts": 0,
         "mediaParts": 0,
@@ -3801,7 +3801,7 @@
         { "code": "sheet.dvKept", "count": 5 }
       ],
       "artifacts": {
-        "bytes": 68371,
+        "bytes": 68372,
         "parts": 97,
         "slideParts": 0,
         "mediaParts": 0,

@@ -68,11 +68,13 @@ describe('静态输出面使用动画终态', () => {
     expect(animated.value.vectorPages).toBe(plain.value.vectorPages);
     expect(animated.value.rasterPages).toBe(plain.value.rasterPages);
     // 逐字节比较曾在并发跑全量时偶发失败：PDF 的对象编号/xref 偏移存在非确定性字节。
-    // 长度相同 + 页数相同已足够钉住"静态管线不读 animations"——一旦有人让它读动画，
-    // 内容长度或矢量化判定必然变化。
-    expect(new Uint8Array(animated.value.bytes).length).toBe(
-      new Uint8Array(plain.value.bytes).length,
-    );
+    // 连总字节长度也不可靠——xref 偏移的数字位数会变（999 → 1000 就差 1 字节），
+    // 所以直接比较**每个内容流的声明长度**：那才是页面内容本身，与偏移无关。
+    const streamLengths = (bytes: Uint8Array): number[] =>
+      Array.from(new TextDecoder('latin1').decode(bytes).matchAll(/\/Length (\d+)/g), (match) =>
+        Number(match[1]),
+      );
+    expect(streamLengths(animated.value.bytes)).toEqual(streamLengths(plain.value.bytes));
   });
 
   it('动画数据不改变"该页能否矢量化"的判定', async () => {

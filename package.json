@@ -48,7 +48,8 @@
     "prepare": "husky",
     "license:check": "node scripts/check-licenses.mjs",
     "license:check:rust": "cd src-tauri && cargo deny check licenses",
-    "notices": "node scripts/gen-third-party-notices.mjs"
+    "notices": "node scripts/gen-third-party-notices.mjs",
+    "pptx:render-ref": "node scripts/pptx-render-ref.mjs"
   },
   "lint-staged": {
     "*.{ts,tsx}": [
@@ -157,6 +158,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",
+    "@napi-rs/canvas": "^1.2.1",
     "@playwright/test": "^1.62.1",
     "@tauri-apps/cli": "^2.11.4",
     "@testing-library/dom": "^10.4.0",
@@ -169,6 +171,7 @@
     "@types/katex": "^0.16.8",
     "@types/node": "^22.10.2",
     "@types/pako": "^3.0.0",
+    "@types/pngjs": "^6.0.5",
     "@types/prismjs": "^1.26.6",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^18.3.12",
@@ -187,6 +190,7 @@
     "husky": "^9.1.7",
     "jsdom": "^25.0.1",
     "lint-staged": "^15.2.11",
+    "pngjs": "^7.0.0",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.17",
     "tsx": "^4.23.13",
