@@ -165,6 +165,42 @@ describe('整包导出（legacy 通道）', () => {
     expect(element.playTrigger).toBe('click');
   });
 
+  it('往返：导入还原成 audio 元素，媒体字节与 kind 一起回来', async () => {
+    class OnePixelImage {
+      naturalWidth = 1;
+      naturalHeight = 1;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_value: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    vi.stubGlobal('Image', OnePixelImage);
+
+    const doc = createDoc('media');
+    const asset = media('aud', 'audio/mpeg', MP3_BYTES);
+    doc.media[asset.id] = asset;
+    doc.slides[0].elements = [createAudioElement(doc, asset)];
+
+    const exported = await exportPptxLegacy(doc);
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) return;
+
+    const imported = await importPptxFile(fileOf(exported.value, 'audio.pptx'));
+    expect(imported.ok).toBe(true);
+    if (!imported.ok) return;
+
+    // 音频不再被记成“不支持”，也不应该出现占位框
+    expect(imported.value.report.skipped).not.toContain('audio');
+    const element = imported.value.doc.slides[0].elements[0];
+    expect(element.type).toBe('audio');
+    if (element.type !== 'audio') return;
+    const restored = imported.value.doc.media[element.mediaId];
+    expect(restored.mime).toBe('audio/mpeg');
+    expect(restored.bytes).toEqual(MP3_BYTES);
+    expect(element.playTrigger).toBe('click');
+  });
+
   it('媒体写进 ppt/media，无封面视频带上兜底图，slide rels 指向真实文件', async () => {
     const doc = createDoc('media');
     const asset = media('vid', 'video/mp4', MP4_BYTES);

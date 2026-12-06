@@ -710,6 +710,7 @@ function createTableNode(element: TableElement): Konva.Group {
  *
  * 画布不解码媒体（`<video>` 无法进 Konva），只画一个"看得出是什么"的卡片：
  * 视频用深色底 + 播放三角（有封面图就铺封面），音频用浅色条 + 音符 + 文件名。
+ * 卡片上的播放三角带 `mediaPlay` 名字：点击由交互层翻译成"试听"，真正的播放交给 DOM 播放器。
  */
 function addMediaPlaceholder(
   group: Konva.Group,
@@ -720,6 +721,8 @@ function addMediaPlaceholder(
   const height = Math.max(1, element.height);
   const asset = ctx.media[element.mediaId];
   const label = element.name?.trim() || asset?.mime || element.type;
+  /** 有字节（或外链 URL）才画可点的播放按钮；纯占位卡片不要给出点了没反应的控件 */
+  const playable = Boolean(asset && (asset.bytes || asset.url));
 
   if (element.type === 'video') {
     group.add(new Konva.Rect({ width, height, fill: '#0F172A', cornerRadius: 4 }));
@@ -744,6 +747,7 @@ function addMediaPlaceholder(
     const radius = Math.min(width, height) * 0.16;
     group.add(
       new Konva.Circle({
+        name: 'mediaPlay',
         x: width / 2,
         y: height / 2,
         radius,
@@ -752,6 +756,7 @@ function addMediaPlaceholder(
         strokeWidth: 1.5,
       }),
       new Konva.Line({
+        name: 'mediaPlay',
         points: [
           width / 2 - radius * 0.28,
           height / 2 - radius * 0.45,
@@ -788,28 +793,74 @@ function addMediaPlaceholder(
         strokeWidth: 1,
         cornerRadius: 6,
       }),
-      new Konva.Text({
-        x: 10,
-        y: height / 2 - 12,
-        text: '♪',
-        fontSize: 20,
-        fontFamily: DEFAULT_FONT,
-        fill: '#475569',
-        listening: false,
-      }),
-      new Konva.Text({
-        x: 34,
-        y: height / 2 - 8,
-        width: width - 44,
-        text: label,
-        fontSize: 12,
-        fontFamily: DEFAULT_FONT,
-        fill: '#334155',
-        wrap: 'none',
-        ellipsis: true,
-        listening: false,
-      }),
     );
+    if (playable) {
+      // 可播放：左边画一个圆形播放按钮，点击由交互层翻译成"试听"
+      const radius = Math.max(3, Math.min(12, height / 2 - 6));
+      const cx = 8 + radius;
+      const cy = height / 2;
+      const labelX = cx + radius + 7;
+      group.add(
+        new Konva.Circle({
+          name: 'mediaPlay',
+          x: cx,
+          y: cy,
+          radius,
+          fill: '#475569',
+          stroke: '#FFFFFF',
+          strokeWidth: 1,
+        }),
+        new Konva.Line({
+          name: 'mediaPlay',
+          points: [
+            cx - radius * 0.28,
+            cy - radius * 0.5,
+            cx + radius * 0.5,
+            cy,
+            cx - radius * 0.28,
+            cy + radius * 0.5,
+          ],
+          closed: true,
+          fill: '#FFFFFF',
+        }),
+        new Konva.Text({
+          x: labelX,
+          y: height / 2 - 8,
+          width: Math.max(1, width - labelX - 6),
+          text: `♪ ${label}`,
+          fontSize: 12,
+          fontFamily: DEFAULT_FONT,
+          fill: '#334155',
+          wrap: 'none',
+          ellipsis: true,
+          listening: false,
+        }),
+      );
+    } else {
+      group.add(
+        new Konva.Text({
+          x: 10,
+          y: height / 2 - 12,
+          text: '♪',
+          fontSize: 20,
+          fontFamily: DEFAULT_FONT,
+          fill: '#475569',
+          listening: false,
+        }),
+        new Konva.Text({
+          x: 34,
+          y: height / 2 - 8,
+          width: width - 44,
+          text: label,
+          fontSize: 12,
+          fontFamily: DEFAULT_FONT,
+          fill: '#334155',
+          wrap: 'none',
+          ellipsis: true,
+          listening: false,
+        }),
+      );
+    }
   }
   group.setAttr('mediaId', element.mediaId);
 }
@@ -1070,7 +1121,7 @@ export function createElementNode(element: SlideElement, ctx: RenderContext): Ko
     }
     case 'video':
     case 'audio':
-      // 画布不解码媒体，只画可识别的卡片；真正的播放发生在放映层（M2-1）
+      // 画布不解码媒体，只画可识别的卡片；点卡片上的播放按钮会由页面挂 DOM 播放器试听（M2-1）
       addMediaPlaceholder(group, element, ctx);
       break;
   }

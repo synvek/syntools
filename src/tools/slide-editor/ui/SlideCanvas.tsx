@@ -8,9 +8,11 @@ import { openTextEditor, type TextEditorHandle } from '../render/textEditor';
 import { containerElements, useSlideStore } from '../store';
 import { elementsAtPath } from '../model/tree';
 import { createShapeElement } from '../model/factory';
+import { getMediaUrl } from '../model/media';
 import { threadsForSlide } from '../../../core/comments/model';
 import type { SlideElement } from '../model/types';
 import { Rulers } from './Rulers';
+import { MediaPreview } from './MediaPreview';
 import { SlideContextMenu, type SlideContextTarget } from './SlideContextMenu';
 
 /**
@@ -34,6 +36,14 @@ export function SlideCanvas({ onRuntimeFailure }: { onRuntimeFailure: () => void
   const transformRef = useRef({ scale: 1, x: 0, y: 0 });
   /** Context menu: hitting an element gives the element menu, hitting blank space the canvas menu */
   const [menu, setMenu] = useState<SlideContextTarget | null>(null);
+  /** 鼠标悬停的媒体元素：决定是否显示对象下方的播放控制条 */
+  const [hoverMediaId, setHoverMediaId] = useState<string | null>(null);
+  /** 正在播放的媒体：移开鼠标后控制条仍留着，直到暂停 / 结束 */
+  const [pinnedMediaId, setPinnedMediaId] = useState<string | null>(null);
+  /** 点了卡片上的播放三角：组件挂载后立即开播 */
+  const [autoPlayMediaId, setAutoPlayMediaId] = useState<string | null>(null);
+  /** 从卡片移到控制条上时画布会先报 leave，留一点时间让控制条接住鼠标 */
+  const hoverTimerRef = useRef<number | null>(null);
 
   // onRuntimeFailure is a new function on every parent render, so it's held in a ref to keep it out of
   // effect dependencies; otherwise every render would destroy and rebuild the whole Konva Stage (killing dragged elements).
@@ -46,6 +56,8 @@ export function SlideCanvas({ onRuntimeFailure }: { onRuntimeFailure: () => void
   const scale = useSlideStore((s) => s.viewport.scale);
   const panX = useSlideStore((s) => s.viewport.panX);
   const panY = useSlideStore((s) => s.viewport.panY);
+  const viewportWidth = useSlideStore((s) => s.viewport.width);
+  const viewportHeight = useSlideStore((s) => s.viewport.height);
   const showPlaceholders = useSlideStore((s) => s.showPlaceholders);
   const viewMode = useSlideStore((s) => s.viewMode);
   const masterKind = useSlideStore((s) => s.masterKind);
@@ -85,6 +97,29 @@ export function SlideCanvas({ onRuntimeFailure }: { onRuntimeFailure: () => void
       (state.viewport.panY ?? 0);
     transformRef.current = { scale: nextScale, x, y };
     handle.setTransform({ scale: nextScale, x, y });
+  }, []);
+
+  /**
+   * 媒体悬停：显示对象下方的播放控制条。
+   * 离开时延迟清空，让鼠标可以从画布卡片移到控制条上而不闪断；真正清空前再确认一次
+   * —— 画布的 `mouseleave` 有时比控制条的 `mouseenter` 还晚到，只看延迟会被它误清。
+   */
+  const hoverMedia = useCallback((id: string | null) => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    if (id) {
+      setHoverMediaId(id);
+      return;
+    }
+    hoverTimerRef.current = window.setTimeout(() => {
+      hoverTimerRef.current = null;
+      // 指针已经落在控制条上（:hover 命中）：保持展开
+      const bar = document.querySelector('[data-testid="media-preview"]');
+      if (bar?.matches(':hover')) return;
+      setHoverMediaId(null);
+    }, 160);
   }, []);
 
   const syncNow = useCallback(() => {
@@ -378,6 +413,12 @@ export function SlideCanvas({ onRuntimeFailure }: { onRuntimeFailure: () => void
       },
       onEnterGroup: (id) => useSlideStore.getState().enterGroup(id),
       onSelectComment: (id) => useSlideStore.getState().setActiveThread(id),
+      // 媒体卡片的播放三角：控制条照常出现，并立即开播
+      onMediaPreview: (id) => {
+        setAutoPlayMediaId(id);
+        setHoverMediaId(id);
+      },
+      onMediaHover: (id) => hoverMedia(id),
       isPenMode: () => useSlideStore.getState().penMode,
       onPenPoint: (x, y) => useSlideStore.getState().addPenPoint({ x, y }),
       onPenFinish: () => useSlideStore.getState().finishPen(),
@@ -448,7 +489,7 @@ export function SlideCanvas({ onRuntimeFailure }: { onRuntimeFailure: () => void
       handleRef.current?.destroy();
       handleRef.current = null;
     };
-  }, [applyTransform, closeEditor, handleWheel, startEditing, syncNow]);
+  }, [applyTransform, closeEditor, handleWheel, hoverMedia, startEditing, syncNow]);
 
   useEffect(() => {
     applyTransform();
@@ -512,6 +553,42 @@ export function SlideCanvas({ onRuntimeFailure }: { onRuntimeFailure: () => void
     setMenu(null);
   }, [doc, viewMode, masterKind, masterIndex]);
 
+  // 换页 / 切到母版视图：悬停与播放目标都不再属于当前页
+  useEffect(() => {
+    setHoverMediaId(null);
+    setPinnedMediaId(null);
+    setAutoPlayMediaId(null);
+  }, [slideIndex, viewMode, masterKind, masterIndex]);
+
+  // 悬停延迟清空的定时器要跟着卸载一起取消
+  useEffect(
+    () => () => {
+      if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current);
+    },
+    [],
+  );
+
+  /** 当前页的媒体元素（媒体只出现在幻灯片上，母版视图不给播放控件） */
+  const mediaElementOf = (id: string | null) => {
+    if (!id) return undefined;
+    const found = doc.slides[slideIndex]?.elements.find((item) => item.id === id);
+    return found?.type === 'audio' || found?.type === 'video' ? found : undefined;
+  };
+  /** 选中的单个媒体对象也算"获得焦点"，控制条随之出现 */
+  const selectedMedia = selection.length === 1 ? mediaElementOf(selection[0]) : undefined;
+  const previewElement =
+    mediaElementOf(hoverMediaId) ?? selectedMedia ?? mediaElementOf(pinnedMediaId);
+  const previewAsset = previewElement ? doc.media[previewElement.mediaId] : undefined;
+  const previewUrl = previewAsset ? getMediaUrl(previewAsset) : undefined;
+
+  // 页面坐标 → 容器坐标：与 applyTransform 同一套公式，缩放 / 平移后控制条跟着对象走
+  const viewScale =
+    scale > 0
+      ? scale
+      : fitScale(doc, { width: viewportWidth || 800, height: viewportHeight || 450 }, 24);
+  const pageLeft = Math.max(0, (viewportWidth - doc.width * viewScale) / 2) + (panX ?? 0);
+  const pageTop = Math.max(0, (viewportHeight - doc.height * viewScale) / 2) + (panY ?? 0);
+
   return (
     <div ref={wrapperRef} className="relative min-h-[360px] flex-1 overflow-hidden">
       <div
@@ -521,6 +598,31 @@ export function SlideCanvas({ onRuntimeFailure }: { onRuntimeFailure: () => void
         style={penMode || drawShapeGeom ? { cursor: 'crosshair' } : undefined}
       />
       <Rulers containerRef={canvasRef} />
+      {previewElement && previewAsset && previewUrl ? (
+        <MediaPreview
+          key={previewElement.id}
+          element={previewElement}
+          asset={previewAsset}
+          url={previewUrl}
+          rect={{
+            left: pageLeft + previewElement.x * viewScale,
+            top: pageTop + previewElement.y * viewScale,
+            width: Math.max(1, previewElement.width * viewScale),
+            height: Math.max(1, previewElement.height * viewScale),
+          }}
+          container={{ width: viewportWidth, height: viewportHeight }}
+          autoPlay={autoPlayMediaId === previewElement.id}
+          onHoverChange={(inside) => hoverMedia(inside ? previewElement.id : null)}
+          onPlayingChange={(playing) => {
+            if (playing) {
+              setPinnedMediaId(previewElement.id);
+              setAutoPlayMediaId((current) => (current === previewElement.id ? null : current));
+            } else {
+              setPinnedMediaId((current) => (current === previewElement.id ? null : current));
+            }
+          }}
+        />
+      ) : null}
       <SlideContextMenu target={menu} onClose={() => setMenu(null)} onEditText={startEditing} />
     </div>
   );

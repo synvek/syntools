@@ -84,6 +84,15 @@ export interface StageCallbacks {
 
   /** Comment marker clicked on the canvas (P1-2) */
   onSelectComment: (threadId: string) => void;
+
+  /** 媒体卡片上的播放按钮被点击：页面据此挂一个 DOM 播放器试听 */
+  onMediaPreview?: (id: string) => void;
+
+  /**
+   * 鼠标下的媒体元素变了（null = 不在任何媒体对象上）。
+   * 页面用它决定是否显示对象下方的播放控制条。
+   */
+  onMediaHover?: (id: string | null) => void;
 }
 
 const SNAP_TOLERANCE = 6;
@@ -105,10 +114,21 @@ export function attachInteraction(handle: StageHandle): void {
   let dragOrigin = new Map<string, { x: number; y: number }>();
   /** ⌘/Ctrl held at dragstart: the selection is copied back to where it started (M1-3) */
   let copyDrag = false;
+  /** 上一次报告的媒体悬停目标，避免每次 mousemove 都往 React 里写状态 */
+  let hoveredMediaId: string | null = null;
 
   const pointerPosition = (): { x: number; y: number } => {
     const point = stage.getPointerPosition();
     return point ?? { x: 0, y: 0 };
+  };
+
+  /** 指针落在哪个媒体对象上（卡片或它的播放三角都算），变了才回调 */
+  const reportMediaHover = (target: Konva.Node | null | undefined): void => {
+    const element = target ? ancestorElement(target) : undefined;
+    const id = element?.getAttr('mediaId') ? element.id() : null;
+    if (id === hoveredMediaId) return;
+    hoveredMediaId = id;
+    callbacks.onMediaHover?.(id);
   };
 
   stage.on('mousedown touchstart', (event) => {
@@ -153,7 +173,9 @@ export function attachInteraction(handle: StageHandle): void {
     updateMarquee(marquee, { x: marqueeStart.x, y: marqueeStart.y, width: 0, height: 0 });
   });
 
-  stage.on('mousemove touchmove', () => {
+  stage.on('mousemove touchmove', (event) => {
+    // 悬停媒体对象 → 通知页面在对象下方摆播放控制条（同一目标只报一次）
+    reportMediaHover(event.target);
     if (panStart) {
       const current = pointerPosition();
       callbacks.onPan(current.x - panStart.x, current.y - panStart.y);
@@ -179,6 +201,9 @@ export function attachInteraction(handle: StageHandle): void {
       height: Math.abs(current.y - marqueeStart.y),
     });
   });
+
+  // 指针离开画布（也会在移到控制条上时触发）→ 清掉悬停；页面会留一小段时间给控制条接住鼠标
+  stage.on('mouseleave', () => reportMediaHover(null));
 
   stage.on('mouseup touchend', () => {
     if (panStart) {
@@ -252,6 +277,8 @@ export function attachInteraction(handle: StageHandle): void {
     const element = ancestorElement(event.target);
     if (!element) return; // Transformer handles etc.: do nothing and don't clear the selection
     if (element.getAttr('elLocked')) return; // Locked elements can't be selected
+    // 卡片上的播放三角是"试听"入口：照常选中元素，再额外通知页面挂 DOM 播放器
+    if (event.target.hasName('mediaPlay')) callbacks.onMediaPreview?.(element.id());
     const additive = Boolean(
       event.evt instanceof MouseEvent && (event.evt.shiftKey || event.evt.metaKey),
     );

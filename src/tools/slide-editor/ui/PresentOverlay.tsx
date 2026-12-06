@@ -757,16 +757,22 @@ export function PresentOverlay({ onClose }: { onClose: () => void }) {
 
       <div className="relative flex flex-1 items-stretch gap-3 overflow-hidden px-4 pb-2">
         {blank === 'none' ? (
-          <div
-            ref={hostRef}
-            className="slide-present-enter relative min-h-0 flex-1"
-            onClick={(event) => {
-              // A link target wins over "advance": the tile is the whole point of a summary page
-              if (followLink(event)) return;
-              next();
-            }}
-            aria-label="present stage"
-          >
+          <div className="relative min-h-0 flex-1">
+            {/*
+             * Konva 的 Stage 构造会清空容器（`container.innerHTML = ''`），所以原生播放器不能放在
+             * `hostRef` 里面：React 渲染的 <video>/<audio> 会被 Konva 抹掉，放映时完全没有声音。
+             * 舞台与播放器改成同一坐标区里的兄弟节点，共享 `layout`，位置才继续对得上。
+             */}
+            <div
+              ref={hostRef}
+              className="slide-present-enter h-full w-full"
+              onClick={(event) => {
+                // A link target wins over "advance": the tile is the whole point of a summary page
+                if (followLink(event)) return;
+                next();
+              }}
+              aria-label="present stage"
+            />
             {mediaElements.length > 0 ? (
               <div className="pointer-events-none absolute inset-0">
                 {mediaElements.map((element) => {
