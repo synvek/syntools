@@ -712,6 +712,43 @@ function defineMaster(pres: PptxPres, doc: SlideDoc): void {
 /** Parts whose shape ids must be renumbered (ids must be unique within a part) */
 const SHAPE_ID_PARTS = /^ppt\/(slides|slideLayouts|slideMasters|notesSlides)\/[^/]+\.xml$/;
 
+const PARAGRAPH_BLOCK = /<a:p>([\s\S]*?)<\/a:p>/g;
+const PARAGRAPH_PROPS = /<a:pPr\b[^>]*\/>|<a:pPr\b[^>]*>[\s\S]*?<\/a:pPr>/g;
+
+/**
+ * 把被 pptxgenjs 合并成一个 `a:p` 的多段文本拆回真正的段落。
+ *
+ * pptxgenjs 的 `genXmlTextBody` 在分段时走的是 if/else 链：只要当前 run 带 `align`，就进
+ * "align 变化才换段"的分支，`breakLine` 分支根本不会执行。我们给每段都带 `align`，于是多段
+ * 相同的文本被写进同一个 `a:p` —— 段中间的 `<a:pPr>` 就是证据（`CT_TextParagraph` 只允许
+ * 一个且必须在最前），PowerPoint 判为不合 schema，打开即"修复"。
+ */
+function splitMergedParagraphs(xml: string): string {
+  return xml.replace(PARAGRAPH_BLOCK, (match, inner: string) => {
+    const starts: { index: number; text: string }[] = [];
+    for (const found of inner.matchAll(PARAGRAPH_PROPS)) {
+      starts.push({ index: found.index ?? 0, text: found[0] });
+    }
+    if (starts.length === 0 || (starts.length === 1 && starts[0].index === 0)) return match;
+    const parts: string[] = [];
+    // 首个 `a:pPr` 之前若有残留（`a:r` 之类）也算一段，不能吞掉
+    if (starts[0].index > 0) parts.push(inner.slice(0, starts[0].index));
+    starts.forEach((start, index) => {
+      const end = index + 1 < starts.length ? starts[index + 1].index : inner.length;
+      parts.push(inner.slice(start.index, end));
+    });
+    return parts.map((part) => `<a:p>${part}</a:p>`).join('');
+  });
+}
+
+/** pptxgenjs 把项目符号尺寸写成 `100000`，`ST_TextBulletSizePercent` 只接受 `25%`…`400%` */
+function fixBulletSizePercent(xml: string): string {
+  return xml.replace(
+    /(<a:buSzPct\b[^>]*\bval=")100000(")/g,
+    (_match, before: string, after: string) => `${before}100%${after}`,
+  );
+}
+
 /**
  * Renumber `p:cNvPr/@id`.
  *
@@ -796,10 +833,29 @@ function resolveRelsTarget(relsPath: string, target: string): string {
   return stack.join('/');
 }
 
+/**
+ * 图表绘图区最多两个 `c:axId`。
+ *
+ * pptxgenjs 3.12 在 barChart 里多写一个 `AXIS_ID_SERIES_PRIMARY`（第三个），`CT_BarChart` 只允许
+ * 「两个 axId → extLst」，多出来的直接不合 schema。
+ */
+const PLOT_CHART_BLOCK =
+  /<c:(barChart|bar3DChart|lineChart|areaChart|radarChart|scatterChart|bubbleChart)>([\s\S]*?)<\/c:\1>/g;
+
+function fixPlotAxisRefs(xml: string): string {
+  return xml.replace(PLOT_CHART_BLOCK, (match, tag: string, inner: string) => {
+    let seen = 0;
+    const fixed = inner.replace(/<c:axId\b[^>]*\/>/g, (axId) => {
+      seen += 1;
+      return seen <= 2 ? axId : '';
+    });
+    return seen > 2 ? `<c:${tag}>${fixed}</c:${tag}>` : match;
+  });
+}
+
 function fixChartXml(xml: string): string {
-  const grouped = xml.replace(
-    MISSING_CHART_GROUPING,
-    (match) => `${match}<c:grouping val="standard"/>`,
+  const grouped = fixPlotAxisRefs(
+    xml.replace(MISSING_CHART_GROUPING, (match) => `${match}<c:grouping val="standard"/>`),
   );
   return grouped.replace(LINE_LIKE_CHART_BLOCK, (block) => fixLineSeries(block));
 }
@@ -883,6 +939,8 @@ async function postProcess(
       // 最后一步把 marker 换回用户可见名（marker 只服务于这里的后处理）
       next = restoreElementNames(next, displayNames);
     }
+    // 文本结构修正对母版/版式/备注页同样必要（pptxgenjs 的段落在这些部件里也是同一套写法）
+    next = fixBulletSizePercent(splitMergedParagraphs(next));
     if (next !== xml) {
       zip.file(name, next);
       changed = true;

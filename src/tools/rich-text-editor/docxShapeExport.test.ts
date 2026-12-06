@@ -81,7 +81,9 @@ describe('wps:wsp 结构', () => {
     expect(xml).not.toContain('wp:anchor');
     expect(xml).toContain('<wps:wsp>');
     expect(xml).toContain('<a:prstGeom prst="roundRect">');
-    expect(xml).toContain('<a:gd name="adj1" fmla="val 20000"/>');
+    // `roundRect` 的手柄在 OOXML 里叫 `adj`（模型里叫 `adj1`，写盘时改名），写成 `adj1` 时
+    // PowerPoint / Word 都会认定形状不合规并「修复」整包
+    expect(xml).toContain('<a:gd name="adj" fmla="val 20000"/>');
     expect(xml).toContain('<a:srgbClr val="4472C4"/>');
   });
 

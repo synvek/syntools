@@ -223,6 +223,63 @@ describe('pptxgenjs 导出通道', () => {
     expect(xml).toContain('x="1047750"');
   });
 
+  it('M5-3: 多段文本不被合并进同一个 a:p（pptxgenjs 带 align 时忽略 breakLine）', async () => {
+    const doc = createDoc('paragraphs');
+    const text = createTextElement(doc, 'first') as TextElement;
+    text.body = {
+      ...text.body,
+      paragraphs: [
+        { runs: [{ text: 'first' }], align: 'left' },
+        { runs: [{ text: 'second' }], align: 'left' },
+        { runs: [{ text: 'third' }], align: 'left' },
+      ],
+    };
+    doc.slides[0].elements = [text];
+    const { zip } = await zipped(doc);
+    const xml = (await zip.file('ppt/slides/slide1.xml')?.async('string')) ?? '';
+
+    // 每段恰好一个 a:pPr，且都在段的第一个位置（CT_TextParagraph 只允许这样）
+    const paragraphs = xml.match(/<a:p>[\s\S]*?<\/a:p>/g) ?? [];
+    expect(paragraphs).toHaveLength(3);
+    for (const paragraph of paragraphs) {
+      expect(paragraph.match(/<a:pPr/g) ?? []).toHaveLength(1);
+      expect(paragraph.startsWith('<a:p><a:pPr') || paragraph.startsWith('<a:p><a:pPr/>')).toBe(
+        true,
+      );
+    }
+  });
+
+  it('M5-3: 项目符号尺寸写合法百分比（pptxgenjs 写 100000，schema 只收 25%…400%）', async () => {
+    const doc = createDoc('bullets');
+    const text = createTextElement(doc, 'item') as TextElement;
+    text.body = {
+      ...text.body,
+      paragraphs: [{ runs: [{ text: 'item' }], bullet: true }],
+    };
+    doc.slides[0].elements = [text];
+    const { zip } = await zipped(doc);
+    const xml = (await zip.file('ppt/slides/slide1.xml')?.async('string')) ?? '';
+
+    expect(xml).not.toContain('<a:buSzPct val="100000"/>');
+    expect(xml).toMatch(/<a:buSzPct val="\d+%"/);
+  });
+
+  it('M5-3: 图表绘图区最多两个 c:axId（pptxgenjs 的 barChart 多写一个）', async () => {
+    const doc = sampleDoc();
+    doc.slides[0].elements = [createChartElement(doc, 'bar')];
+    const { zip } = await zipped(doc);
+    const chartName = Object.keys(zip.files).find((name) =>
+      /^ppt\/charts\/chart\d+\.xml$/.test(name),
+    );
+    expect(chartName).toBeTruthy();
+    const xml = (await zip.file(chartName as string)?.async('string')) ?? '';
+    for (const block of xml.match(
+      /<c:(?:bar|line|area)Chart>[\s\S]*?<\/c:(?:bar|line|area)Chart>/g,
+    ) ?? []) {
+      expect(block.match(/<c:axId\b/g) ?? []).toHaveLength(2);
+    }
+  });
+
   it('M5-3: presentation.xml 里 notesMasterIdLst 排在 sldIdLst 之前（CT_Presentation 顺序）', async () => {
     const doc = createDoc('notes-order');
     doc.slides[0].elements = [createTextElement(doc, 'x') as TextElement];
