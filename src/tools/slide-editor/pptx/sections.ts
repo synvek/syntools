@@ -21,6 +21,7 @@ import {
 
 /** Office extension URI for `p14:sectionLst` */
 const SECTION_EXT_URI = '{521415D9-36F7-43E2-AB2F-B90AF26B5E84}';
+const NS_P14 = 'http://schemas.microsoft.com/office/powerpoint/2010/main';
 
 function escapeXml(text: string): string {
   return text
@@ -60,19 +61,29 @@ function guidOf(id: string): string {
  * section list must reference the same ids, and deriving them in two places would eventually drift.
  */
 export function sectionExtLstXml(doc: SlideDoc, slideIds: readonly number[]): string {
+  const inner = sectionExtXml(doc, slideIds);
+  return inner ? `<p:extLst>${inner}</p:extLst>` : '';
+}
+
+/** The `p:ext` carrying the sections (no `p:extLst` wrapper: the presentation part merges several exts) */
+export function sectionExtXml(doc: SlideDoc, slideIds: readonly number[]): string {
   const sections = normalizeSections(doc.sections, doc.slides);
   const ranges = sectionRanges(sections, doc.slides);
   // A single section covers the whole deck and carries no grouping: writing it would only add noise
   if (ranges.length <= 1) return '';
+  // 每个 section 必须列出**它包含的全部页**：只写首页时 PowerPoint 打开后只剩那一页属于该节，
+  // 其余页被它当成"无归属"再补回去，round-trip 看起来就像分节丢页。
   const body = ranges
-    .map(({ section, from }) => {
-      const sldId = slideIds[from];
-      if (sldId === undefined) return '';
-      return `<p14:section name="${escapeXml(section.name)}" id="${guidOf(section.id)}"><p14:sldIdLst><p14:sldId id="${sldId}"/></p14:sldIdLst></p14:section>`;
+    .map(({ section, from, to }) => {
+      const ids = slideIds.slice(from, to);
+      if (ids.length === 0) return '';
+      const items = ids.map((id) => `<p14:sldId id="${id}"/>`).join('');
+      return `<p14:section name="${escapeXml(section.name)}" id="${guidOf(section.id)}"><p14:sldIdLst>${items}</p14:sldIdLst></p14:section>`;
     })
     .join('');
   if (!body) return '';
-  return `<p:extLst><p:ext uri="${SECTION_EXT_URI}"><p14:sectionLst>${body}</p14:sectionLst></p:ext></p:extLst>`;
+  // `xmlns:p14` 声明在 sectionLst 上（PowerPoint 就是这么写的，根元素上不留 mc:Ignorable）
+  return `<p:ext uri="${SECTION_EXT_URI}"><p14:sectionLst xmlns:p14="${NS_P14}">${body}</p14:sectionLst></p:ext>`;
 }
 
 /** Section name + the slide index its boundary falls on (resolved after the slides are parsed) */

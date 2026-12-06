@@ -9,8 +9,11 @@ import {
   appXml,
   contentTypes,
   coreXml,
+  notesMasterRels,
+  notesMasterXml,
   notesSlideRels,
   notesSlideXml,
+  presPropsXml,
   presentationRels,
   presentationXml,
   rootRels,
@@ -19,7 +22,9 @@ import {
   slideMasterRels,
   slideMasterXml,
   slideLayoutIdBase,
+  tableStylesXml,
   themeXml,
+  viewPropsXml,
 } from './templates';
 import {
   MEDIA_POSTER_FALLBACK_ID,
@@ -365,15 +370,38 @@ export async function exportPptxLegacy(doc: SlideDoc): Promise<ToolResult<Uint8A
       .map((element) => elementXml(element, emptyRelMap))
       .join('');
 
+  // Slides with notes need extra notesSlide parts (+ one notes master), mirrored into [Content_Types].xml
+  const notesSlides = doc.slides
+    .map((slide, index) => ({ slide, number: index + 1 }))
+    .filter((entry) => Boolean(entry.slide.notes?.trim()));
+  const notesNumbers = notesSlides.map((entry) => entry.number);
+  const hasNotesMaster = notesSlides.length > 0;
+
   zip.file('_rels/.rels', rootRels());
   zip.file('docProps/core.xml', coreXml(doc.name || 'presentation'));
   zip.file('docProps/app.xml', appXml(doc.slides.length, doc.name || 'presentation'));
-  zip.file('ppt/presentation.xml', presentationXml(doc.slides.length, doc, masters.length));
-  zip.file('ppt/_rels/presentation.xml.rels', presentationRels(doc.slides.length, masters.length));
+  zip.file(
+    'ppt/presentation.xml',
+    presentationXml(doc.slides.length, doc, masters.length, hasNotesMaster),
+  );
+  zip.file(
+    'ppt/_rels/presentation.xml.rels',
+    presentationRels(doc.slides.length, masters.length, hasNotesMaster),
+  );
+  zip.file('ppt/presProps.xml', presPropsXml());
+  zip.file('ppt/viewProps.xml', viewPropsXml());
+  zip.file('ppt/tableStyles.xml', tableStylesXml());
   // 一母版一主题：多个母版共用 theme1.xml 时，PowerPoint 存盘会把它们复制成 theme1/theme2… 造成差异
   masters.forEach((_, index) => {
     zip.file(`ppt/theme/theme${index + 1}.xml`, themeXml(doc.theme));
   });
+  // 备注母版同样要独占一份主题，否则 PowerPoint 一样会拆包重写
+  if (hasNotesMaster) {
+    const notesThemeIndex = masters.length + 1;
+    zip.file(`ppt/theme/theme${notesThemeIndex}.xml`, themeXml(doc.theme));
+    zip.file('ppt/notesMasters/notesMaster1.xml', notesMasterXml());
+    zip.file('ppt/notesMasters/_rels/notesMaster1.xml.rels', notesMasterRels(notesThemeIndex));
+  }
 
   // 每套母版只认领自己名下的版式；`p:sldLayoutId/@id` 还要全篇唯一，所以起点随已写版式数递增
   const layoutsOfMaster = masters.map(() => [] as number[]);
@@ -427,13 +455,21 @@ export async function exportPptxLegacy(doc: SlideDoc): Promise<ToolResult<Uint8A
   }
 
   const layoutIndexById = new Map(layouts.map((layout, index) => [layout.id, index]));
-  // Slides with notes need extra notesSlide parts, mirrored into [Content_Types].xml
-  const notesSlides = doc.slides
-    .map((slide, index) => ({ slide, number: index + 1 }))
-    .filter((entry) => Boolean(entry.slide.notes?.trim()));
-  const notesNumbers = notesSlides.map((entry) => entry.number);
-  // [Content_Types].xml needs the notes count, so compute it before writing
-  zip.file('[Content_Types].xml', contentTypes(doc, layouts.length, masters.length, notesNumbers));
+  // 只声明包里真正写出的媒体扩展名：PowerPoint 另存会把没用到的 Default 全裁掉
+  const mediaExtensions = [
+    ...mediaEntries.map((entry) => entry.fileName),
+    ...[...iconEntries.values()].map((entry) => entry.fileName),
+  ].map((fileName) => fileName.split('.').pop() ?? '');
+  zip.file(
+    '[Content_Types].xml',
+    contentTypes(doc, layouts.length, masters.length, notesNumbers, {
+      notesMaster: hasNotesMaster,
+      presProps: true,
+      viewProps: true,
+      tableStyles: true,
+      mediaExtensions,
+    }),
+  );
 
   resetShapeIds();
   doc.slides.forEach((slide, index) => {
@@ -491,7 +527,7 @@ export async function exportPptxLegacy(doc: SlideDoc): Promise<ToolResult<Uint8A
     );
     zip.file(
       `ppt/notesSlides/_rels/notesSlide${entry.number}.xml.rels`,
-      notesSlideRels(entry.number),
+      notesSlideRels(entry.number, hasNotesMaster),
     );
   }
 

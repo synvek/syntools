@@ -177,19 +177,20 @@ export async function attachCommentsToPackage(
   zip.file(AUTHORS_PART, authorsXml(authors));
 
   const overrides = [{ part: `/${AUTHORS_PART}`, type: TYPE_COMMENT_AUTHORS }];
+  // 部件按"第几个带批注的幻灯片"顺序编号（comment1、comment2…），与 PowerPoint 存盘一致；
+  // 用页号命名（第 12 页 → comment12.xml）虽然合法，但一句"另存为"就会改名，逐部件对比全是噪声。
+  let partNumber = 0;
   for (const [slideIndex, list] of [...grouped.entries()].sort((a, b) => a[0] - b[0])) {
-    const number = slideIndex + 1;
-    zip.file(
-      `ppt/comments/comment${number}.xml`,
-      commentsXml(list, doc.slides[slideIndex], authorIds),
-    );
+    partNumber += 1;
+    const part = `ppt/comments/comment${partNumber}.xml`;
+    zip.file(part, commentsXml(list, doc.slides[slideIndex], authorIds));
     await addRelationship(
       zip,
-      `ppt/slides/slide${number}.xml`,
+      `ppt/slides/slide${slideIndex + 1}.xml`,
       REL_COMMENTS,
-      `../comments/comment${number}.xml`,
+      `../comments/comment${partNumber}.xml`,
     );
-    overrides.push({ part: `/ppt/comments/comment${number}.xml`, type: TYPE_COMMENTS });
+    overrides.push({ part: `/${part}`, type: TYPE_COMMENTS });
   }
   await addRelationship(zip, 'ppt/presentation.xml', REL_COMMENT_AUTHORS, 'commentAuthors.xml');
   await addContentTypeOverrides(zip, overrides);

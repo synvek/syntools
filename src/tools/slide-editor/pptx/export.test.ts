@@ -520,22 +520,40 @@ describe('节（p14:sectionLst）', () => {
     return doc;
   }
 
-  it('把节写进 presentation.xml 的 extLst，并补齐 p14 / mc 命名空间', async () => {
+  it('把节写进 presentation.xml 的 extLst，p14 命名空间就近声明（与 PowerPoint 存盘一致）', async () => {
     const result = await exportPptxLegacy(sectionedDoc());
     expect(result.ok).toBe(true);
     const zip = await JSZip.loadAsync((result as { ok: true; value: Uint8Array }).value);
     const xml = (await zip.file('ppt/presentation.xml')?.async('string')) ?? '';
 
-    expect(xml).toContain('xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main"');
-    expect(xml).toContain('mc:Ignorable="p14"');
-    expect(xml).toContain('<p14:sectionLst>');
+    expect(xml).toContain(
+      '<p14:sectionLst xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main">',
+    );
     expect(xml).toContain('name="引言"');
     expect(xml).toContain('name="正文 &amp; 结论"');
     // Each section references the p:sldId of its first slide (256 / 257)
     expect(xml).toContain('<p14:sldId id="256"/>');
     expect(xml).toContain('<p14:sldId id="257"/>');
     // p:extLst is the last child of p:presentation, so it must come after p:notesSz
-    expect(xml.indexOf('<p14:sectionLst>')).toBeGreaterThan(xml.indexOf('<p:notesSz'));
+    expect(xml.indexOf('<p14:sectionLst')).toBeGreaterThan(xml.indexOf('<p:notesSz'));
+  });
+
+  it('一节列出它包含的全部页（只写首页会让 PowerPoint 补回去）', async () => {
+    const doc = sectionedDoc();
+    doc.slides.push(createSlide());
+    doc.sections = [
+      { id: 'sec-a', name: 'A', startSlideId: doc.slides[0].id },
+      { id: 'sec-b', name: 'B', startSlideId: doc.slides[2].id },
+    ];
+    const result = await exportPptxLegacy(doc);
+    expect(result.ok).toBe(true);
+    const zip = await JSZip.loadAsync((result as { ok: true; value: Uint8Array }).value);
+    const xml = (await zip.file('ppt/presentation.xml')?.async('string')) ?? '';
+    // A 覆盖 256/257，B 覆盖 258
+    const first = xml.slice(xml.indexOf('name="A"'), xml.indexOf('name="B"'));
+    expect(first).toContain('<p14:sldId id="256"/>');
+    expect(first).toContain('<p14:sldId id="257"/>');
+    expect(xml.slice(xml.indexOf('name="B"'))).toContain('<p14:sldId id="258"/>');
   });
 
   it('有节时默认通道也走手写实现（pptxgenjs 不写扩展列表）', async () => {
@@ -543,14 +561,14 @@ describe('节（p14:sectionLst）', () => {
     expect(result.ok).toBe(true);
     const zip = await JSZip.loadAsync((result as { ok: true; value: Uint8Array }).value);
     const xml = (await zip.file('ppt/presentation.xml')?.async('string')) ?? '';
-    expect(xml).toContain('<p14:sectionLst>');
+    expect(xml).toContain('<p14:sectionLst');
   });
 
-  it('无节的文档不写 extLst，presentation.xml 与原来一致', async () => {
+  it('无节的文档不带分节扩展，但仍保留 PowerPoint 恒写的参考线扩展', async () => {
     const { zip } = await exported();
     const xml = (await zip.file('ppt/presentation.xml')?.async('string')) ?? '';
     expect(xml).not.toContain('sectionLst');
-    expect(xml).not.toContain('xmlns:p14');
+    expect(xml).toContain('p15:sldGuideLst');
   });
 });
 

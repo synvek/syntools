@@ -1,6 +1,6 @@
 import { pxToEmu } from '../../../core/drawing/geometry';
 import type { SlideDoc, SlideTheme } from '../model/types';
-import { sectionExtLstXml } from './sections';
+import { sectionExtXml } from './sections';
 
 /**
  * Hand-written OOXML output (no new dependencies): the fixed skeleton of the pptx package lives here.
@@ -47,6 +47,10 @@ export const SLIDE_TYPE = `${APP}.slide+xml`;
 export const THEME_TYPE = 'application/vnd.openxmlformats-officedocument.theme+xml';
 export const PRESENTATION_TYPE = `${APP}.presentation.main+xml`;
 export const NOTES_SLIDE_TYPE = `${APP}.notesSlide+xml`;
+export const NOTES_MASTER_TYPE = `${APP}.notesMaster+xml`;
+export const PRES_PROPS_TYPE = `${APP}.presProps+xml`;
+export const VIEW_PROPS_TYPE = `${APP}.viewProps+xml`;
+export const TABLE_STYLES_TYPE = `${APP}.tableStyles+xml`;
 export const CORE_PROPERTIES_TYPE = 'application/vnd.openxmlformats-package.core-properties+xml';
 export const EXTENDED_PROPERTIES_TYPE =
   'application/vnd.openxmlformats-officedocument.extended-properties+xml';
@@ -106,14 +110,161 @@ export function notesSlideXml(text: string): string {
   ].join('');
 }
 
-/** Rels of the notes part: must point back to the owning slide */
-export function notesSlideRels(slideNumber: number): string {
+/**
+ * Rels of the notes part: back to the owning slide, and to the notes master when the package has one
+ * (PowerPoint 靠这条关系把备注页挂到备注母版上；缺了它另存时每页都会被补一条)。
+ */
+export function notesSlideRels(slideNumber: number, hasNotesMaster = false): string {
+  const lines = [XML_DECLARATION, `<Relationships xmlns="${XMLNS.packageRelationships}">`];
+  const slideId = hasNotesMaster ? 'rId2' : 'rId1';
+  if (hasNotesMaster) {
+    lines.push(
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster" Target="../notesMasters/notesMaster1.xml"/>',
+    );
+  }
+  lines.push(
+    `<Relationship Id="${slideId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="../slides/slide${slideNumber}.xml"/>`,
+  );
+  lines.push('</Relationships>');
+  return lines.join('');
+}
+
+/** Which optional skeleton parts this package actually carries */
+export interface SkeletonParts {
+  notesMaster?: boolean;
+  presProps?: boolean;
+  viewProps?: boolean;
+  tableStyles?: boolean;
+  /**
+   * 实际写进包的媒体扩展名。给了就只声明这些 `Default`（PowerPoint 存盘会把没用到的裁掉，
+   * 全量声明在逐部件对比里是纯噪声）；不给则保持全量，兼容不关心媒体的调用方。
+   */
+  mediaExtensions?: string[];
+}
+
+/**
+ * Notes master (`ppt/notesMasters/notesMaster1.xml`).
+ *
+ * 备注页可以没有母版就打开，但 PowerPoint 会在存盘时自己造一个（连同再造一份主题），
+ * 逐部件对比因此永远对不上。CT_NotesMaster 的顺序是 cSld → clrMap → notesStyle? → extLst?；
+ * 母版里的 body 占位符 `idx="1"` 要和 `notesSlideXml` 的 body 对上，否则备注文字不继承版式。
+ */
+export function notesMasterXml(): string {
+  const levels = Array.from({ length: 9 }, (_, index) => {
+    const level = index + 1;
+    return [
+      `<a:lvl${level}pPr marL="${457200 * index}" algn="l" defTabSz="914400" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1">`,
+      '<a:defRPr sz="1200" kern="1200">',
+      '<a:solidFill><a:schemeClr val="tx1"/></a:solidFill>',
+      '<a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/>',
+      '</a:defRPr>',
+      `</a:lvl${level}pPr>`,
+    ].join('');
+  }).join('');
+  return [
+    XML_DECLARATION,
+    `<p:notesMaster xmlns:a="${XMLNS.drawingml}" xmlns:r="${XMLNS.relationships}" xmlns:p="${XMLNS.presentationml}">`,
+    '<p:cSld>',
+    '<p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg>',
+    '<p:spTree>',
+    '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>',
+    '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>',
+    // 幻灯片缩略图占位符（无文本，所以不带 txBody）
+    '<p:sp>',
+    '<p:nvSpPr><p:cNvPr id="2" name="Slide Image Placeholder 1"/>',
+    '<p:cNvSpPr><a:spLocks noGrp="1" noRot="1" noChangeAspect="1"/></p:cNvSpPr>',
+    '<p:nvPr><p:ph type="sldImg"/></p:nvPr></p:nvSpPr>',
+    '<p:spPr><a:xfrm><a:off x="381000" y="685800"/><a:ext cx="6096000" cy="3429000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>',
+    '</p:sp>',
+    // 备注正文占位符：idx=1 与 notesSlide 的 body idx 对应
+    '<p:sp>',
+    '<p:nvSpPr><p:cNvPr id="3" name="Notes Placeholder 2"/>',
+    '<p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr>',
+    '<p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr>',
+    '<p:spPr><a:xfrm><a:off x="381000" y="4343400"/><a:ext cx="6096000" cy="2857500"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>',
+    '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody>',
+    '</p:sp>',
+    '</p:spTree>',
+    '</p:cSld>',
+    '<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>',
+    `<p:notesStyle>${levels}</p:notesStyle>`,
+    '</p:notesMaster>',
+  ].join('');
+}
+
+/** Rels of the notes master: its own theme part (a theme may not be shared between masters) */
+export function notesMasterRels(themeIndex = 1): string {
   return [
     XML_DECLARATION,
     `<Relationships xmlns="${XMLNS.packageRelationships}">`,
-    `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="../slides/slide${slideNumber}.xml"/>`,
+    `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme${Math.max(1, themeIndex)}.xml"/>`,
     '</Relationships>',
   ].join('');
+}
+
+/**
+ * `ppt/presProps.xml`：PowerPoint 每次存盘都会带上这三个扩展（放弃图片编辑数据 / 默认 DPI / 图表引用方式），
+ * 内容本身不参与渲染，但部件缺失时它会在另存时补一个，造成逐部件差异。
+ */
+export function presPropsXml(): string {
+  return [
+    XML_DECLARATION,
+    `<p:presentationPr xmlns:a="${XMLNS.drawingml}" xmlns:r="${XMLNS.relationships}" xmlns:p="${XMLNS.presentationml}">`,
+    '<p:extLst>',
+    '<p:ext uri="{E76CE94A-603C-4142-B9EB-6D1370010A27}">',
+    `<p14:discardImageEditData xmlns:p14="${XMLNS.presentationml2010}" val="0"/>`,
+    '</p:ext>',
+    '<p:ext uri="{D31A062A-798A-4329-ABDD-BBA856620510}">',
+    `<p14:defaultImageDpi xmlns:p14="${XMLNS.presentationml2010}" val="220"/>`,
+    '</p:ext>',
+    '<p:ext uri="{FD5EFAAD-0ECE-453E-9831-46B23BE46B34}">',
+    '<p15:chartTrackingRefBased xmlns:p15="http://schemas.microsoft.com/office/powerpoint/2012/main" val="0"/>',
+    '</p:ext>',
+    '</p:extLst>',
+    '</p:presentationPr>',
+  ].join('');
+}
+
+/** `ppt/viewProps.xml`：编辑视图状态（缩放/网格），纯 UI 数据，缺了 PowerPoint 也会补一个 */
+export function viewPropsXml(): string {
+  return [
+    XML_DECLARATION,
+    `<p:viewPr xmlns:a="${XMLNS.drawingml}" xmlns:r="${XMLNS.relationships}" xmlns:p="${XMLNS.presentationml}">`,
+    '<p:normalViewPr><p:restoredLeft sz="15611"/><p:restoredTop sz="94610"/></p:normalViewPr>',
+    '<p:slideViewPr><p:cSldViewPr snapToGrid="0" snapToObjects="1">',
+    '<p:cViewPr varScale="1"><p:scale><a:sx n="100" d="100"/><a:sy n="100" d="100"/></p:scale><p:origin x="0" y="0"/></p:cViewPr>',
+    '<p:guideLst/></p:cSldViewPr></p:slideViewPr>',
+    '<p:notesTextViewPr><p:cViewPr><p:scale><a:sx n="1" d="1"/><a:sy n="1" d="1"/></p:scale><p:origin x="0" y="0"/></p:cViewPr></p:notesTextViewPr>',
+    '<p:gridSpacing cx="76200" cy="76200"/>',
+    '</p:viewPr>',
+  ].join('');
+}
+
+/** `ppt/tableStyles.xml`：表格样式表；`def` 指向 Office 默认样式，空表即可（PowerPoint 也只写这一行） */
+export function tableStylesXml(): string {
+  return [
+    XML_DECLARATION,
+    `<a:tblStyleLst xmlns:a="${XMLNS.drawingml}" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>`,
+  ].join('');
+}
+
+/**
+ * `p:defaultTextStyle`：文档级默认段落/字符样式。schema 里可选，但 PowerPoint 每次存盘都会补上，
+ * 不写的话 round-trip 一定多出这一整段。
+ */
+export function defaultTextStyleXml(): string {
+  const levels = Array.from({ length: 9 }, (_, index) => {
+    const level = index + 1;
+    return [
+      `<a:lvl${level}pPr marL="${457200 * index}" algn="l" defTabSz="914400" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1">`,
+      '<a:defRPr sz="1800" kern="1200">',
+      '<a:solidFill><a:schemeClr val="tx1"/></a:solidFill>',
+      '<a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/>',
+      '</a:defRPr>',
+      `</a:lvl${level}pPr>`,
+    ].join('');
+  }).join('');
+  return `<p:defaultTextStyle><a:defPPr><a:defRPr lang="en-CN"/></a:defPPr>${levels}</p:defaultTextStyle>`;
 }
 
 export function contentTypes(
@@ -121,9 +272,19 @@ export function contentTypes(
   layoutCount = 1,
   masterCount = 1,
   notesSlideNumbers: number[] = [],
+  extras: SkeletonParts = {},
 ): string {
+  const only = extras.mediaExtensions
+    ? new Set(
+        extras.mediaExtensions
+          .map((ext) => ext.toLowerCase())
+          .filter((ext) => ext !== 'rels' && ext !== 'xml'),
+      )
+    : undefined;
   const extensions = new Set<string>(
-    Object.keys(CONTENT_TYPE_DEFAULTS).filter((k) => k !== 'rels' && k !== 'xml'),
+    Object.keys(CONTENT_TYPE_DEFAULTS).filter(
+      (k) => k !== 'rels' && k !== 'xml' && (!only || only.has(k)),
+    ),
   );
   const parts = [
     XML_DECLARATION,
@@ -135,8 +296,9 @@ export function contentTypes(
     parts.push(`<Default Extension="${ext}" ContentType="${CONTENT_TYPE_DEFAULTS[ext]}"/>`);
   }
   parts.push(`<Override PartName="/ppt/presentation.xml" ContentType="${PRESENTATION_TYPE}"/>`);
-  // 主题是"一母版一份"：多套母版共用一个主题部件时，PowerPoint 存盘会把它们拆成 theme1/theme2…
-  for (let index = 0; index < Math.max(1, masterCount); index += 1) {
+  // 主题是"一母版一份"：多套母版（或备注母版）共用一个主题部件时，PowerPoint 存盘会把它们拆成 theme1/theme2…
+  const themeCount = Math.max(1, masterCount) + (extras.notesMaster ? 1 : 0);
+  for (let index = 0; index < themeCount; index += 1) {
     parts.push(
       `<Override PartName="/ppt/theme/theme${index + 1}.xml" ContentType="${THEME_TYPE}"/>`,
     );
@@ -161,6 +323,20 @@ export function contentTypes(
       `<Override PartName="/ppt/notesSlides/notesSlide${number}.xml" ContentType="${NOTES_SLIDE_TYPE}"/>`,
     );
   }
+  if (extras.notesMaster) {
+    parts.push(
+      `<Override PartName="/ppt/notesMasters/notesMaster1.xml" ContentType="${NOTES_MASTER_TYPE}"/>`,
+    );
+  }
+  if (extras.presProps) {
+    parts.push(`<Override PartName="/ppt/presProps.xml" ContentType="${PRES_PROPS_TYPE}"/>`);
+  }
+  if (extras.viewProps) {
+    parts.push(`<Override PartName="/ppt/viewProps.xml" ContentType="${VIEW_PROPS_TYPE}"/>`);
+  }
+  if (extras.tableStyles) {
+    parts.push(`<Override PartName="/ppt/tableStyles.xml" ContentType="${TABLE_STYLES_TYPE}"/>`);
+  }
   // docProps 不声明时落回 Default 的 `application/xml`，PowerPoint 会当成"非文档属性部件"重写
   parts.push(`<Override PartName="/docProps/core.xml" ContentType="${CORE_PROPERTIES_TYPE}"/>`);
   parts.push(`<Override PartName="/docProps/app.xml" ContentType="${EXTENDED_PROPERTIES_TYPE}"/>`);
@@ -168,35 +344,48 @@ export function contentTypes(
   return parts.join('');
 }
 
-export function presentationXml(slideCount: number, doc: SlideDoc, masterCount = 1): string {
+export function presentationXml(
+  slideCount: number,
+  doc: SlideDoc,
+  masterCount = 1,
+  hasNotesMaster = false,
+): string {
   const masters = Math.max(1, masterCount);
   // One id per slide, shared by `p:sldIdLst` and the section list (they must reference the same ids)
   const slideIds = Array.from({ length: slideCount }, (_, index) => 256 + index);
-  // Sections (P2-S6): `p:extLst` is the last child of `p:presentation`, so it goes after `p:notesSz`
-  const sectionExt = sectionExtLstXml(doc, slideIds);
-  const sectionNs = sectionExt
-    ? ` xmlns:mc="${XMLNS.markupCompatibility}" xmlns:p14="${XMLNS.presentationml2010}" mc:Ignorable="p14"`
-    : '';
+  // Sections (P2-S6): `p:extLst` is the last child of `p:presentation`, so it goes after `p:notesSz`.
+  // PowerPoint 每次存盘都会带一条空的参考线扩展，扩展列表因此始终存在（分节 ext 排在它前面）。
+  const extLst = `<p:extLst>${sectionExtXml(doc, slideIds)}${SLIDE_GUIDES_EXT}</p:extLst>`;
   return [
     XML_DECLARATION,
-    `<p:presentation xmlns:a="${XMLNS.drawingml}" xmlns:r="${XMLNS.relationships}" xmlns:p="${XMLNS.presentationml}"${sectionNs} saveSubsetFonts="true">`,
+    `<p:presentation xmlns:a="${XMLNS.drawingml}" xmlns:r="${XMLNS.relationships}" xmlns:p="${XMLNS.presentationml}" saveSubsetFonts="1">`,
     '<p:sldMasterIdLst>',
     Array.from(
       { length: masters },
       (_, index) => `<p:sldMasterId id="${SLD_ID_BASE + index}" r:id="rId${index + 1}"/>`,
     ).join(''),
     '</p:sldMasterIdLst>',
+    // CT_Presentation 顺序：sldMasterIdLst → notesMasterIdLst → sldIdLst
+    hasNotesMaster
+      ? `<p:notesMasterIdLst><p:notesMasterId r:id="rId${masters + slideCount + 1}"/></p:notesMasterIdLst>`
+      : '',
     '<p:sldIdLst>',
     slideIds.map((id, index) => `<p:sldId id="${id}" r:id="rId${masters + 1 + index}"/>`).join(''),
     '</p:sldIdLst>',
     `<p:sldSz cx="${pxToEmu(doc.width)}" cy="${pxToEmu(doc.height)}"/>`,
     '<p:notesSz cx="6858000" cy="9144000"/>',
-    sectionExt,
+    // CT_Presentation 顺序：… notesSz → defaultTextStyle → extLst
+    defaultTextStyleXml(),
+    extLst,
     '</p:presentation>',
   ].join('');
 }
 
-export function presentationRels(slideCount: number, masterCount = 1): string {
+export function presentationRels(
+  slideCount: number,
+  masterCount = 1,
+  hasNotesMaster = false,
+): string {
   const masters = Math.max(1, masterCount);
   const lines = [
     XML_DECLARATION,
@@ -212,9 +401,30 @@ export function presentationRels(slideCount: number, masterCount = 1): string {
       `<Relationship Id="rId${masters + 1 + index}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide${index + 1}.xml"/>`,
     );
   }
+  // 备注母版必须紧跟幻灯片关系（`presentationXml` 的 notesMasterId 用的就是这个 rId）
+  if (hasNotesMaster) {
+    lines.push(
+      `<Relationship Id="rId${masters + slideCount + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster" Target="notesMasters/notesMaster1.xml"/>`,
+    );
+  }
+  let next = masters + slideCount + (hasNotesMaster ? 1 : 0) + 1;
+  for (const [type, target] of [
+    ['viewProps', 'viewProps.xml'],
+    ['presProps', 'presProps.xml'],
+    ['tableStyles', 'tableStyles.xml'],
+  ] as const) {
+    lines.push(
+      `<Relationship Id="rId${next}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${type}" Target="${target}"/>`,
+    );
+    next += 1;
+  }
   lines.push('</Relationships>');
   return lines.join('');
 }
+
+/** PowerPoint 恒写的空参考线扩展（`p15:sldGuideLst`），没有它另存后必多一段 */
+const SLIDE_GUIDES_EXT =
+  '<p:ext uri="{EFAFB233-063F-42B5-8137-9DF3F51BA10A}"><p15:sldGuideLst xmlns:p15="http://schemas.microsoft.com/office/powerpoint/2012/main"/></p:ext>';
 
 /** `p:sldMasterId/@id` / `p:sldLayoutId/@id` 的下界（ST_SlideMasterId / ST_SlideLayoutId） */
 export const SLD_ID_BASE = 2147483648;
