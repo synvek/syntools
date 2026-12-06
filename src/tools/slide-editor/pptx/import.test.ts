@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest';
-import { createDoc, createShapeElement, createSlide, createTextElement } from '../model/factory';
-import type { ShapeElement, TextElement } from '../model/types';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  createDoc,
+  createImageElement,
+  createShapeElement,
+  createSlide,
+  createTextElement,
+} from '../model/factory';
+import type { MediaAsset, ShapeElement, TextElement } from '../model/types';
 import { exportPptx } from './export';
 import { importPptxFile, percentAttr } from './import';
 import { parseXml } from './xml';
@@ -10,6 +16,10 @@ import { parseXml } from './xml';
  * (`src/tools/baseline/roundtrip.test.ts`, sample `slide/shadow-transform`): the writer emitted
  * `a:outerShdw` but the reader never produced a `shadow`, so a shadow silently vanished on re-import.
  */
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const fileOf = (bytes: Uint8Array, name: string): File => {
   const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
@@ -123,5 +133,47 @@ describe('M2-2 图片光照百分比解析', () => {
     expect(percentAttr(node, 'bright')).toBeUndefined();
     const [bad] = parseXml('<a:lum bright="abc" xmlns:a="x"/>');
     expect(percentAttr(bad, 'bright')).toBeUndefined();
+  });
+});
+
+/**
+ * 回归：导入在 Worker 里跑（`pptx/import.worker.ts`），Worker 没有 `HTMLImageElement`。
+ * 早期 `measureImageSize` 只认 `Image`，于是每张图解码失败、整份 deck 的图片全变成占位框，
+ * 保真报告还会报 "image" 不支持（`samples/pptx-03-media.pptx` 的现场）。
+ */
+describe('导入：Worker 内解码图片', () => {
+  it('没有 HTMLImageElement 时改用 createImageBitmap，图片不会退化成占位框', async () => {
+    // 1×1 透明 PNG
+    const png = Uint8Array.from(
+      atob(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8AAAwAB/AF+p0hRAAAAAElFTkSuQmCC',
+      ),
+      (char) => char.charCodeAt(0),
+    );
+    const doc = createDoc('worker-image');
+    const media: MediaAsset = {
+      id: 'media-worker',
+      mime: 'image/png',
+      width: 1,
+      height: 1,
+      bytes: png,
+      kind: 'image',
+    };
+    doc.media[media.id] = media;
+    doc.slides[0].elements = [createImageElement(doc, media)];
+
+    const exported = await exportPptx(doc);
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) return;
+
+    vi.stubGlobal('Image', undefined);
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 1, height: 1, close() {} }));
+
+    const imported = await importPptxFile(fileOf(exported.value, 'worker-image.pptx'));
+    expect(imported.ok).toBe(true);
+    if (!imported.ok) return;
+
+    expect(imported.value.doc.slides[0].elements[0]?.type).toBe('image');
+    expect(imported.value.report.skipped).not.toContain('image');
   });
 });

@@ -1,8 +1,9 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@/core/components/Icon';
 import { sectionRanges } from '../model/sections';
-import { renderThumbnail } from '../render/thumbnail';
+import { onImageDecoded } from '../render/imageCache';
+import { invalidateThumbnails, renderThumbnail } from '../render/thumbnail';
 import { useSlideStore } from '../store';
 import { SlideContextMenu, type SlideContextTarget } from './SlideContextMenu';
 
@@ -22,8 +23,24 @@ export function ThumbnailRail() {
   const [menu, setMenu] = useState<SlideContextTarget | null>(null);
   /** Collapsed sections (UI-only state: a collapsed run must not hide anything on reload) */
   const [collapsed, setCollapsed] = useState<string[]>([]);
+  /** Bumped when a bitmap decodes late, so the cached dataURLs are rasterized again with the image */
+  const [imageEpoch, setImageEpoch] = useState(0);
 
-  const thumbs = useMemo(() => doc.slides.map((slide) => renderThumbnail(doc, slide, 200)), [doc]);
+  useEffect(
+    () =>
+      onImageDecoded(() => {
+        // The decoded bitmap arrived after the thumbnail was rasterized: drop the stale dataURLs
+        invalidateThumbnails();
+        setImageEpoch((epoch) => epoch + 1);
+      }),
+    [],
+  );
+
+  const thumbs = useMemo(() => {
+    // `imageEpoch` only exists to re-rasterize: a bitmap decoded after the first draw must repaint
+    void imageEpoch;
+    return doc.slides.map((slide) => renderThumbnail(doc, slide, 200));
+  }, [doc, imageEpoch]);
   // Sections group the rail; a single section covering everything carries no information, so the
   // rail stays flat until a second section exists (P2-S6)
   const ranges = useMemo(() => sectionRanges(doc.sections, doc.slides), [doc.sections, doc.slides]);

@@ -210,11 +210,17 @@ export async function createMediaFromBytes(
  */
 const DECODE_TIMEOUT_MS = 5_000;
 
-/** Read an image's intrinsic size; returns null on failure (e.g. WMF/EMF the browser can't decode) */
+/**
+ * Read an image's intrinsic size; returns null on failure (e.g. WMF/EMF the browser can't decode).
+ *
+ * Import runs in a Worker (`pptx/import.worker.ts`), where there is no `HTMLImageElement`; without the
+ * `createImageBitmap` fallback every picture would fail to measure and be degraded to a placeholder
+ * box. `createImageBitmap` decodes the Blob off the main thread with the same timeout guarantee.
+ */
 export async function measureImageSize(
   asset: MediaAsset,
 ): Promise<{ width: number; height: number } | null> {
-  if (typeof Image === 'undefined') return null;
+  if (typeof Image === 'undefined') return await measureImageSizeInWorker(asset);
   const url = getMediaUrl(asset);
   if (!url) return null;
   return await new Promise((resolve) => {
@@ -230,6 +236,39 @@ export async function measureImageSize(
     image.onload = () => finish({ width: image.naturalWidth, height: image.naturalHeight });
     image.onerror = () => finish(null);
     image.src = url;
+  });
+}
+
+/** Worker fallback for `measureImageSize`: decode the bytes directly, no DOM image element needed */
+async function measureImageSizeInWorker(
+  asset: MediaAsset,
+): Promise<{ width: number; height: number } | null> {
+  const bytes = asset.bytes;
+  if (typeof createImageBitmap !== 'function' || !bytes) return null;
+  return await new Promise((resolve) => {
+    let settled = false;
+    const finish = (size: { width: number; height: number } | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(size);
+    };
+    const timer = setTimeout(() => finish(null), DECODE_TIMEOUT_MS);
+    let decoding: Promise<ImageBitmap>;
+    try {
+      decoding = createImageBitmap(new Blob([bytes], { type: asset.mime }));
+    } catch {
+      finish(null);
+      return;
+    }
+    void decoding.then(
+      (bitmap) => {
+        const size = { width: bitmap.width, height: bitmap.height };
+        bitmap.close();
+        finish(size);
+      },
+      () => finish(null),
+    );
   });
 }
 

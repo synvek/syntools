@@ -119,27 +119,40 @@ function applyFill(
   if (fill.type === 'image') {
     const asset = media?.[fill.mediaId];
     // A picture fill whose asset is missing stays empty (noFill) instead of showing a red box
-    const image = asset && onImageReady ? acquireImage(asset, onImageReady) : undefined;
+    if (!asset || !onImageReady) {
+      node.fillPriority('color');
+      node.fill(undefined);
+      return;
+    }
+    const paint = (image?: HTMLImageElement) => {
+      if (!image) return;
+      node.fillPriority('pattern');
+      node.fillPatternImage(image);
+      if (fill.mode === 'tile') {
+        const scale = Math.max(1, fill.scale ?? 100) / 100;
+        node.fillPatternRepeat('repeat');
+        node.fillPatternScale({ x: scale, y: scale });
+      } else {
+        // Stretch = one tile scaled to the box, cropped at the edges (`fillPatternOffset` centres it,
+        // matching a:stretch/a:fillRect which always fills from the top-left of the shape)
+        const scaleX = width / Math.max(1, image.naturalWidth);
+        const scaleY = height / Math.max(1, image.naturalHeight);
+        node.fillPatternRepeat('repeat');
+        node.fillPatternScale({ x: scaleX, y: scaleY });
+      }
+      if (fill.alpha !== undefined) node.opacity(Math.min(1, Math.max(0, fill.alpha)));
+    };
+    const image = acquireImage(asset, (decoded) => {
+      // Decoded after the node was built: paint the fill now and let the caller redraw
+      paint(decoded);
+      onImageReady();
+    });
     if (!image) {
       node.fillPriority('color');
       node.fill(undefined);
       return;
     }
-    node.fillPriority('pattern');
-    node.fillPatternImage(image);
-    if (fill.mode === 'tile') {
-      const scale = Math.max(1, fill.scale ?? 100) / 100;
-      node.fillPatternRepeat('repeat');
-      node.fillPatternScale({ x: scale, y: scale });
-    } else {
-      // Stretch = one tile scaled to the box, cropped at the edges (`fillPatternOffset` centres it,
-      // matching a:stretch/a:fillRect which always fills from the top-left of the shape)
-      const scaleX = width / Math.max(1, image.naturalWidth);
-      const scaleY = height / Math.max(1, image.naturalHeight);
-      node.fillPatternRepeat('repeat');
-      node.fillPatternScale({ x: scaleX, y: scaleY });
-    }
-    if (fill.alpha !== undefined) node.opacity(Math.min(1, Math.max(0, fill.alpha)));
+    paint(image);
     return;
   }
   node.fillPriority('color');
@@ -712,15 +725,21 @@ function addMediaPlaceholder(
     group.add(new Konva.Rect({ width, height, fill: '#0F172A', cornerRadius: 4 }));
     const poster = element.posterMediaId ? ctx.media[element.posterMediaId] : undefined;
     if (poster) {
-      group.add(
-        new Konva.Image({
-          width,
-          height,
-          image: acquireImage(poster, ctx.onImageReady),
-          cornerRadius: 4,
-          opacity: 0.9,
+      const posterNode = new Konva.Image({
+        width,
+        height,
+        image: undefined,
+        cornerRadius: 4,
+        opacity: 0.9,
+      });
+      // The cover frame can arrive after the card is built (worker import never blocks on decoding)
+      posterNode.image(
+        acquireImage(poster, (decoded) => {
+          if (decoded) posterNode.image(decoded);
+          ctx.onImageReady();
         }),
       );
+      group.add(posterNode);
     }
     const radius = Math.min(width, height) * 0.16;
     group.add(
@@ -877,8 +896,10 @@ export function createElementNode(element: SlideElement, ctx: RenderContext): Ko
       });
       if (asset) {
         node.image(
-          acquireImage(asset, () => {
-            // Re-cache first, then ask for the redraw — the reverse order waits for the next frame
+          acquireImage(asset, (decoded) => {
+            // The bitmap was decoded after this node was built: attach it before re-caching, or the
+            // raster would be taken from an empty image (worker import decodes off the main thread)
+            if (decoded) node.image(decoded);
             if (hasImageAdjust(element.adjust) || softEdgeRadius(softEdge) > 0) {
               refreshImageRaster(node, element);
             }
@@ -1082,7 +1103,10 @@ export function patchElementNode(
     const imageNode = node.findOne('Image') as Konva.Image | undefined;
     const asset = ctx.media[element.mediaId];
     if (imageNode && asset) {
-      const image = acquireImage(asset, ctx.onImageReady);
+      const image = acquireImage(asset, (decoded) => {
+        if (decoded) imageNode.image(decoded);
+        ctx.onImageReady();
+      });
       if (image && imageNode.image() !== image) imageNode.image(image);
       imageNode.width(element.width);
       imageNode.height(element.height);

@@ -19,6 +19,23 @@ interface DecodedImage {
 const images = new Map<string, DecodedImage>();
 const failed = new Map<string, AssetBytes>();
 
+/**
+ * Fired when a bitmap finished decoding. Thumbnails rasterize synchronously, so an image that arrives
+ * later would otherwise stay missing from the cached dataURL until the document changes.
+ */
+const decodeListeners = new Set<() => void>();
+
+export function onImageDecoded(listener: () => void): () => void {
+  decodeListeners.add(listener);
+  return () => {
+    decodeListeners.delete(listener);
+  };
+}
+
+function notifyDecoded(): void {
+  for (const listener of decodeListeners) listener();
+}
+
 export function getCachedImage(asset: MediaAsset): HTMLImageElement | undefined {
   const cached = images.get(asset.id);
   if (cached && cached.bytes === asset.bytes) return cached.image;
@@ -41,8 +58,15 @@ export function getCachedImage(asset: MediaAsset): HTMLImageElement | undefined 
   return undefined;
 }
 
-/** For Konva.Image: return the decoded image and register a decode-complete callback */
-export function acquireImage(asset: MediaAsset, onReady: () => void): HTMLImageElement | undefined {
+/**
+ * For Konva.Image / picture fill: return the decoded image when it is already cached, otherwise start
+ * decoding and hand the bitmap to `onReady` — the node was created without one, so the callback has to
+ * attach it (a redraw alone would keep painting an empty image).
+ */
+export function acquireImage(
+  asset: MediaAsset,
+  onReady: (image?: HTMLImageElement) => void,
+): HTMLImageElement | undefined {
   const cached = getCachedImage(asset);
   if (cached) return cached;
   const url = getMediaUrl(asset);
@@ -50,11 +74,12 @@ export function acquireImage(asset: MediaAsset, onReady: () => void): HTMLImageE
   const image = new Image();
   image.onload = () => {
     images.set(asset.id, { image, bytes: asset.bytes });
-    onReady();
+    notifyDecoded();
+    onReady(image);
   };
   image.onerror = () => {
     failed.set(asset.id, asset.bytes);
-    onReady();
+    onReady(undefined);
   };
   image.src = url;
   return undefined;

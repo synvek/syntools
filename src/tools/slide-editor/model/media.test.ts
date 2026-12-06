@@ -88,6 +88,32 @@ describe('measureImageSize', () => {
   it('skips decoding entirely when there is no url to decode', async () => {
     await expect(measureImageSize(asset({ bytes: undefined, url: undefined }))).resolves.toBeNull();
   });
+
+  it('decodes with createImageBitmap where HTMLImageElement is missing (import worker)', async () => {
+    // Worker：没有 `Image`，只能靠 createImageBitmap；否则每张图都会被降级成占位框
+    vi.stubGlobal('Image', undefined);
+    const close = vi.fn();
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 64, height: 32, close }));
+
+    await expect(measureImageSize(asset())).resolves.toEqual({ width: 64, height: 32 });
+    expect(close).toHaveBeenCalled();
+  });
+
+  it('resolves null in the worker when createImageBitmap cannot decode the bytes', async () => {
+    vi.stubGlobal('Image', undefined);
+    vi.stubGlobal('createImageBitmap', async () => {
+      throw new Error('unsupported');
+    });
+
+    await expect(measureImageSize(asset())).resolves.toBeNull();
+  });
+
+  it('resolves null in the worker when neither decoder exists', async () => {
+    vi.stubGlobal('Image', undefined);
+    vi.stubGlobal('createImageBitmap', undefined);
+
+    await expect(measureImageSize(asset())).resolves.toBeNull();
+  });
 });
 
 describe('media type detection', () => {
