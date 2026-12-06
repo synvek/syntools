@@ -492,9 +492,10 @@ async function parseShape(
     return image;
   }
   if (body && geometry.kind === 'rect' && !fill && !stroke) {
-    // A rounded text box is written as prstGeom roundRect + adj1, so the corner radius has to be
-    // reconstructed from the adjustment value (adj1 is a fraction of the shorter side)
-    const roundRadius = geometry.prst === 'roundRect' ? (geometry.adj?.adj1 ?? 0.167) : 0;
+    // A rounded text box is written as prstGeom roundRect + adj, so the corner radius has to be
+    // reconstructed from the adjustment value (a fraction of the shorter side); `adj1` is the legacy id
+    const roundRadius =
+      geometry.prst === 'roundRect' ? (geometry.adj?.adj ?? geometry.adj?.adj1 ?? 0.167) : 0;
     const cornerRadius =
       roundRadius > 0 ? Math.round(roundRadius * Math.min(base.width, base.height)) : 0;
     element = {
@@ -579,7 +580,9 @@ async function parsePicture(
   const softEdge = parseSoftEdge(spPr);
   const innerShadow = parseInnerShadow(spPr, palette);
   const pictureGeom = parseShapeGeometry(spPr);
-  const roundAdj = pictureGeom.prst === 'roundRect' ? (pictureGeom.adj?.adj1 ?? 0.167) : 0;
+  // `adj` 是 roundRect 的正式手柄名，`adj1` 是我们早期写错的（旧文件仍要读得回来）
+  const roundAdj =
+    pictureGeom.prst === 'roundRect' ? (pictureGeom.adj?.adj ?? pictureGeom.adj?.adj1 ?? 0.167) : 0;
   const cornerRadius =
     roundAdj > 0 ? Math.round(roundAdj * Math.min(emuPx(xfrm?.width), emuPx(xfrm?.height))) : 0;
 

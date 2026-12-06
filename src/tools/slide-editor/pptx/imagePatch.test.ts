@@ -99,8 +99,10 @@ describe('图片属性往返 · 默认通道（pptxgenjs + p:pic 补丁）', () 
     const xml = await slideXmlOf(exported.value);
     expect(xml).toContain('<a:srcRect l="10000" t="20000" r="5000" b="0"/>');
     expect(xml).toContain('<a:lum bright="20%" contrast="-10%"/>');
-    // 10 / min(200,100) = 0.1 → adj1 10000（千分之一百分比）
+    // 10 / min(200,100) = 0.1 → val 10000；手柄名必须是 roundRect 的 `adj`（写成 `adj1` 会让
+    // PowerPoint 判这份 p:pic 不合规、修复整包并丢掉紧邻的兄弟元素）
     expect(xml).toContain('<a:prstGeom prst="roundRect">');
+    expect(xml).toContain('<a:gd name="adj" fmla="val 10000"/>');
     expect(xml).toContain('<a:ln');
     expect(xml).toContain('<a:outerShdw');
     expect(xml).toContain('<a:glow rad=');

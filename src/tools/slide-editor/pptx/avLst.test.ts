@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { parseShapeGeometry } from '../../../core/drawing/drawingml';
 import { resolvePresetGeometry } from '../../../core/drawing/shapeDefs';
 import { createDoc, createLineElement, createShapeElement } from '../model/factory';
 import type { LineElement, ShapeElement, SlideDoc } from '../model/types';
 import { exportPptxLegacy } from './export';
 import { importPptxFile } from './import';
+import { parseXml } from './xml';
 import { slideXml } from './write';
 
 function adjustedDoc(): SlideDoc {
@@ -31,7 +33,8 @@ describe('形状调整值与连接线 OOXML 往返', () => {
   it('导出写入 avLst、箭头与连接点', () => {
     const doc = adjustedDoc();
     const xml = slideXml(doc.slides[0].elements, new Map());
-    expect(xml).toContain('<a:gd name="adj1" fmla="val 40000"/>');
+    // roundRect 的手柄名是 adj（写 adj1 会让 PowerPoint 修复整包），箭头仍是 adj1/adj2
+    expect(xml).toContain('<a:gd name="adj" fmla="val 40000"/>');
     expect(xml).toContain('<a:headEnd type="triangle"/>');
     expect(xml).toContain('<a:tailEnd type="arrow"/>');
     expect(xml).toMatch(/<a:stCxn id="\d+" idx="2"\/>/);
@@ -53,7 +56,7 @@ describe('形状调整值与连接线 OOXML 往返', () => {
       (element) => element.type === 'shape' && element.geom.prst === 'roundRect',
     ) as ShapeElement | undefined;
     expect(shape).toBeDefined();
-    expect(shape?.geom.adj?.adj1).toBeCloseTo(0.4, 3);
+    expect(shape?.geom.adj?.adj ?? shape?.geom.adj?.adj1).toBeCloseTo(0.4, 3);
 
     const line = elements.find(
       (element) => element.type === 'line' && element.startCxn !== undefined,
@@ -65,5 +68,16 @@ describe('形状调整值与连接线 OOXML 往返', () => {
     expect(line?.endCxn?.site).toBe(6);
     expect(line?.head).toBe('triangle');
     expect(line?.tail).toBe('arrow');
+  });
+
+  it('M5-3: PowerPoint 用 adj 写圆角，也要解析出正确的圆角半径', () => {
+    // PowerPoint 保存的圆角形状/图片是 `<a:gd name="adj" …/>`；只认 adj1 会退回默认 0.167。
+    // 键名必须原样保留（改写成 adj1 再导出会让 PowerPoint 判整包损坏、丢掉相邻元素）。
+    const [node] = parseXml(
+      '<p:spPr><a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val 16614"/></a:avLst></a:prstGeom></p:spPr>',
+    );
+    const geometry = parseShapeGeometry(node);
+    expect(geometry.radius).toBeCloseTo(0.16614, 5);
+    expect(geometry.adj?.adj).toBeCloseTo(0.16614, 5);
   });
 });

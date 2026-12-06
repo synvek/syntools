@@ -238,7 +238,7 @@ describe('pptxgenjs 导出通道', () => {
 
   it('M5-3: Content_Types 不声明包里不存在的部件（pptxgenjs 每页多写一条 slideMaster Override）', async () => {
     const doc = createDoc('multi-slide');
-    doc.slides.push(createSlide(doc), createSlide(doc));
+    doc.slides.push(createSlide(), createSlide());
     for (const slide of doc.slides)
       slide.elements = [createShapeElement(doc, { kind: 'rect', prst: 'rect' })];
 

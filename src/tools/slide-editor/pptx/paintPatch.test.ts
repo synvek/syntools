@@ -397,7 +397,7 @@ describe('repaintPictureBlock：p:pic 补丁（M3-1）', () => {
       '';
     // 10 / min(200,100) = 0.1
     expect(paint).toContain(
-      '<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj1" fmla="val 10000"/></a:avLst></a:prstGeom>',
+      '<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val 10000"/></a:avLst></a:prstGeom>',
     );
     const strokeAt = paint.indexOf('<a:ln');
     const effectAt = paint.indexOf('<a:effectLst>');

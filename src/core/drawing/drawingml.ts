@@ -95,14 +95,33 @@ export function frameGeomXml(width: number, height: number, cornerRadius = 0): s
   const min = Math.min(width, height);
   const radius = min > 0 ? Math.min(0.5, Math.max(0, cornerRadius / min)) : 0;
   if (radius <= 0) return prstGeomXml('rect');
-  return prstGeomXml('roundRect', { adj1: radius });
+  // `roundRect` 在 OOXML 里的调整手柄叫 `adj`（其余预设多为 `adj1`）。写成 `adj1` 时 PowerPoint
+  // 认定这份 `p:pic` 不合规，于是"修复"整包，并把紧邻的兄弟元素丢掉（实测 03-media 第 5 页的文本框
+  // 就是这样消失的）。模型内部沿用 `adj1`，只在写盘这一层换成 `adj`。
+  return prstGeomXml('roundRect', { adj: radius });
+}
+
+/**
+ * OOXML 里 `roundRect` 的手柄叫 `adj`，其余预设多是 `adj1`/`adj2`；模型（shapeDefs、手柄交互、
+ * 历史文档）统一用 `adj1`。写盘前统一改回 `adj`：写成 `adj1` 时 PowerPoint 认定这个形状不合规，
+ * 会"修复"整包并把紧随其后的兄弟元素丢掉（M5-3 实测）。
+ */
+function normalizePresetAdj(
+  prst: string,
+  adj: Record<string, number> | undefined,
+): Record<string, number> | undefined {
+  if (prst !== 'roundRect' || !adj) return adj;
+  if (adj.adj !== undefined || adj.adj1 === undefined) return adj;
+  const { adj1, ...rest } = adj;
+  return { ...rest, adj: adj1 };
 }
 
 /** `a:prstGeom` / `a:custGeom` for a shape model (an explicit path always wins) */
 export function geomXml(geom: ShapeGeometry): string {
   // An explicit path must survive a round-trip: writing prst would silently redraw the shape
   if (geom.custGeom && geom.custGeom.length > 0) return custGeomXml(geom.custGeom);
-  return prstGeomXml(geom.prst || 'rect', geom.adj);
+  const prst = geom.prst || 'rect';
+  return prstGeomXml(prst, normalizePresetAdj(prst, geom.adj));
 }
 
 /* ------------------------------- Reading ------------------------------- */
@@ -237,5 +256,7 @@ export function parseShapeGeometry(spPrNode: XmlNode | undefined): ShapeGeometry
   const custom = geometryFromCustGeom(childOf(spPrNode, 'custGeom'));
   if (custom) return custom;
   const { prst, adj } = parseGeomXml(spPrNode);
+  // 键名保持原样：`roundRect` 的手柄在 OOXML 里叫 `adj`，改成 `adj1` 再写回去会让 PowerPoint
+  // 判定整包损坏（丢内容）。读数值时的兼容在 shapeDefs 的 `adjValue` 里做。
   return resolvePresetGeometry(prst, adj);
 }

@@ -42,8 +42,22 @@ export interface ShapeDef {
 const clamp = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, value));
 
-const adjValue = (adj: Record<string, number>, id: string, fallback: number): number =>
-  Number.isFinite(adj[id]) ? adj[id] : fallback;
+/**
+ * Read one adjustment value.
+ *
+ * `roundRect` is special: OOXML names its single handle `adj` (PowerPoint writes `adj`), while the
+ * model/UI uses `adj1` like every other preset. Files written by PowerPoint therefore arrive as
+ * `adj`, and reading only `adj1` silently fell back to the default radius — so `adj1` falls back to
+ * `adj` here instead of renaming keys on import (renaming made the export write `adj1`, which is
+ * what makes PowerPoint "repair" the deck and drop neighbouring shapes).
+ */
+const adjValue = (adj: Record<string, number>, id: string, fallback: number): number => {
+  if (Number.isFinite(adj[id])) return adj[id];
+  // `roundRect` 在 OOXML 里叫 `adj`，历史和模型里叫 `adj1`：两个名字都要认，否则圆角会退回默认值
+  const twin = id === 'adj' ? 'adj1' : id === 'adj1' ? 'adj' : undefined;
+  if (twin && Number.isFinite(adj[twin])) return adj[twin];
+  return fallback;
+};
 
 const poly = (prst: string, points: number[][], adj?: Record<string, number>): ShapeGeometry => ({
   kind: 'polygon',
@@ -1090,7 +1104,15 @@ export function resolveShapeGeometry(
   const stored = adj && Object.keys(adj).length > 0 ? { ...adj } : undefined;
   // Defaults feed the outline math, but only explicitly stored values are persisted (and
   // exported), so an untouched shape does not force the legacy export channel.
-  const values = { ...shapeAdjustValues({ prst, adj: stored }), ...(stored ?? {}) };
+  const values = { ...shapeAdjustValues({ prst, adj: stored }) };
+  if (stored) {
+    // `roundRect` 的 `adj` 与模型的 `adj1` 是同一个手柄：存了其中一个就不能让默认值顶掉它
+    for (const key of Object.keys(stored)) {
+      const twin = key === 'adj' ? 'adj1' : key === 'adj1' ? 'adj' : undefined;
+      if (twin) delete values[twin];
+    }
+    Object.assign(values, stored);
+  }
   return { ...def.outline(values), adj: stored };
 }
 /* ------------------------- DrawingML preset geometry mapping ------------------------- */

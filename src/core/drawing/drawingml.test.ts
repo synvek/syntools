@@ -116,7 +116,8 @@ describe('geomXml', () => {
       adj: { adj1: 0.2 },
     };
     expect(geomXml(geom)).toContain('<a:prstGeom prst="roundRect">');
-    expect(geomXml(geom)).toContain('<a:gd name="adj1" fmla="val 20000"/>');
+    // roundRect 的手柄名是 adj（写 adj1 会让 PowerPoint 判形状不合规并丢内容）
+    expect(geomXml(geom)).toContain('<a:gd name="adj" fmla="val 20000"/>');
   });
 });
 

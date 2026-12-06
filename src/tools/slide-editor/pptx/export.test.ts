@@ -9,7 +9,13 @@ import {
   createTableElement,
   createTextElement,
 } from '../model/factory';
-import type { ShapeElement, SlideDoc, SlideElement, TextElement } from '../model/types';
+import type {
+  ImageElement,
+  ShapeElement,
+  SlideDoc,
+  SlideElement,
+  TextElement,
+} from '../model/types';
 import { importPptxFile } from './import';
 // This file asserts the output structure of the **hand-written DrawingML channel**, so it uses legacy explicitly.
 // See exportPptxgen.test.ts for the pptxgen channel assertions.
@@ -580,7 +586,7 @@ describe('M5-3: PowerPoint 修复触发点', () => {
       height: 1,
       bytes: PNG_1PX,
     };
-    const image = createImageElement(doc, doc.media.png);
+    const image = createImageElement(doc, doc.media.png) as ImageElement;
     image.clipShape = 'ellipse';
     doc.slides[0].elements = [image];
 
@@ -613,7 +619,7 @@ describe('M5-3: PowerPoint 修复触发点', () => {
     // 第一张图只放在第 1 页之外的地方：第 2 页引用的是"后面的"媒体，编号若不紧凑就会撞号
     const first = createImageElement(doc, doc.media.png);
     const second = createImageElement(doc, doc.media.png2);
-    doc.slides.push(createSlide(doc));
+    doc.slides.push(createSlide());
     doc.slides[0].elements = [second];
     doc.slides[1].elements = [first];
     doc.slides[0].notes = 'speaker notes';
