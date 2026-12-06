@@ -18,7 +18,7 @@ import {
   slideLayoutXml,
   slideMasterRels,
   slideMasterXml,
-  SLD_LAYOUT_ID_BASE,
+  slideLayoutIdBase,
   themeXml,
 } from './templates';
 import {
@@ -370,14 +370,17 @@ export async function exportPptxLegacy(doc: SlideDoc): Promise<ToolResult<Uint8A
   zip.file('docProps/app.xml', appXml(doc.slides.length, doc.name || 'presentation'));
   zip.file('ppt/presentation.xml', presentationXml(doc.slides.length, doc, masters.length));
   zip.file('ppt/_rels/presentation.xml.rels', presentationRels(doc.slides.length, masters.length));
-  zip.file('ppt/theme/theme1.xml', themeXml(doc.theme));
+  // 一母版一主题：多个母版共用 theme1.xml 时，PowerPoint 存盘会把它们复制成 theme1/theme2… 造成差异
+  masters.forEach((_, index) => {
+    zip.file(`ppt/theme/theme${index + 1}.xml`, themeXml(doc.theme));
+  });
 
   // 每套母版只认领自己名下的版式；`p:sldLayoutId/@id` 还要全篇唯一，所以起点随已写版式数递增
   const layoutsOfMaster = masters.map(() => [] as number[]);
   layoutMasterIndex.forEach((masterIndex, layoutIndex) => {
     layoutsOfMaster[masterIndex].push(layoutIndex);
   });
-  let layoutIdBase = SLD_LAYOUT_ID_BASE;
+  let layoutIdBase = slideLayoutIdBase(masters.length);
   masters.forEach((master, index) => {
     const owned = layoutsOfMaster[index];
     // M4-1：母版上的 run 超链接也要有关系，否则按能力账本"支持"却写不出去
@@ -394,6 +397,7 @@ export async function exportPptxLegacy(doc: SlideDoc): Promise<ToolResult<Uint8A
       slideMasterRels(
         owned.map((layoutIndex) => `slideLayout${layoutIndex + 1}.xml`),
         runLinks.rels,
+        index + 1,
       ),
     );
   });

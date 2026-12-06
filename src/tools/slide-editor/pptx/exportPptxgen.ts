@@ -25,6 +25,7 @@ import type {
 } from '../model/types';
 import { elementDisplayNames, elementMarker, restoreElementNames } from './markers';
 import { pruneOrphanOverrides, reorderPresentationParts } from './opc';
+import { THEME_TYPE } from './templates';
 import { patchSlidePaint, type PptxExportDiagnostics } from './paintPatch';
 import {
   pictureFillMediaIds,
@@ -742,6 +743,67 @@ function tableFlagsBySlide(doc: SlideDoc): { header: boolean; band: boolean }[][
   });
 }
 
+/**
+ * 折线图 / 面积图补 `<c:grouping>`。
+ *
+ * pptxgenjs 3.12 只在 bar/area-stacked 分支里写 grouping，`CT_LineChart` / `CT_AreaChart` 中它是
+ * **必需**元素，缺了整包就不合 schema，PowerPoint 打开一律"修复"（并顺手重写 chart 部件）。
+ */
+const GROUPING_REQUIRED_TAGS = ['lineChart', 'areaChart'];
+const MISSING_CHART_GROUPING = new RegExp(
+  `<c:(${GROUPING_REQUIRED_TAGS.join('|')})>(?!<c:grouping)`,
+  'g',
+);
+
+/**
+ * 折线图 / 雷达图的序列结构修正。
+ *
+ * pptxgenjs 3.12 的 ser 生成对 line/radar 也照搬柱图的写法：无条件写 `<c:invertIfNegative/>`
+ * （`CT_LineSer` / `CT_RadarSer` 里没有这个元素），且把 `<c:marker>` 排在 `<c:dLbls>` 之后
+ * （schema 要求 marker 在前）。两者都让整包不合 schema → PowerPoint 打开就"修复"并重写图表。
+ */
+const LINE_LIKE_CHART_BLOCK = /<c:(?:lineChart|radarChart)>[\s\S]*?<\/c:(?:lineChart|radarChart)>/g;
+const SERIES_BLOCK = /<c:ser>[\s\S]*?<\/c:ser>/g;
+const MARKER_BLOCK = /<c:marker>[\s\S]*?<\/c:marker>/;
+
+function fixLineSeries(block: string): string {
+  return block.replace(SERIES_BLOCK, (series) => {
+    let next = series.replace(/<c:invertIfNegative[^>]*\/>/g, '');
+    const marker = MARKER_BLOCK.exec(next)?.[0];
+    if (!marker) return next;
+    next = next.replace(marker, '');
+    // CT_LineSer 顺序：…spPr → marker → dPt → dLbls → …；marker 插到 dLbls（没有则 cat/val）之前
+    const anchor = /<c:(?:dLbls|cat|val)>/.exec(next)?.[0];
+    if (!anchor) return `${next.slice(0, -'</c:ser>'.length)}${marker}</c:ser>`;
+    return next.replace(anchor, `${marker}${anchor}`);
+  });
+}
+
+/**
+ * 图表部件修补：补必需元素 + 修正 line/radar 序列顺序。
+ *
+ * pptxgenjs 3.12 只在 bar / area-stacked 分支里写 `<c:grouping>`，而 `CT_LineChart` / `CT_AreaChart`
+ * 里它是**必需**元素；缺了同样让整包不合 schema。
+ */
+/** `ppt/notesMasters/_rels/notesMaster1.xml.rels` + `../theme/theme1.xml` → `ppt/theme/theme1.xml` */
+function resolveRelsTarget(relsPath: string, target: string): string {
+  const baseDir = relsPath.slice(0, relsPath.lastIndexOf('/_rels/'));
+  const stack: string[] = [];
+  for (const segment of `${baseDir}/${target}`.split('/')) {
+    if (segment === '..') stack.pop();
+    else if (segment && segment !== '.') stack.push(segment);
+  }
+  return stack.join('/');
+}
+
+function fixChartXml(xml: string): string {
+  const grouped = xml.replace(
+    MISSING_CHART_GROUPING,
+    (match) => `${match}<c:grouping val="standard"/>`,
+  );
+  return grouped.replace(LINE_LIKE_CHART_BLOCK, (block) => fixLineSeries(block));
+}
+
 async function postProcess(
   bytes: Uint8Array,
   doc: SlideDoc,
@@ -824,6 +886,68 @@ async function postProcess(
     if (next !== xml) {
       zip.file(name, next);
       changed = true;
+    }
+  }
+  for (const name of Object.keys(zip.files)) {
+    if (!/^ppt\/charts\/[^/]+\.xml$/.test(name)) continue;
+    const entry = zip.file(name);
+    if (!entry) continue;
+    const xml = await entry.async('string');
+    const next = fixChartXml(xml);
+    if (next === xml) continue;
+    zip.file(name, next);
+    changed = true;
+  }
+  // 一套母版一份主题：pptxgenjs 让 notesMaster 复用 slideMaster 的 theme1.xml，而同一个主题部件
+  // 挂两套母版时 PowerPoint 打开就"修复"（它会新建 theme2/theme3 再逐个拆开）。这里先把共享主题克隆出去。
+  const themeParts = new Set(
+    Object.keys(zip.files).filter((name) => /^ppt\/theme\/[^/]+\.xml$/.test(name)),
+  );
+  const claimedThemes = new Set<string>();
+  const clonedThemes: string[] = [];
+  let nextTheme = themeParts.size + 1;
+  const masterRels = Object.keys(zip.files).filter((name) =>
+    /^ppt\/(?:slide|notes|handout)Masters\/_rels\/[^/]+\.rels$/.test(name),
+  );
+  for (const relsPath of masterRels) {
+    const entry = zip.file(relsPath);
+    if (!entry) continue;
+    const xml = await entry.async('string');
+    let next = xml;
+    for (const tag of xml.match(/<Relationship\b[^>]*\/>/g) ?? []) {
+      if (!tag.includes('/theme"')) continue;
+      const target = /Target="([^"]+)"/.exec(tag)?.[1];
+      if (!target) continue;
+      const part = resolveRelsTarget(relsPath, target);
+      if (!themeParts.has(part)) continue;
+      if (!claimedThemes.has(part)) {
+        claimedThemes.add(part);
+        continue;
+      }
+      const clone = `ppt/theme/theme${nextTheme}.xml`;
+      nextTheme += 1;
+      const bytes = await zip.file(part)?.async('uint8array');
+      if (!bytes) continue;
+      zip.file(clone, bytes);
+      themeParts.add(clone);
+      clonedThemes.push(clone);
+      const newTarget = `${target.replace(/[^/]*$/, '')}${clone.split('/').pop()}`;
+      next = next.replace(tag, tag.replace(`Target="${target}"`, `Target="${newTarget}"`));
+      changed = true;
+    }
+    if (next !== xml) zip.file(relsPath, next);
+  }
+  if (clonedThemes.length > 0) {
+    const typesXml = await zip.file('[Content_Types].xml')?.async('string');
+    if (typesXml) {
+      const additions = clonedThemes
+        .filter((part) => !typesXml.includes(`PartName="/${part}"`))
+        .map((part) => `<Override PartName="/${part}" ContentType="${THEME_TYPE}"/>`)
+        .join('');
+      if (additions) {
+        zip.file('[Content_Types].xml', typesXml.replace('</Types>', `${additions}</Types>`));
+        changed = true;
+      }
     }
   }
   for (const item of injectedMedia) {
