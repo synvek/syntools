@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDoc, createShapeElement } from '../model/factory';
-import type { ImageFill, ShapeElement, TextElement } from '../model/types';
+import type { ImageFill, LineElement, ShapeElement, TextElement } from '../model/types';
 import { importPptxBytes } from './import';
 import { slideXml } from './write';
 
@@ -235,6 +235,62 @@ describe('页面背景（P10 / P11）', () => {
   it('没有 p:bg 时保持未设置，交给版式/母版兜底', async () => {
     const doc = await importPack({ shapes: '' });
     expect(doc.slides[0].background).toBeUndefined();
+  });
+});
+
+describe('连接线端点（P04）', () => {
+  // 样本里源矩形之上沿是 y=2200000，目标矩形之上沿是 y=3400000；连接线自己的 a:xfrm 正好
+  // 从源矩形右上角 (3000000, 2200000) 连到目标矩形左上角 (7000000, 3400000)，
+  // 而 a:stCxn/@idx 只写"贴右边(idx 3) / 贴左边(idx 1)"。
+  const source = `<p:sp><p:nvSpPr><p:cNvPr id="3" name="Source Shape"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="800000" y="2200000"/><a:ext cx="2200000" cy="1200000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="3498DB"/></a:solidFill></p:spPr></p:sp>`;
+  const target = `<p:sp><p:nvSpPr><p:cNvPr id="4" name="Target Shape"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="7000000" y="3400000"/><a:ext cx="2200000" cy="1200000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="27AE60"/></a:solidFill></p:spPr></p:sp>`;
+  const elbow = `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="6" name="Elbow Connector"/><p:cNvCxnSpPr><a:cxnSpLocks/><a:stCxn id="3" idx="3"/><a:endCxn id="4" idx="1"/></p:cNvCxnSpPr><p:nvPr/></p:nvCxnSpPr><p:spPr><a:xfrm><a:off x="3000000" y="2200000"/><a:ext cx="4000000" cy="1200000"/></a:xfrm><a:prstGeom prst="bentConnector3"><a:avLst/></a:prstGeom><a:ln w="25400"><a:solidFill><a:srgbClr val="C0392B"/></a:solidFill></a:ln></p:spPr></p:cxnSp>`;
+
+  const lineOf = (doc: Awaited<ReturnType<typeof importPack>>) => {
+    const line = doc.slides[0].elements.find(
+      (element): element is LineElement => element.type === 'line',
+    );
+    expect(line).toBeDefined();
+    if (!line) throw new Error('连接线缺失');
+    return line;
+  };
+
+  it('端点保留沿边位置：右上角 → 左上角，而不是两个边中点', async () => {
+    const doc = await importPack({ shapes: `${source}${target}${elbow}` });
+    const line = lineOf(doc);
+
+    expect(line.route).toBe('elbow');
+    // 站点只说明贴哪条边，沿边位置由 a:xfrm 反算（0 = 该边起点/上沿）
+    expect(line.startCxn?.site).toBe(2);
+    expect(line.startCxn?.offset).toBeCloseTo(0, 5);
+    expect(line.endCxn?.site).toBe(6);
+    expect(line.endCxn?.offset).toBeCloseTo(0, 5);
+
+    // 包围盒与原文件一致（左上角 = 源矩形右上角，高 = 两个矩形的 y 差）
+    expect(line.x).toBeCloseTo(314.96, 1);
+    expect(line.y).toBeCloseTo(230.97, 1);
+    // 折线从 y=0 出发：落在源矩形的上沿而不是中点
+    expect(line.points[1]).toBeCloseTo(0, 5);
+  });
+
+  it('导出写回的几何仍是角对角的 a:xfrm', async () => {
+    const doc = await importPack({ shapes: `${source}${target}${elbow}` });
+    const xml = slideXml(doc.slides[0].elements, new Map());
+    const connector = /<p:cxnSp>[\s\S]*?<\/p:cxnSp>/.exec(xml)?.[0] ?? '';
+    const off = /<a:off x="(-?\d+)" y="(-?\d+)"\/>/.exec(connector);
+    const ext = /<a:ext cx="(\d+)" cy="(\d+)"\/>/.exec(connector);
+
+    // 模型以 px 存储，往返每个坐标最多差半个 px（≈476 EMU）；真正要防的是退回边中点（差 60 万 EMU）
+    const EMU_TOLERANCE = 2000;
+    const near = (actual: string | undefined, expected: number): void => {
+      expect(Math.abs(Number(actual) - expected)).toBeLessThanOrEqual(EMU_TOLERANCE);
+    };
+    near(off?.[1], 3000000);
+    near(off?.[2], 2200000);
+    near(ext?.[1], 4000000);
+    near(ext?.[2], 1200000);
+    expect(connector).toContain('<a:stCxn id="2" idx="3"/>');
+    expect(connector).toContain('<a:endCxn id="3" idx="1"/>');
   });
 });
 

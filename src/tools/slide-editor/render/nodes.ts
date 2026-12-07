@@ -1035,6 +1035,8 @@ export function createElementNode(element: SlideElement, ctx: RenderContext): Ko
         cxnEndId: element.endCxn?.shapeId ?? '',
         cxnStartSite: element.startCxn?.site ?? 0,
         cxnEndSite: element.endCxn?.site ?? 0,
+        cxnStartOffset: element.startCxn?.offset ?? 0.5,
+        cxnEndOffset: element.endCxn?.offset ?? 0.5,
         cxnRoute: element.route ?? 'straight',
       });
       const color = element.stroke?.color ?? '#000000';
@@ -1193,6 +1195,16 @@ export function patchElementNode(
       lineNode.stroke(element.stroke?.color ?? '#000000');
       lineNode.strokeWidth(element.stroke?.width ?? 1);
       applyShadow(lineNode, element.shadow, true);
+      // Live drag-follow reads these, so a re-bound connector must refresh them here too
+      node.setAttrs({
+        cxnStartId: element.startCxn?.shapeId ?? '',
+        cxnEndId: element.endCxn?.shapeId ?? '',
+        cxnStartSite: element.startCxn?.site ?? 0,
+        cxnEndSite: element.endCxn?.site ?? 0,
+        cxnStartOffset: element.startCxn?.offset ?? 0.5,
+        cxnEndOffset: element.endCxn?.offset ?? 0.5,
+        cxnRoute: element.route ?? 'straight',
+      });
     }
   }
 }

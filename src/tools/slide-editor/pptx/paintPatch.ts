@@ -240,13 +240,27 @@ export function repaintPictureBlock(block: string, element: ImageElement): strin
 }
 
 /**
- * `p:bg` for a gradient / pattern page background. pptxgenjs writes `p:bg` only for solid colours, so a
- * gradient needs the element inserted right after `<p:cSld>`.
+ * `p:bg` for a gradient / pattern / picture page background. pptxgenjs writes `p:bg` only for solid
+ * colours, so anything richer needs the element inserted right after `<p:cSld>` (or the solid one it
+ * wrote replaced).
+ *
+ * A picture background needs the slide's injected media relationship: without it `fillXml` can only
+ * emit `a:noFill`, so the pptxgenjs colour stays and the loss is reported instead of silently
+ * turning the page white.
  */
-function patchBackground(xml: string, slide: Slide): string {
+function patchBackground(
+  xml: string,
+  slide: Slide,
+  options: PaintPatchOptions,
+  failures: PaintPatchFailure[],
+): string {
   const fill = normalizeBackground(slide.background);
   if (!fill || fill.type === 'none' || fill.type === 'solid') return xml;
-  const paint = slideBackgroundPaintXml(slide.background);
+  if (fill.type === 'image' && !options.relMap?.has(fill.mediaId)) {
+    failures.push({ reason: `页面背景图片缺少媒体关系（M3-4）：${fill.mediaId}` });
+    return xml;
+  }
+  const paint = slideBackgroundPaintXml(slide.background, options.relMap);
   if (!paint) return xml;
   const background = `<p:bg><p:bgPr>${paint}<a:effectLst/></p:bgPr></p:bg>`;
 
@@ -366,5 +380,5 @@ export function patchSlidePaint(
     }
   });
 
-  return { xml: patchBackground(withPictures, slide), patched, failures };
+  return { xml: patchBackground(withPictures, slide, options, failures), patched, failures };
 }

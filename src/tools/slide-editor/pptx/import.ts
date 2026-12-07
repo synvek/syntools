@@ -2,7 +2,7 @@ import type { ToolResult } from '@/core/types';
 import JSZip from 'jszip';
 import { emuToPx, ptToPx, pxToEmu } from '../../../core/drawing/geometry';
 import { createDoc, createId, SCHEMA_VERSION } from '../model/factory';
-import { siteFromOoxml, withResolvedConnectors } from '../model/connectors';
+import { offsetAlongSite, siteFromOoxml, withResolvedConnectors } from '../model/connectors';
 import { createMediaFromBytes, detectMediaMime, mimeFromFilename } from '../model/media';
 import { normalizeChartData } from '../model/chart';
 import { isPatternPreset } from '../model/patterns';
@@ -13,6 +13,7 @@ import type {
   ChartOptions,
   ChartSeries,
   ChartType,
+  ConnectorEnd,
   Fill,
   ImageElement,
   LineElement,
@@ -1600,18 +1601,43 @@ async function parseSpTree(
   // Resolve connector bindings only for elements at this tree level (group children keep their
   // group-relative coordinates and would need a group-aware pass).
   const present = new Set(merged);
+  const byId = new Map(merged.map((element) => [element.id, element]));
+  // `a:stCxn/@idx` only names the attached edge; the endpoint along that edge comes from the
+  // connector's own `a:xfrm`. Reading the site alone collapsed a corner-to-corner elbow connector
+  // onto two edge midpoints, so PowerPoint and the canvas disagreed.
+  const bind = (
+    line: LineElement,
+    ref: { id: string; site?: number },
+    which: 'start' | 'end',
+  ): ConnectorEnd | undefined => {
+    const shapeId = ctx.shapeIdMap.get(ref.id);
+    if (!shapeId) return undefined;
+    const shape = byId.get(shapeId);
+    const site = siteFromOoxml(ref.site);
+    const offset = shape ? offsetAlongSite(shape, site, lineEndPoint(line, which)) : undefined;
+    return { shapeId, site, offset };
+  };
   for (const ref of ctx.connectorRefs) {
     if (!present.has(ref.element)) continue;
     if (ref.start) {
-      const shapeId = ctx.shapeIdMap.get(ref.start.id);
-      if (shapeId) ref.element.startCxn = { shapeId, site: siteFromOoxml(ref.start.site) };
+      const start = bind(ref.element, ref.start, 'start');
+      if (start) ref.element.startCxn = start;
     }
     if (ref.end) {
-      const shapeId = ctx.shapeIdMap.get(ref.end.id);
-      if (shapeId) ref.element.endCxn = { shapeId, site: siteFromOoxml(ref.end.site) };
+      const end = bind(ref.element, ref.end, 'end');
+      if (end) ref.element.endCxn = end;
     }
   }
   return withResolvedConnectors(merged);
+}
+
+/** A connector's own stored endpoint in page coordinates (before site rebinding) */
+function lineEndPoint(line: LineElement, which: 'start' | 'end'): { x: number; y: number } {
+  const index = which === 'start' ? 0 : line.points.length - 2;
+  return {
+    x: line.x + (line.points[index] ?? 0),
+    y: line.y + (line.points[index + 1] ?? 0),
+  };
 }
 
 /**

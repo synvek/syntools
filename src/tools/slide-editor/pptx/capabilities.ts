@@ -40,6 +40,7 @@ export type FeatureId =
   | 'gradientBackground'
   | 'patternFill'
   | 'imageFill'
+  | 'imageBackground'
   | 'glow'
   | 'softEdge'
   | 'innerShadow'
@@ -120,6 +121,16 @@ export const EXPORT_FEATURES: readonly FeatureSpec[] = [
   {
     id: 'imageFill',
     label: 'picture fill',
+    kind: 'visual',
+    pptxgen: 'full',
+    legacy: 'full',
+    blocking: false,
+  },
+  // Picture page background: `patchBackground` writes `p:bg/a:blipFill` for the pptxgen channel (the
+  // same M3-4 relationship injection applies) and `slideXml` writes it directly with the slide relMap
+  {
+    id: 'imageBackground',
+    label: 'picture background',
     kind: 'visual',
     pptxgen: 'full',
     legacy: 'full',
@@ -512,18 +523,23 @@ export function collectFeatureCounts(doc: SlideDoc): Record<FeatureId, number> {
     }
   };
 
-  const countBackground = (background: SlideDoc['slides'][number]['background']): void => {
+  const countBackground = (
+    background: SlideDoc['slides'][number]['background'],
+    pageLevel: boolean,
+  ): void => {
     const fill = normalizeBackground(background);
     if (fill?.type === 'gradient') counts.gradientBackground += 1;
     if (fill?.type === 'pattern') counts.patternBackground += 1;
+    // 版式/母版部件没有媒体关系，图片背景目前只写得出页级的（不把没写出的算成"支持"）
+    if (fill?.type === 'image' && pageLevel) counts.imageBackground += 1;
   };
 
   for (const slide of doc.slides) {
-    countBackground(slide.background);
+    countBackground(slide.background, true);
     walk(slide.elements ?? [], false);
   }
   for (const container of [...doc.masters, ...doc.layouts]) {
-    countBackground(container.background);
+    countBackground(container.background, false);
     walk(container.elements ?? [], true);
   }
 

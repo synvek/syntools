@@ -333,6 +333,13 @@ export interface ConnectorEnd {
   shapeId?: string;
   /** Connection site index: 0 top, 2 right, 4 bottom, 6 left (odd values are corners). */
   site?: number;
+  /**
+   * 沿该边的归一化位置（0..1，缺省 0.5 = 边中点），角点站点忽略。
+   *
+   * `a:stCxn/@idx` 只说明贴在哪条边，真实端点由连接线自己的 `a:xfrm` 决定：PowerPoint 允许线从
+   * 矩形的右上角接到另一个矩形的左上角，而两者的站点仍分别记作"右边 / 左边"。
+   */
+  offset?: number;
 }
 
 export interface LineElement extends ElementBase {

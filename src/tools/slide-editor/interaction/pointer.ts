@@ -1,6 +1,6 @@
 import Konva from 'konva';
 import { computeGapHints, computeSnap, type Guide, type SnapCandidate } from '../core';
-import { CONNECTOR_SITES, lineGeometryFromPoints } from '../model/connectors';
+import { lineGeometryFromPoints, sitePointInBox } from '../model/connectors';
 import type { LineElement, PathCommand } from '../model/types';
 import type { StageHandle } from '../render/stage';
 import { updateMarquee, type TransformChange } from '../render/overlays';
@@ -451,10 +451,18 @@ function updateBoundConnectors(layer: Konva.Layer, skipId: string): void {
     const startShape = startId ? layer.findOne<Konva.Node>(`#${startId}`) : undefined;
     const endShape = endId ? layer.findOne<Konva.Node>(`#${endId}`) : undefined;
     const start = startShape
-      ? shapeSitePoint(startShape, Number(node.getAttr('cxnStartSite') ?? 0))
+      ? shapeSitePoint(
+          startShape,
+          Number(node.getAttr('cxnStartSite') ?? 0),
+          Number(node.getAttr('cxnStartOffset') ?? 0.5),
+        )
       : freeStart;
     const end = endShape
-      ? shapeSitePoint(endShape, Number(node.getAttr('cxnEndSite') ?? 4))
+      ? shapeSitePoint(
+          endShape,
+          Number(node.getAttr('cxnEndSite') ?? 4),
+          Number(node.getAttr('cxnEndOffset') ?? 0.5),
+        )
       : freeEnd;
     const geometry = lineGeometryFromPoints(
       start,
@@ -466,13 +474,16 @@ function updateBoundConnectors(layer: Konva.Layer, skipId: string): void {
   }
 }
 
-function shapeSitePoint(shape: Konva.Node, site: number): { x: number; y: number } {
-  const index = ((site % CONNECTOR_SITES.length) + CONNECTOR_SITES.length) % CONNECTOR_SITES.length;
-  const normalized = CONNECTOR_SITES[index];
-  return {
-    x: shape.x() + normalized.x * (shape.width() ?? 0),
-    y: shape.y() + normalized.y * (shape.height() ?? 0),
-  };
+function shapeSitePoint(
+  shape: Konva.Node,
+  site: number,
+  offset?: number,
+): { x: number; y: number } {
+  return sitePointInBox(
+    { x: shape.x(), y: shape.y(), width: shape.width() ?? 0, height: shape.height() ?? 0 },
+    site,
+    offset,
+  );
 }
 
 /** Snapping during a drag: rewrite the node position directly so the screen locks on instantly */

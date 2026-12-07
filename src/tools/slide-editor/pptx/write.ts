@@ -616,10 +616,19 @@ export function spPrPaintXml(
   ].join('');
 }
 
-/** `p:bgPr` fill for the post-processing patch (gradient / pattern page background) */
-export function slideBackgroundPaintXml(background: SlideBackground | undefined): string {
+/**
+ * `p:bgPr` fill for the page background (also used by the post-processing patch for gradient /
+ * pattern / picture backgrounds).
+ *
+ * `relMap` is required for a picture background: without the slide's image relationship `fillXml`
+ * can only degrade to `a:noFill`, which is exactly how a picture background used to vanish on export.
+ */
+export function slideBackgroundPaintXml(
+  background: SlideBackground | undefined,
+  relMap?: Map<string, string>,
+): string {
   const fill = normalizeBackground(background);
-  return fill && fill.type !== 'none' ? fillXml(fill) : '';
+  return fill && fill.type !== 'none' ? fillXml(fill, 1, relMap) : '';
 }
 
 /** Full txBody (namespace-qualified: shapes/tables/image text boxes use different prefixes) */
@@ -1108,11 +1117,12 @@ export function slideXml(
 ): string {
   reserveShapeIds(elements);
   const body = elements.map((element) => elementXml(element, relMap)).join('');
-  // Backgrounds support solid and gradient (v2); old solid-color strings are normalized here
+  // Backgrounds support solid, gradient, pattern and picture fills; old solid-color strings are
+  // normalized here. Picture fills need `relMap` (the slide's image relationships).
   const fill = normalizeBackground(background);
   const bg =
     fill && fill.type !== 'none'
-      ? `<p:bg><p:bgPr>${fillXml(fill)}<a:effectLst/></p:bgPr></p:bg>`
+      ? `<p:bg><p:bgPr>${fillXml(fill, 1, relMap)}<a:effectLst/></p:bgPr></p:bg>`
       : '';
   return [
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',

@@ -5,6 +5,7 @@ import {
   connectorSitePoint,
   lineGeometryFromPoints,
   nearestConnectorSite,
+  offsetAlongSite,
   siteFromOoxml,
   siteToOoxml,
   withResolvedConnectors,
@@ -65,6 +66,48 @@ describe('连接线几何', () => {
     expect(hit).toMatchObject({ shapeId: box.id, site: 6 });
 
     expect(nearestConnectorSite([box], { x: 500, y: 500 }, undefined, 12)).toBeNull();
+  });
+
+  it('沿边偏移让端点落在边上任意位置（P04 的角对角落点）', () => {
+    const box = shape();
+    // 右边：offset 0 = 右上角，1 = 右下角；左边：0 = 左上角
+    expect(connectorSitePoint(box, 2, 0)).toEqual({ x: 300, y: 100 });
+    expect(connectorSitePoint(box, 2, 1)).toEqual({ x: 300, y: 200 });
+    expect(connectorSitePoint(box, 6, 0)).toEqual({ x: 100, y: 100 });
+    // 上/下边沿 x 方向；缺省仍是边中点，角点站点忽略偏移
+    expect(connectorSitePoint(box, 0, 1)).toEqual({ x: 300, y: 100 });
+    expect(connectorSitePoint(box, 4, 0)).toEqual({ x: 100, y: 200 });
+    expect(connectorSitePoint(box, 1, 0.9)).toEqual({ x: 300, y: 100 });
+  });
+
+  it('offsetAlongSite 是 sitePointInBox 的逆运算', () => {
+    const box = shape();
+    for (const site of [0, 2, 4, 6]) {
+      for (const offset of [0, 0.25, 0.5, 1]) {
+        const point = connectorSitePoint(box, site, offset);
+        expect(offsetAlongSite(box, site, point)).toBeCloseTo(offset);
+      }
+    }
+    // 角点没有沿边自由度；退化包围盒也不给偏移
+    expect(offsetAlongSite(box, 1, { x: 300, y: 100 })).toBeUndefined();
+    expect(
+      offsetAlongSite({ x: 0, y: 0, width: 0, height: 100 }, 0, { x: 0, y: 5 }),
+    ).toBeUndefined();
+  });
+
+  it('带偏移的端点跟随形状移动，但不再回到边中点', () => {
+    const box = shape();
+    const line = createLineElement(createDoc()) as LineElement;
+    line.startCxn = { shapeId: box.id, site: 2, offset: 0 };
+    line.endCxn = { shapeId: box.id, site: 6, offset: 0 };
+    const first = withResolvedConnectors([box, line])[1] as LineElement;
+    expect(first.y).toBe(100);
+    expect(first.height).toBe(1);
+
+    // 形状整体下移 40：两个端点仍贴在上沿（偏移 0 = 角的 y 坐标）
+    const moved = { ...box, y: 140 };
+    const second = withResolvedConnectors([moved, line])[1] as LineElement;
+    expect(second.y).toBe(140);
   });
 });
 

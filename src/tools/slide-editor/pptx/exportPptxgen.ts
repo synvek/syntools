@@ -910,7 +910,7 @@ async function postProcess(
         const relsPath = `ppt/slides/_rels/slide${slideIndex[1]}.xml.rels`;
         const relsXml = (await zip.file(relsPath)?.async('string')) ?? '';
         const plan = planPictureFillMedia({
-          mediaIds: pictureFillMediaIds(slide.elements ?? []),
+          mediaIds: pictureFillMediaIds(slide.elements ?? [], slide.background),
           media: doc.media,
           relsXml,
           mediaPartNames: [

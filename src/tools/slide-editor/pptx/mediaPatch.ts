@@ -1,4 +1,5 @@
-import type { MediaAsset, SlideElement } from '../model/types';
+import { normalizeBackground } from '../core';
+import type { MediaAsset, SlideBackground, SlideElement } from '../model/types';
 import { extensionForMime } from '../model/media';
 
 /**
@@ -36,8 +37,17 @@ export interface PictureFillMediaPlan {
   missing: string[];
 }
 
-/** Picture-fill media ids referenced by a slide, group children included */
-export function pictureFillMediaIds(elements: SlideElement[]): string[] {
+/**
+ * Picture-fill media ids referenced by a slide, group children and the page background included.
+ *
+ * A picture background is a `p:bgPr/a:blipFill` on the slide part, so its media needs exactly the
+ * same treatment as a shape's picture fill — otherwise `fillXml` degrades it to `a:noFill` and the
+ * page turns white on export.
+ */
+export function pictureFillMediaIds(
+  elements: SlideElement[],
+  background?: SlideBackground,
+): string[] {
   const ids: string[] = [];
   const walk = (list: SlideElement[]): void => {
     for (const element of list) {
@@ -51,6 +61,8 @@ export function pictureFillMediaIds(elements: SlideElement[]): string[] {
     }
   };
   walk(elements);
+  const pageFill = normalizeBackground(background);
+  if (pageFill?.type === 'image') ids.push(pageFill.mediaId);
   return ids;
 }
 

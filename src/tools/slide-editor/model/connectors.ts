@@ -55,12 +55,68 @@ export function siteToOoxml(site: number | undefined): number {
 export function connectorSitePoint(
   element: SlideElement,
   site: number | undefined,
+  offset?: number,
 ): { x: number; y: number } {
-  const normalized = CONNECTOR_SITES[(site ?? 0) % CONNECTOR_SITES.length];
+  return sitePointInBox(element, site, offset);
+}
+
+/** A box the site point is evaluated against (element or live Konva node) */
+export interface ConnectorBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Point of a connection site on a box.
+ *
+ * Edge sites (even indices) accept `offset` — the position along that edge, 0..1 clockwise from the
+ * top-left corner of the edge's own axis: top/bottom run left→right, right/left run top→bottom. It
+ * defaults to the midpoint, which is where PowerPoint's plain arrow-picking puts the endpoint; a
+ * connector imported with its geometry at a corner keeps that corner (see `offsetAlongSite`).
+ */
+export function sitePointInBox(
+  box: ConnectorBox,
+  site: number | undefined,
+  offset = 0.5,
+): { x: number; y: number } {
+  const index = (((site ?? 0) % 8) + 8) % 8;
+  const t = Math.min(1, Math.max(0, offset));
+  const normalized =
+    index === 0
+      ? { x: t, y: 0 }
+      : index === 2
+        ? { x: 1, y: t }
+        : index === 4
+          ? { x: t, y: 1 }
+          : index === 6
+            ? { x: 0, y: t }
+            : CONNECTOR_SITES[index];
   return {
-    x: element.x + normalized.x * element.width,
-    y: element.y + normalized.y * element.height,
+    x: box.x + normalized.x * box.width,
+    y: box.y + normalized.y * box.height,
   };
+}
+
+/**
+ * Inverse of `sitePointInBox`: where `point` sits along the given edge (0..1).
+ *
+ * Returns undefined for corner sites (no freedom along the edge) and for degenerate boxes. The
+ * importer uses it to keep a connector's stored endpoint instead of collapsing it onto the edge
+ * midpoint, which is what `a:stCxn/@idx` alone would imply.
+ */
+export function offsetAlongSite(
+  box: ConnectorBox,
+  site: number | undefined,
+  point: { x: number; y: number },
+): number | undefined {
+  const index = (((site ?? 0) % 8) + 8) % 8;
+  if (index % 2 === 1) return undefined;
+  const length = index === 0 || index === 4 ? box.width : box.height;
+  if (!Number.isFinite(length) || length <= 0) return undefined;
+  const raw = index === 0 || index === 4 ? (point.x - box.x) / length : (point.y - box.y) / length;
+  return Math.min(1, Math.max(0, raw));
 }
 
 /** Nearest connection site on any non-line element, used while dragging a connector endpoint. */
@@ -101,10 +157,10 @@ export function connectorEndpoints(
 
   return {
     start: startShape
-      ? connectorSitePoint(startShape, line.startCxn?.site)
+      ? connectorSitePoint(startShape, line.startCxn?.site, line.startCxn?.offset)
       : { x: line.x + first, y: line.y + second },
     end: endShape
-      ? connectorSitePoint(endShape, line.endCxn?.site)
+      ? connectorSitePoint(endShape, line.endCxn?.site, line.endCxn?.offset)
       : { x: line.x + lastX, y: line.y + lastY },
   };
 }

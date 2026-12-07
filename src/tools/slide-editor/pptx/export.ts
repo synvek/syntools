@@ -1,10 +1,11 @@
 import JSZip from 'jszip';
 import type { ToolResult } from '@/core/types';
+import { normalizeBackground } from '../core';
 import { createLayout, createMaster } from '../model/factory';
 import { extensionForMime, mediaKind } from '../model/media';
 import { resolveExportChannel } from './capabilities';
 import type { PptxExportDiagnostics } from './paintPatch';
-import type { SlideDoc, SlideElement } from '../model/types';
+import type { SlideBackground, SlideDoc, SlideElement } from '../model/types';
 import {
   appXml,
   contentTypes,
@@ -113,10 +114,29 @@ function referencedMediaIds(elements: SlideElement[], into = new Set<string>()):
   return into;
 }
 
+/**
+ * Media ids a page background references. A picture background is a `p:bgPr/a:blipFill` on the slide
+ * part, so it needs the same media + relationship treatment as a picture fill — without it the
+ * background exported as `a:noFill`, i.e. a blank page.
+ */
+function backgroundMediaId(
+  background: SlideBackground | undefined,
+  into: Set<string>,
+): Set<string> {
+  const fill = normalizeBackground(background);
+  if (fill?.type === 'image') into.add(fill.mediaId);
+  return into;
+}
+
 /** Collect the media actually referenced by the document (de-duplicated by mediaId) */
 function collectMedia(doc: SlideDoc): MediaEntry[] {
   const used = new Set<string>();
-  for (const slide of doc.slides) referencedMediaIds(slide.elements, used);
+  for (const slide of doc.slides) {
+    referencedMediaIds(slide.elements, used);
+    // Layout/master elements are written with an empty relMap (their parts carry no media rels yet),
+    // so their backgrounds stay out of the media table: an unreferenced image would just bloat the file.
+    backgroundMediaId(slide.background, used);
+  }
   const entries: MediaEntry[] = [];
   let index = 1;
   for (const [mediaId, asset] of Object.entries(doc.media)) {
@@ -252,11 +272,12 @@ function planRunHyperlinks(
 function slideMediaRels(
   slideElements: SlideDoc['slides'][number]['elements'],
   mediaEntries: MediaEntry[],
+  background?: SlideBackground,
 ): {
   relMap: Map<string, string>;
   rels: { rId: string; target: string; type?: 'image' | 'video' | 'audio' }[];
 } {
-  const referenced = referencedMediaIds(slideElements);
+  const referenced = backgroundMediaId(background, referencedMediaIds(slideElements));
   const relMap = new Map<string, string>();
   const rels: { rId: string; target: string; type?: 'image' | 'video' | 'audio' }[] = [];
   for (const entry of mediaEntries) {
@@ -475,7 +496,7 @@ export async function exportPptxLegacy(doc: SlideDoc): Promise<ToolResult<Uint8A
   doc.slides.forEach((slide, index) => {
     // Hidden elements are not exported, matching canvas rendering
     const elements = slide.elements.filter((element) => element.visible !== false);
-    const { relMap, rels } = slideMediaRels(elements, mediaEntries);
+    const { relMap, rels } = slideMediaRels(elements, mediaEntries, slide.background);
     // M4-2：本页用到的图标也占图片关系（排在真实媒体之后）；同一页相同的图标共用一条关系与一份媒体
     for (const icon of collectIconElements(elements)) {
       const entry = iconEntries.get(iconElementKey(icon));
