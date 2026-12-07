@@ -19,6 +19,7 @@ import type {
   PlaceholderRef,
   ShapeElement,
   Slide,
+  SlideBackground,
   SlideElement,
   TextElement,
   TextVert,
@@ -239,47 +240,56 @@ export function repaintPictureBlock(block: string, element: ImageElement): strin
   ].join('');
 }
 
-/**
- * `p:bg` for a gradient / pattern / picture page background. pptxgenjs writes `p:bg` only for solid
- * colours, so anything richer needs the element inserted right after `<p:cSld>` (or the solid one it
- * wrote replaced).
- *
- * A picture background needs the slide's injected media relationship: without it `fillXml` can only
- * emit `a:noFill`, so the pptxgenjs colour stays and the loss is reported instead of silently
- * turning the page white.
- */
-function patchBackground(
-  xml: string,
-  slide: Slide,
-  options: PaintPatchOptions,
-  failures: PaintPatchFailure[],
-): string {
-  const fill = normalizeBackground(slide.background);
-  if (!fill || fill.type === 'none' || fill.type === 'solid') return xml;
-  if (fill.type === 'image' && !options.relMap?.has(fill.mediaId)) {
-    failures.push({ reason: `页面背景图片缺少媒体关系（M3-4）：${fill.mediaId}` });
-    return xml;
-  }
-  const paint = slideBackgroundPaintXml(slide.background, options.relMap);
-  if (!paint) return xml;
-  const background = `<p:bg><p:bgPr>${paint}<a:effectLst/></p:bgPr></p:bg>`;
-
-  const existing = /<p:bg>[\s\S]*?<\/p:bg>/.exec(xml);
-  if (existing) {
-    return (
-      xml.slice(0, existing.index) + background + xml.slice(existing.index + existing[0].length)
-    );
-  }
-  const container = /<p:cSld(\s[^>]*)?>/.exec(xml);
-  if (!container) return xml;
-  const at = container.index + container[0].length;
-  return xml.slice(0, at) + background + xml.slice(at);
-}
-
 /** Options of `patchSlidePaint`; picture fills need the slide's injected media relationships (M3-4) */
 export interface PaintPatchOptions {
   /** mediaId → `rId` for picture fills on this slide (`planPictureFillMedia`) */
   relMap?: Map<string, string>;
+}
+
+/** `patchBackground` also needs to know whether a plain solid colour is worth writing */
+interface BackgroundPatchOptions extends PaintPatchOptions {
+  /**
+   * Write the fill even when it is a solid colour. pptxgenjs writes a solid page background itself,
+   * so slides skip it — but it never writes one on a slide master (`defineSlideMaster`'s `background`
+   * is ignored in 3.12), so master parts must write even a plain colour.
+   */
+  includeSolid?: boolean;
+}
+
+/**
+ * `p:bg` for a gradient / pattern / picture page background. pptxgenjs writes `p:bg` only for solid
+ * colours on slides, so anything richer needs the element inserted right after `<p:cSld>` (or the
+ * solid one it wrote replaced).
+ *
+ * A picture background needs the part's injected media relationship: without it `fillXml` can only
+ * emit `a:noFill`, so the existing colour stays and the loss is reported instead of silently
+ * turning the page white.
+ */
+function patchBackground(
+  xml: string,
+  background: SlideBackground | undefined,
+  options: BackgroundPatchOptions,
+  failures: PaintPatchFailure[],
+): string {
+  const fill = normalizeBackground(background);
+  if (!fill || fill.type === 'none') return xml;
+  if (fill.type === 'solid' && !options.includeSolid) return xml;
+  if (fill.type === 'image' && !options.relMap?.has(fill.mediaId)) {
+    failures.push({ reason: `页面背景图片缺少媒体关系（M3-4）：${fill.mediaId}` });
+    return xml;
+  }
+  const paint = slideBackgroundPaintXml(background, options.relMap);
+  if (!paint) return xml;
+  const block = `<p:bg><p:bgPr>${paint}<a:effectLst/></p:bgPr></p:bg>`;
+
+  const existing = /<p:bg>[\s\S]*?<\/p:bg>/.exec(xml);
+  if (existing) {
+    return xml.slice(0, existing.index) + block + xml.slice(existing.index + existing[0].length);
+  }
+  const container = /<p:cSld(\s[^>]*)?>/.exec(xml);
+  if (!container) return xml;
+  const at = container.index + container[0].length;
+  return xml.slice(0, at) + block + xml.slice(at);
 }
 
 /** Patch one slide part: page background, then every marked shape / picture / text pptxgenjs would flatten */
@@ -380,5 +390,28 @@ export function patchSlidePaint(
     }
   });
 
-  return { xml: patchBackground(withPictures, slide, options, failures), patched, failures };
+  return {
+    xml: patchBackground(withPictures, slide.background, options, failures),
+    patched,
+    failures,
+  };
+}
+
+/**
+ * `p:bg` patch for a container part (slide master in practice).
+ *
+ * pptxgenjs ignores `defineSlideMaster({ background })` entirely — it writes no `p:bg` on the master,
+ * whatever the fill is — so this writes every non-empty background, plain solid colours included.
+ * The caller injects the media relationship first and reports whatever this could not rebuild.
+ */
+export function patchPartBackground(
+  xml: string,
+  background: SlideBackground | undefined,
+  options: PaintPatchOptions = {},
+): { xml: string; failures: PaintPatchFailure[] } {
+  const failures: PaintPatchFailure[] = [];
+  return {
+    xml: patchBackground(xml, background, { ...options, includeSolid: true }, failures),
+    failures,
+  };
 }

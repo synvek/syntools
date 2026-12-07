@@ -16,6 +16,7 @@ import type {
   ShadowStyle,
   ShapeElement,
   Slide,
+  SlideBackground,
   SlideDoc,
   SlideElement,
   Stroke,
@@ -26,7 +27,7 @@ import type {
 import { elementDisplayNames, elementMarker, restoreElementNames } from './markers';
 import { pruneOrphanOverrides, reorderPresentationParts } from './opc';
 import { THEME_TYPE } from './templates';
-import { patchSlidePaint, type PptxExportDiagnostics } from './paintPatch';
+import { patchPartBackground, patchSlidePaint, type PptxExportDiagnostics } from './paintPatch';
 import {
   pictureFillMediaIds,
   planPictureFillMedia,
@@ -909,8 +910,10 @@ async function postProcess(
       if (slide) {
         const relsPath = `ppt/slides/_rels/slide${slideIndex[1]}.xml.rels`;
         const relsXml = (await zip.file(relsPath)?.async('string')) ?? '';
+        // 版式背景在 addSlide 里已经平铺到页上，补丁必须按同一个"实际背景"写，否则会退回母版底色
+        const background = effectiveBackground(doc, slide);
         const plan = planPictureFillMedia({
-          mediaIds: pictureFillMediaIds(slide.elements ?? [], slide.background),
+          mediaIds: pictureFillMediaIds(slide.elements ?? [], background),
           media: doc.media,
           relsXml,
           mediaPartNames: [
@@ -927,7 +930,11 @@ async function postProcess(
         injectedMedia.push(...plan.media);
         mediaExtensions.push(...plan.extensions);
 
-        const paint = patchSlidePaint(next, slide, { relMap: plan.relMap });
+        const paint = patchSlidePaint(
+          next,
+          background === slide.background ? slide : { ...slide, background },
+          { relMap: plan.relMap },
+        );
         if (paint.failures.length > 0) {
           // 失败即保留 pptxgenjs 原样（绝不产出坏包），但要说出来，否则就是静默降级：
           // console 只用于排障，用户可见的提示走 diagnostics → `analyzeExport` 的 paintPatch 损失
@@ -938,6 +945,40 @@ async function postProcess(
       }
       // 最后一步把 marker 换回用户可见名（marker 只服务于这里的后处理）
       next = restoreElementNames(next, displayNames);
+    }
+    // 母版背景：pptxgenjs 的 defineSlideMaster 只写纯色（图片/渐变完全不写 p:bg），
+    // 这里按 slide 的同一套补丁重写，并给母版部件补上图片关系
+    const masterIndex = /^ppt\/slideMasters\/slideMaster(\d+)\.xml$/.exec(name);
+    if (masterIndex) {
+      const master = doc.masters[Number(masterIndex[1]) - 1];
+      if (master) {
+        const relsPath = `ppt/slideMasters/_rels/slideMaster${masterIndex[1]}.xml.rels`;
+        const relsXml = (await zip.file(relsPath)?.async('string')) ?? '';
+        const plan = planPictureFillMedia({
+          mediaIds: pictureFillMediaIds([], master.background),
+          media: doc.media,
+          relsXml,
+          mediaPartNames: [
+            ...mediaPartNames,
+            ...injectedMedia.map((item) => item.path.slice('ppt/media/'.length)),
+          ],
+        });
+        if (plan.relationships) {
+          relsUpdates.set(
+            relsPath,
+            relsXml.replace('</Relationships>', `${plan.relationships}</Relationships>`),
+          );
+        }
+        injectedMedia.push(...plan.media);
+        mediaExtensions.push(...plan.extensions);
+
+        const paint = patchPartBackground(next, master.background, { relMap: plan.relMap });
+        if (paint.failures.length > 0) {
+          console.warn('[slide export] 母版背景补丁跳过：', paint.failures);
+          diagnostics?.paintPatchFailures.push(...paint.failures);
+        }
+        next = paint.xml;
+      }
     }
     // 文本结构修正对母版/版式/备注页同样必要（pptxgenjs 的段落在这些部件里也是同一套写法）
     next = fixBulletSizePercent(splitMergedParagraphs(next));
@@ -1113,16 +1154,30 @@ export async function exportPptxPptxGen(
   }
 }
 
+/**
+ * Background a slide actually shows: its own when set, otherwise its layout's.
+ *
+ * The master's background is not part of this fallback — it is written on the master part itself, so
+ * slides that inherit from the master stay inherited (and stay editable as a master background).
+ */
+function effectiveBackground(doc: SlideDoc, slide: Slide): SlideBackground | undefined {
+  if (normalizeBackground(slide.background)) return slide.background;
+  return doc.layouts.find((item) => item.id === slide.layoutId)?.background;
+}
+
 async function addSlide(pres: PptxPres, slide: Slide, ctx: ExportCtx): Promise<void> {
   const pptSlide = pres.addSlide({ masterName: MASTER_NAME });
 
-  // The slide's own background overrides the master; gradients degrade to the first color (pptxgenjs supports solid only)
-  const ownBackground = normalizeBackground(slide.background);
-  if (ownBackground) {
+  // Slide → layout → master: pptxgenjs only knows the master, so a layout background is flattened onto
+  // the slide (same treatment the layout's elements get below). Gradients/pictures still need the
+  // post-processing patch — this only supplies the fallback colour pptxgenjs understands.
+  const background = effectiveBackground(ctx.doc, slide);
+  const backgroundFill = normalizeBackground(background);
+  if (backgroundFill) {
     pptSlide.background = {
-      color: hex(backgroundToColor(slide.background, '#FFFFFF')) ?? 'FFFFFF',
-      ...(ownBackground.type === 'solid' && ownBackground.alpha !== undefined
-        ? { transparency: Math.round((1 - ownBackground.alpha) * 100) }
+      color: hex(backgroundToColor(background, '#FFFFFF')) ?? 'FFFFFF',
+      ...(backgroundFill.type === 'solid' && backgroundFill.alpha !== undefined
+        ? { transparency: Math.round((1 - backgroundFill.alpha) * 100) }
         : {}),
     };
   }

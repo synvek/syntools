@@ -523,23 +523,20 @@ export function collectFeatureCounts(doc: SlideDoc): Record<FeatureId, number> {
     }
   };
 
-  const countBackground = (
-    background: SlideDoc['slides'][number]['background'],
-    pageLevel: boolean,
-  ): void => {
+  const countBackground = (background: SlideDoc['slides'][number]['background']): void => {
     const fill = normalizeBackground(background);
     if (fill?.type === 'gradient') counts.gradientBackground += 1;
     if (fill?.type === 'pattern') counts.patternBackground += 1;
-    // 版式/母版部件没有媒体关系，图片背景目前只写得出页级的（不把没写出的算成"支持"）
-    if (fill?.type === 'image' && pageLevel) counts.imageBackground += 1;
+    // 页级写在自己的部件上；版式/母版写在各自主件（pptxgen 通道没有版式部件，平铺到页上）
+    if (fill?.type === 'image') counts.imageBackground += 1;
   };
 
   for (const slide of doc.slides) {
-    countBackground(slide.background, true);
+    countBackground(slide.background);
     walk(slide.elements ?? [], false);
   }
   for (const container of [...doc.masters, ...doc.layouts]) {
-    countBackground(container.background, false);
+    countBackground(container.background);
     walk(container.elements ?? [], true);
   }
 

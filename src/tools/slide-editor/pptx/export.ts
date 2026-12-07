@@ -34,6 +34,7 @@ import {
   resetShapeIds,
   setElementLinks,
   setRunHyperlinks,
+  slideBackgroundPaintXml,
   slideRelsXml,
   slideXml,
 } from './write';
@@ -133,9 +134,13 @@ function collectMedia(doc: SlideDoc): MediaEntry[] {
   const used = new Set<string>();
   for (const slide of doc.slides) {
     referencedMediaIds(slide.elements, used);
-    // Layout/master elements are written with an empty relMap (their parts carry no media rels yet),
-    // so their backgrounds stay out of the media table: an unreferenced image would just bloat the file.
     backgroundMediaId(slide.background, used);
+  }
+  // Master/layout backgrounds become `p:bg` on their own parts, so their media must be packaged too.
+  // Their *elements* stay out: those parts are still written with an empty relMap (no element media
+  // rels yet), so packaging their pictures would only add unreferenced files.
+  for (const container of [...doc.masters, ...doc.layouts]) {
+    backgroundMediaId(container.background, used);
   }
   const entries: MediaEntry[] = [];
   let index = 1;
@@ -163,6 +168,31 @@ function collectMedia(doc: SlideDoc): MediaEntry[] {
     });
   }
   return entries;
+}
+
+/**
+ * Image relationships for one layout/master part background.
+ *
+ * Media files live once in `ppt/media/*`, but a `r:embed` is always part-level: the slide-layout and
+ * slide-master parts need their own relationship entries, or their `p:bg` picture fill degrades to
+ * `a:noFill` exactly like the slide-level one used to.
+ */
+function backgroundRels(
+  background: SlideBackground | undefined,
+  mediaEntries: MediaEntry[],
+  firstRId: number,
+): { relMap: Map<string, string>; rels: { rId: string; target: string }[] } {
+  const relMap = new Map<string, string>();
+  const rels: { rId: string; target: string }[] = [];
+  const used = backgroundMediaId(background, new Set<string>());
+  if (used.size === 0) return { relMap, rels };
+  for (const entry of mediaEntries) {
+    if (!used.has(entry.mediaId) || entry.type !== 'image') continue;
+    const rId = `rId${firstRId + rels.length}`;
+    relMap.set(entry.mediaId, rId);
+    rels.push({ rId, target: entry.fileName });
+  }
+  return { relMap, rels };
 }
 
 /** 导航类动作 → `ppaction://hlinkshowjump?jump=…`（PowerPoint 的固定取值） */
@@ -434,10 +464,21 @@ export async function exportPptxLegacy(doc: SlideDoc): Promise<ToolResult<Uint8A
     const owned = layoutsOfMaster[index];
     // M4-1：母版上的 run 超链接也要有关系，否则按能力账本"支持"却写不出去
     const runLinks = planRunHyperlinks(master.elements ?? [], owned.length + 2);
+    // rId 顺序：版式 1..N → 主题 N+1 → 超链接 → 背景图片，彼此不能重叠
+    const background = backgroundRels(
+      master.background,
+      mediaEntries,
+      owned.length + 2 + runLinks.rels.length,
+    );
     setRunHyperlinks(runLinks.links);
     zip.file(
       `ppt/slideMasters/slideMaster${index + 1}.xml`,
-      slideMasterXml(owned.length, masterShapes(index), layoutIdBase),
+      slideMasterXml(
+        owned.length,
+        masterShapes(index),
+        layoutIdBase,
+        slideBackgroundPaintXml(master.background, background.relMap),
+      ),
     );
     layoutIdBase += owned.length;
     setRunHyperlinks(undefined);
@@ -447,11 +488,14 @@ export async function exportPptxLegacy(doc: SlideDoc): Promise<ToolResult<Uint8A
         owned.map((layoutIndex) => `slideLayout${layoutIndex + 1}.xml`),
         runLinks.rels,
         index + 1,
+        background.rels,
       ),
     );
   });
   layouts.forEach((layout, index) => {
     const runLinks = planRunHyperlinks(layout.elements ?? [], 2);
+    // rId 顺序：母版 rId1 → 超链接 → 背景图片
+    const background = backgroundRels(layout.background, mediaEntries, 2 + runLinks.rels.length);
     setRunHyperlinks(runLinks.links);
     const shapes = (layout.elements ?? [])
       .filter((element) => element.visible !== false)
@@ -460,11 +504,16 @@ export async function exportPptxLegacy(doc: SlideDoc): Promise<ToolResult<Uint8A
     setRunHyperlinks(undefined);
     zip.file(
       `ppt/slideLayouts/slideLayout${index + 1}.xml`,
-      slideLayoutXml(layout.name || doc.name || 'Title Slide', 'blank', shapes),
+      slideLayoutXml(
+        layout.name || doc.name || 'Title Slide',
+        'blank',
+        shapes,
+        slideBackgroundPaintXml(layout.background, background.relMap),
+      ),
     );
     zip.file(
       `ppt/slideLayouts/_rels/slideLayout${index + 1}.xml.rels`,
-      slideLayoutRels(layoutMasterIndex[index], runLinks.rels),
+      slideLayoutRels(layoutMasterIndex[index], runLinks.rels, background.rels),
     );
   });
 

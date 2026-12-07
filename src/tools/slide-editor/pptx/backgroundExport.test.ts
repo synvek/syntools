@@ -61,6 +61,45 @@ async function backgroundEmbed(bytes: Uint8Array): Promise<{
   return { slideXml, embed, rels, hasMedia, types };
 }
 
+/** 一个 OPC 部件的 XML + 它的关系表，以及 `p:bg` 引用的 r:embed */
+async function partOf(
+  bytes: Uint8Array,
+  part: string,
+): Promise<{ zip: JSZip; xml: string; rels: string; block: string; embed: string }> {
+  const zip = await JSZip.loadAsync(bytes);
+  const xml = (await zip.file(part)?.async('string')) ?? '';
+  const relsPath = part.replace(/([^/]+)\.xml$/, '_rels/$1.xml.rels');
+  const rels = (await zip.file(relsPath)?.async('string')) ?? '';
+  const block = /<p:bg>[\s\S]*?<\/p:bg>/.exec(xml)?.[0] ?? '';
+  const embed = /<a:blip[^>]*r:embed="([^"]+)"/.exec(block)?.[1] ?? '';
+  return { zip, xml, rels, block, embed };
+}
+
+/** rId → Target of one relationship */
+function relationTarget(rels: string, id: string): string {
+  return new RegExp(`Id="${id}"[^>]*Target="([^"]+)"`).exec(rels)?.[1] ?? '';
+}
+
+function hasDuplicateRelationIds(rels: string): boolean {
+  const ids = [...rels.matchAll(/Id="([^"]+)"/g)].map((match) => match[1]);
+  return new Set(ids).size !== ids.length;
+}
+
+/**
+ * 母版与版式各有一张图片背景，页面自己不带背景 → PowerPoint 靠继承显示。
+ *
+ * 背景关系是「部件级」的：媒体文件在包里只有一份，但 slideLayout/slideMaster 各自要有自己的
+ * `r:embed` 关系，否则 `fillXml` 只能写 `a:noFill`。
+ */
+function containerBackgroundDoc(withMedia = true): SlideDoc {
+  const doc = createDoc('container-backgrounds');
+  doc.slides[0].elements = [createShapeElement(doc, { kind: 'rect', prst: 'rect' })];
+  doc.masters[0].background = { type: 'image', mediaId: 'media1', mode: 'stretch' };
+  doc.layouts[0].background = { type: 'image', mediaId: 'media2', mode: 'stretch' };
+  doc.media = withMedia ? { media1: mediaAsset('media1'), media2: mediaAsset('media2') } : {};
+  return doc;
+}
+
 describe('图片背景导出（legacy 通道）', () => {
   it('写 p:bg/a:blipFill，并把媒体、关系、Content_Types 一起带上', async () => {
     const exported = await exportPptxLegacy(backgroundDoc());
@@ -122,6 +161,76 @@ describe('图片背景导出（pptxgen 通道）', () => {
   });
 });
 
+describe('母版/版式图片背景（legacy 通道）', () => {
+  it('两个部件各写自己的 p:bg 与图片关系，页面本身继承不写 p:bg', async () => {
+    const exported = await exportPptxLegacy(containerBackgroundDoc());
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) return;
+
+    const master = await partOf(exported.value, 'ppt/slideMasters/slideMaster1.xml');
+    expect(master.block).toContain('<a:blipFill');
+    // CT_CommonSlideData 里 p:bg 必须在 p:spTree 之前，顺序错 PowerPoint 会判"需要修复"
+    expect(master.xml.indexOf('<p:bg>')).toBeGreaterThan(master.xml.indexOf('<p:cSld>'));
+    expect(master.xml.indexOf('<p:bg>')).toBeLessThan(master.xml.indexOf('<p:spTree>'));
+    expect(master.embed).not.toBe('');
+    const masterTarget = relationTarget(master.rels, master.embed);
+    expect(masterTarget).toMatch(/^\.\.\/media\/image\d+\.png$/);
+    expect(master.zip.file(masterTarget.replace('../', 'ppt/'))).toBeTruthy();
+    // 版式/主题/超链接/图片的 rId 不能互相覆盖（重复 id 会被 PowerPoint 判为损坏）
+    expect(hasDuplicateRelationIds(master.rels)).toBe(false);
+
+    const layout = await partOf(exported.value, 'ppt/slideLayouts/slideLayout1.xml');
+    expect(layout.block).toContain('<a:blipFill');
+    expect(layout.embed).not.toBe('');
+    const layoutTarget = relationTarget(layout.rels, layout.embed);
+    expect(layoutTarget).toMatch(/^\.\.\/media\/image\d+\.png$/);
+    expect(layout.zip.file(layoutTarget.replace('../', 'ppt/'))).toBeTruthy();
+    expect(hasDuplicateRelationIds(layout.rels)).toBe(false);
+    // 两张不同的背景图，不能都指到同一个媒体文件
+    expect(layoutTarget).not.toBe(masterTarget);
+
+    const slide = await partOf(exported.value, 'ppt/slides/slide1.xml');
+    expect(slide.xml).not.toContain('<p:bg>');
+  });
+
+  it('母版背景素材丢失时只退化为 noFill，仍然合法（不写悬空 r:embed）', async () => {
+    const exported = await exportPptxLegacy(containerBackgroundDoc(false));
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) return;
+
+    const master = await partOf(exported.value, 'ppt/slideMasters/slideMaster1.xml');
+    expect(master.xml).not.toContain('r:embed');
+    expect(master.block).toContain('a:noFill');
+  });
+});
+
+describe('母版/版式图片背景（pptxgen 通道）', () => {
+  it('母版背景补丁写进 slideMaster 部件，版式背景平铺到该页', async () => {
+    const doc = containerBackgroundDoc();
+    const result = await exportPptxWithDiagnostics(doc, { channel: 'pptxgen' });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.channel).toBe('pptxgen');
+    expect(result.value.diagnostics.paintPatchFailures).toEqual([]);
+
+    const master = await partOf(result.value.bytes, 'ppt/slideMasters/slideMaster1.xml');
+    expect(master.block).toContain('<a:blipFill');
+    // pptxgenjs 只会写纯色背景，补丁必须把那张兜底纯色换掉
+    expect(master.block).not.toContain('<a:solidFill');
+    const masterTarget = relationTarget(master.rels, master.embed);
+    expect(masterTarget).toMatch(/^\.\.\/media\//);
+    expect(master.zip.file(masterTarget.replace('../', 'ppt/'))).toBeTruthy();
+
+    // pptxgen 通道没有版式部件：版式背景（这里是另一张图）平铺到页上，否则整页会退回母版图
+    const slide = await partOf(result.value.bytes, 'ppt/slides/slide1.xml');
+    expect(slide.block).toContain('<a:blipFill');
+    const slideTarget = relationTarget(slide.rels, slide.embed);
+    expect(slideTarget).toMatch(/^\.\.\/media\//);
+    expect(slide.zip.file(slideTarget.replace('../', 'ppt/'))).toBeTruthy();
+    expect(slideTarget).not.toBe(masterTarget);
+  });
+});
+
 describe('纯色背景回归', () => {
   it('字符串背景仍写成 solidFill，不受图片分支影响', async () => {
     const doc = backgroundDoc();
@@ -133,6 +242,33 @@ describe('纯色背景回归', () => {
     const { slideXml } = await backgroundEmbed(exported.value);
     expect(slideXml).toContain('<a:solidFill><a:srgbClr val="F2F2F2">');
     expect(slideXml).not.toContain('a:blipFill');
+  });
+
+  it('母版纯色背景写在自己的部件上（两条通道），页面仍靠继承', async () => {
+    const solidMasterDoc = (): SlideDoc => {
+      const doc = containerBackgroundDoc();
+      doc.masters[0].background = '#204060';
+      doc.layouts[0].background = undefined;
+      return doc;
+    };
+
+    const legacy = await exportPptxLegacy(solidMasterDoc());
+    expect(legacy.ok).toBe(true);
+    if (legacy.ok) {
+      const master = await partOf(legacy.value, 'ppt/slideMasters/slideMaster1.xml');
+      expect(master.block).toContain('<a:srgbClr val="204060"');
+      const slide = await partOf(legacy.value, 'ppt/slides/slide1.xml');
+      expect(slide.xml).not.toContain('<p:bg>');
+    }
+
+    // pptxgenjs 的 defineSlideMaster 完全不写母版 p:bg（连纯色也不写），只能靠补丁补上
+    const pptxgen = await exportPptxWithDiagnostics(solidMasterDoc(), { channel: 'pptxgen' });
+    expect(pptxgen.ok).toBe(true);
+    if (!pptxgen.ok) return;
+    const master = await partOf(pptxgen.value.bytes, 'ppt/slideMasters/slideMaster1.xml');
+    expect(master.block).toContain('<a:srgbClr val="204060"');
+    const slide = await partOf(pptxgen.value.bytes, 'ppt/slides/slide1.xml');
+    expect(slide.xml).not.toContain('<p:bg>');
   });
 });
 
