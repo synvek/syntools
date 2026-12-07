@@ -1,7 +1,7 @@
 import Konva from 'konva';
 import { slideBackgroundOf } from '../core';
 import type { Slide, SlideDoc } from '../model/types';
-import { backgroundFillProps } from '../render/background';
+import { backgroundFillProps, backgroundImage } from '../render/background';
 import { createElementNode } from '../render/nodes';
 
 /**
@@ -54,11 +54,19 @@ export function renderSlideToDataUrl(
   layer.destroyChildren();
   layer.scale({ x: scale, y: scale });
   layer.position({ x: 0, y: 0 });
+  const background = slideBackgroundOf(doc, slide);
   layer.add(
     new Konva.Rect({
       width: doc.width,
       height: doc.height,
-      ...backgroundFillProps(slideBackgroundOf(doc, slide), doc.width, doc.height),
+      // Export cannot await decoding; callers prewarm the cache by rendering the canvas first
+      ...backgroundFillProps(
+        background,
+        doc.width,
+        doc.height,
+        '#FFFFFF',
+        backgroundImage(background, doc.media, () => undefined),
+      ),
     }),
   );
   for (const element of slide.elements) {

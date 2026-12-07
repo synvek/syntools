@@ -2,7 +2,7 @@ import type { ToolResult } from '@/core/types';
 import JSZip from 'jszip';
 import { emuToPx, ptToPx, pxToEmu } from '../../../core/drawing/geometry';
 import { createDoc, createId, SCHEMA_VERSION } from '../model/factory';
-import { withResolvedConnectors } from '../model/connectors';
+import { siteFromOoxml, withResolvedConnectors } from '../model/connectors';
 import { createMediaFromBytes, detectMediaMime, mimeFromFilename } from '../model/media';
 import { normalizeChartData } from '../model/chart';
 import { isPatternPreset } from '../model/patterns';
@@ -18,8 +18,10 @@ import type {
   LineElement,
   MediaAsset,
   Paragraph,
+  PlaceholderRef,
   RunStyle,
   ShapeElement,
+  SlideBackground,
   SlideDoc,
   SlideElement,
   SlideLayout,
@@ -121,6 +123,22 @@ export function checkImportFile(file: { name: string; size: number }): ToolResul
 /** Placeholder geometry (page coordinates, px) */
 type Rect = { x: number; y: number; width: number; height: number };
 
+/** Default run styles of one style group, indexed by paragraph level (0 = lvl1pPr) */
+type StyleLevels = (RunStyle | undefined)[];
+
+/**
+ * `p:txStyles` from the master (or a layout override), one group per placeholder family.
+ *
+ * Office decks routinely leave the run properties of a title/body placeholder empty and get the
+ * size, weight and colour from here — the canvas used to fall back to its own default, so titles
+ * imported much smaller (and black) than PowerPoint shows.
+ */
+interface TextStyles {
+  title?: StyleLevels;
+  body?: StyleLevels;
+  other?: StyleLevels;
+}
+
 interface ImportContext {
   zip: JSZip;
   media: Record<string, MediaAsset>;
@@ -142,6 +160,10 @@ interface ImportContext {
   rels: Map<string, Relationship>;
   /** 当前解析的 part 路径：内部跳转的目标是相对路径，需要它来拼绝对路径 */
   part: string;
+  /** Text styles inherited from the current slide's master/layout (`p:txStyles`) */
+  textStyles?: TextStyles;
+  /** Placeholder `a:lstStyle` overrides (master merged with layout), keyed by `kind:idx` */
+  placeholderTextStyles?: Map<string, StyleLevels>;
 }
 
 function nextId(ctx: ImportContext, prefix: string): string {
@@ -187,6 +209,18 @@ function nameOf(node: XmlNode, nvTag: string): string | undefined {
  */
 function hiddenOf(node: XmlNode, nvTag: string): boolean {
   return boolAttr(cNvPrOf(node, nvTag), 'hidden');
+}
+
+/**
+ * `a:spLocks/@noSelect="1"` (PowerPoint's Selection Pane → Lock) → the model's `locked`.
+ *
+ * A locked shape stays on the slide but can't be picked, dragged or resized — ignoring the flag
+ * made "locked" objects freely movable after an import. Each element family uses its own lock node.
+ */
+function lockedOf(node: XmlNode, nvTag: string, lockTag: string): boolean {
+  // The lock element sits inside the `p:cNv*` holder: nvSpPr → cNvSpPr → a:spLocks
+  const holder = childOf(childOf(node, nvTag), nvTag.replace(/^nv/, 'cNv'));
+  return boolAttr(childOf(holder, lockTag), 'noSelect');
 }
 
 /**
@@ -266,8 +300,12 @@ function parseRunStyle(
   if (font) style.font = font;
   const resolved = resolveColorNode(childOf(node, 'solidFill'), palette);
   if (resolved) style.color = resolved.color;
-  if (attr(node, 'b') === '1') style.bold = true;
-  if (attr(node, 'i') === '1') style.italic = true;
+  // Explicit `b="0"` / `i="0"` has to be recorded too: a run that turns bold off must override the
+  // bold inherited from p:txStyles / a:lstStyle, not keep it
+  const bold = attr(node, 'b');
+  if (bold !== undefined) style.bold = bold === '1';
+  const italic = attr(node, 'i');
+  if (italic !== undefined) style.italic = italic === '1';
   // Any underline style (sng / dbl / heavy / dotted …) collapses onto the model's boolean flag
   const underline = attr(node, 'u');
   if (underline && underline !== 'none') style.underline = true;
@@ -288,6 +326,103 @@ function parseRunStyle(
   return Object.keys(style).length > 0 ? style : undefined;
 }
 
+/** One style group (`p:titleStyle` …) → level-indexed default run styles */
+function parseStyleLevels(
+  container: XmlNode | undefined,
+  palette: Palette,
+  theme: SlideTheme,
+  ctx: ImportContext,
+): StyleLevels | undefined {
+  if (!container) return undefined;
+  const levels: StyleLevels = [];
+  let found = false;
+  for (const child of childrenOf(container)) {
+    const level = /^lvl(\d)pPr$/.exec(localNameOf(child));
+    if (!level) continue;
+    // The group's run properties sit on a:defRPr (the defaults for that outline level)
+    const style = parseRunStyle(childOf(child, 'defRPr'), palette, theme, ctx);
+    if (!style) continue;
+    levels[Number(level[1]) - 1] = style;
+    found = true;
+  }
+  return found ? levels : undefined;
+}
+
+/** `p:txStyles` (titleStyle / bodyStyle / otherStyle) → per-family level defaults */
+function parseTxStyles(
+  node: XmlNode | undefined,
+  palette: Palette,
+  theme: SlideTheme,
+  ctx: ImportContext,
+): TextStyles | undefined {
+  if (!node) return undefined;
+  const styles: TextStyles = {
+    title: parseStyleLevels(childOf(node, 'titleStyle'), palette, theme, ctx),
+    body: parseStyleLevels(childOf(node, 'bodyStyle'), palette, theme, ctx),
+    other: parseStyleLevels(childOf(node, 'otherStyle'), palette, theme, ctx),
+  };
+  return styles.title || styles.body || styles.other ? styles : undefined;
+}
+
+/** Per-level merge: `override` wins wherever it defines a level */
+function mergeStyleLevels(
+  base: StyleLevels | undefined,
+  override: StyleLevels | undefined,
+): StyleLevels | undefined {
+  if (!base) return override;
+  if (!override) return base;
+  return Array.from({ length: Math.max(base.length, override.length) }, (_unused, index) =>
+    base[index] && override[index]
+      ? { ...base[index], ...override[index] }
+      : (override[index] ?? base[index]),
+  );
+}
+
+/**
+ * `a:lstStyle` overrides for the placeholders of one layout/master part, keyed by `kind:idx`.
+ *
+ * A layout has no `p:txStyles` of its own — its text overrides live in each placeholder's
+ * `p:txBody/a:lstStyle`, between the master's txStyles and the slide's own run properties.
+ */
+function mergePlaceholderStyles(
+  base: Map<string, StyleLevels>,
+  override: Map<string, StyleLevels>,
+): Map<string, StyleLevels> {
+  const merged = new Map(base);
+  for (const [key, levels] of override) {
+    const combined = mergeStyleLevels(merged.get(key), levels);
+    if (combined) merged.set(key, combined);
+  }
+  return merged;
+}
+
+/** Which `p:txStyles` family a shape's text belongs to */
+function styleGroupOf(placeholder: PlaceholderRef | undefined): keyof TextStyles {
+  const kind = placeholder?.kind;
+  if (kind === 'title' || kind === 'ctrTitle') return 'title';
+  if (kind === 'body' || kind === 'subTitle' || kind === 'obj') return 'body';
+  return 'other';
+}
+
+/**
+ * Effective default run styles for a placeholder, following the DrawingML hierarchy:
+ * master `p:txStyles` → master/layout placeholder `a:lstStyle` → the shape's own `a:lstStyle`.
+ */
+function inheritedStyleLevels(
+  ctx: ImportContext,
+  placeholder: PlaceholderRef | undefined,
+  own: StyleLevels | undefined,
+): StyleLevels | undefined {
+  if (!placeholder) return own;
+  const key = `${placeholder.kind}:${placeholder.index ?? ''}`;
+  const placeholderLevels =
+    ctx.placeholderTextStyles?.get(key) ?? ctx.placeholderTextStyles?.get(`${placeholder.kind}:`);
+  return mergeStyleLevels(
+    mergeStyleLevels(ctx.textStyles?.[styleGroupOf(placeholder)], placeholderLevels),
+    own,
+  );
+}
+
 const ALIGN_MAP: Record<string, TextAlign> = {
   l: 'left',
   ctr: 'center',
@@ -304,33 +439,67 @@ const ANCHOR_MAP: Record<string, VAlign> = {
 /** a:bodyPr/@vert values the model can render (eaVert / mongolianVert have no renderer support) */
 const TEXT_VERT_VALUES = new Set(['horz', 'vert', 'vert270', 'wordArtVert']);
 
+/** Own run properties win; anything they leave out comes from the inherited default style */
+function mergeRunStyle(
+  inherited: RunStyle | undefined,
+  own: RunStyle | undefined,
+): RunStyle | undefined {
+  if (!inherited) return own;
+  if (!own) return { ...inherited };
+  return { ...inherited, ...own };
+}
+
 /** p:txBody → TextBody; returns undefined when there is no visible text */
 function parseTextBody(
   node: XmlNode | undefined,
   palette: Palette,
   theme: SlideTheme,
   ctx: ImportContext,
+  defaults?: StyleLevels,
 ): TextBody | undefined {
   if (!node) return undefined;
   const paragraphs: Paragraph[] = [];
   for (const pNode of childrenNamed(node, 'p')) {
     const pPr = childOf(pNode, 'pPr');
+    // a:pPr/@lvl selects the outline level (lvl1pPr … lvl9pPr); the inherited default follows it
+    const level = numAttr(pPr, 'lvl') ?? 0;
+    // a:pPr/a:defRPr sits between the inherited style and the run's own rPr in the hierarchy
+    const paragraphStyle = mergeRunStyle(
+      defaults?.[level],
+      parseRunStyle(childOf(pPr, 'defRPr'), palette, theme, ctx),
+    );
     const runs = [];
     for (const item of childrenOf(pNode)) {
       const kind = localNameOf(item);
       if (kind === 'r') {
         const text = textOf(childOf(item, 't'));
-        runs.push({ text, style: parseRunStyle(childOf(item, 'rPr'), palette, theme, ctx) });
+        runs.push({
+          text,
+          style: mergeRunStyle(
+            paragraphStyle,
+            parseRunStyle(childOf(item, 'rPr'), palette, theme, ctx),
+          ),
+        });
       } else if (kind === 'fld') {
         // Field (slide number / date / slide index): structured like a:r (rPr + t),
         // previously skipped wholesale, so content like "slide X" silently disappeared
         const text = textOf(childOf(item, 't'));
-        runs.push({ text, style: parseRunStyle(childOf(item, 'rPr'), palette, theme, ctx) });
+        runs.push({
+          text,
+          style: mergeRunStyle(
+            paragraphStyle,
+            parseRunStyle(childOf(item, 'rPr'), palette, theme, ctx),
+          ),
+        });
       } else if (kind === 'br') {
         runs.push({ text: '\n' });
       } else if (kind === 'AlternateContent') {
         // 公式（a14:m / m:oMath）：不解析就是一整段空白，P08 页面因此什么都没有
-        runs.push(...mathRunsOf(item, (rPr) => parseRunStyle(rPr, palette, theme, ctx)));
+        runs.push(
+          ...mathRunsOf(item, (rPr) =>
+            mergeRunStyle(paragraphStyle, parseRunStyle(rPr, palette, theme, ctx)),
+          ),
+        );
       }
     }
     // a:lnSpc/a:spcPct and a:spcBef/a:spcPts sit one level deeper than pPr — reading the
@@ -412,6 +581,49 @@ function fillFromParsed(parsed: ReturnType<typeof parseShapeFill>): Fill | undef
   return undefined;
 }
 
+/**
+ * p:bg → SlideBackground.
+ *
+ * The page fill uses the same DrawingML fill model as a shape (`p:bgPr` holding a solidFill,
+ * gradFill, blipFill or pattFill, plus `p:bgRef` for the theme background styles). Reading only the
+ * first `a:gs` of a gradient flattened it to one colour, and a `blipFill` was ignored wholesale, so
+ * a 3-stop gradient and a picture background both imported as a plain page.
+ */
+async function parseBackground(
+  node: XmlNode | undefined,
+  palette: Palette,
+  part: string,
+  rels: Map<string, Relationship>,
+  ctx: ImportContext,
+): Promise<SlideBackground | undefined> {
+  if (!node) return undefined;
+  const bgPr = childOf(node, 'bgPr');
+  if (bgPr) {
+    const parsed = parseShapeFill(bgPr, palette);
+    if (parsed.type === 'image' && parsed.blip) {
+      // A background picture is a package part like any other blip, so it shares the media cache
+      const mediaId = await ensureMedia(ctx, part, parsed.blip.rId, rels);
+      if (!mediaId) return undefined;
+      return {
+        type: 'image',
+        mediaId,
+        mode: parsed.blip.mode,
+        ...(parsed.blip.scale === undefined ? {} : { scale: parsed.blip.scale }),
+        ...(parsed.blip.alpha === undefined ? {} : { alpha: parsed.blip.alpha }),
+      };
+    }
+    // Solid page fills stay plain colour strings (the model accepts both; existing projects and
+    // drafts store this shape)
+    if (parsed.type === 'solid' && parsed.color) return parsed.color;
+    const fill = fillFromParsed(parsed);
+    if (fill) return fill;
+    // `a:noFill` is an explicit "no page fill", not a missing background to inherit
+    if (parsed.type === 'none') return { type: 'none' };
+  }
+  // `p:bgRef` (Background Styles) carries its colour directly instead of a fill element
+  return parseBackgroundColor(node, palette);
+}
+
 function baseRect(xfrm: Xfrm | undefined) {
   return {
     x: emuPx(xfrm?.x),
@@ -458,10 +670,26 @@ async function parseShape(
   const glow = parseGlow(spPr, palette);
   const softEdge = parseSoftEdge(spPr);
   const innerShadow = parseInnerShadow(spPr, palette);
-  const body = parseTextBody(childOf(node, 'txBody'), palette, theme, ctx);
   const nvSpPr = childOf(node, 'nvSpPr');
   const ph = childOf(childOf(nvSpPr, 'nvPr'), 'ph');
-  const placeholder = ph ? { kind: attr(ph, 'type') ?? 'body', index: attr(ph, 'idx') } : undefined;
+  const placeholder: PlaceholderRef | undefined = ph
+    ? { kind: attr(ph, 'type') ?? 'body', index: attr(ph, 'idx') }
+    : undefined;
+  // Placeholders inherit the missing run properties (size/weight/colour/font) from the
+  // master's p:txStyles and the placeholder a:lstStyle chain, which is where Office templates
+  // normally define the title look
+  const txBodyNode = childOf(node, 'txBody');
+  const body = parseTextBody(
+    txBodyNode,
+    palette,
+    theme,
+    ctx,
+    inheritedStyleLevels(
+      ctx,
+      placeholder,
+      parseStyleLevels(childOf(txBodyNode, 'lstStyle'), palette, theme, ctx),
+    ),
+  );
   const name = nameOf(node, 'nvSpPr');
   const action = elementActionOf(childOf(nvSpPr, 'cNvPr'), ctx);
 
@@ -473,6 +701,7 @@ async function parseShape(
     ...(name ? { name } : {}),
     ...(action ? { action } : {}),
     ...(hiddenOf(node, 'nvSpPr') ? { visible: false } : {}),
+    ...(lockedOf(node, 'nvSpPr', 'spLocks') ? { locked: true } : {}),
     ...(shadow ? { shadow } : {}),
     ...(glow ? { glow } : {}),
     ...(softEdge ? { softEdge } : {}),
@@ -621,6 +850,7 @@ async function parsePicture(
     ...(name ? { name } : {}),
     ...(action ? { action } : {}),
     ...(hiddenOf(node, 'nvPicPr') ? { visible: false } : {}),
+    ...(lockedOf(node, 'nvPicPr', 'picLocks') ? { locked: true } : {}),
   } as ImageElement;
   if (!mediaId) {
     ctx.skipped.add('image');
@@ -653,6 +883,7 @@ async function parseMediaPicture(
   const rect = baseRect(xfrm);
   const name = nameOf(node, 'nvPicPr');
   const hidden = hiddenOf(node, 'nvPicPr');
+  const locked = lockedOf(node, 'nvPicPr', 'picLocks');
 
   if (!mediaId) {
     ctx.skipped.add(kind);
@@ -682,6 +913,7 @@ async function parseMediaPicture(
     ...(posterMediaId ? { posterMediaId } : {}),
     ...(name ? { name } : {}),
     ...(hidden ? { visible: false } : {}),
+    ...(locked ? { locked: true } : {}),
   };
   return kind === 'audio' ? { ...base, type: 'audio' } : { ...base, type: 'video' };
 }
@@ -752,6 +984,7 @@ function parseConnector(
   const name = nameOf(node, 'nvCxnSpPr');
   if (name) element.name = name;
   if (hiddenOf(node, 'nvCxnSpPr')) element.visible = false;
+  if (lockedOf(node, 'nvCxnSpPr', 'cxnSpLocks')) element.locked = true;
   const head = parseArrowKind(attr(childOf(ln, 'headEnd'), 'type'));
   const tail = parseArrowKind(attr(childOf(ln, 'tailEnd'), 'type'));
   if (head) element.head = head;
@@ -1163,6 +1396,7 @@ async function parseGraphicFrame(
     ...baseRect(xfrm ?? { x: 0, y: 0, width: 0, height: 0 }),
     ...(name ? { name } : {}),
     ...(hiddenOf(node, 'nvGraphicFramePr') ? { visible: false } : {}),
+    ...(lockedOf(node, 'nvGraphicFramePr', 'graphicFrameLocks') ? { locked: true } : {}),
   };
   const tableNode = childOf(graphicData, 'tbl');
   if (tableNode) {
@@ -1291,6 +1525,7 @@ async function parseGroup(
     children: mapped,
     ...(nameOf(node, 'nvGrpSpPr') ? { name: nameOf(node, 'nvGrpSpPr') as string } : {}),
     ...(hiddenOf(node, 'nvGrpSpPr') ? { visible: false } : {}),
+    ...(lockedOf(node, 'nvGrpSpPr', 'grpSpLocks') ? { locked: true } : {}),
     ...(xfrm?.flipX ? { flipX: true } : {}),
     ...(xfrm?.flipY ? { flipY: true } : {}),
   };
@@ -1369,11 +1604,11 @@ async function parseSpTree(
     if (!present.has(ref.element)) continue;
     if (ref.start) {
       const shapeId = ctx.shapeIdMap.get(ref.start.id);
-      if (shapeId) ref.element.startCxn = { shapeId, site: ref.start.site };
+      if (shapeId) ref.element.startCxn = { shapeId, site: siteFromOoxml(ref.start.site) };
     }
     if (ref.end) {
       const shapeId = ctx.shapeIdMap.get(ref.end.id);
-      if (shapeId) ref.element.endCxn = { shapeId, site: ref.end.site };
+      if (shapeId) ref.element.endCxn = { shapeId, site: siteFromOoxml(ref.end.site) };
     }
   }
   return withResolvedConnectors(merged);
@@ -1489,15 +1724,20 @@ async function parseLayoutPart(
 ): Promise<{
   layout: SlideLayout;
   placeholders: Map<string, { x: number; y: number; width: number; height: number }>;
+  placeholderStyles: Map<string, StyleLevels>;
 }> {
   const layoutXml = await readXmlPart(ctx.zip, layoutPart);
   const layout: SlideLayout = { id: layoutPart, masterId: '', elements: [] };
   const placeholders = new Map<string, { x: number; y: number; width: number; height: number }>();
+  const placeholderStyles = new Map<string, StyleLevels>();
   const rels = await readRels(ctx.zip, layoutPart);
   // Hyperlinks inside layout elements resolve against the layout's own rels
   ctx.rels = rels;
   ctx.part = layoutPart;
-  if (!layoutXml) return { layout, placeholders };
+  // Layout elements belong to the layout's own style scope, not the slide being imported
+  ctx.textStyles = undefined;
+  ctx.placeholderTextStyles = undefined;
+  if (!layoutXml) return { layout, placeholders, placeholderStyles };
   const masterRel = [...rels.values()].find((rel) => rel.type.endsWith('/slideMaster'));
   if (masterRel) layout.masterId = normalizePartPath(layoutPart, masterRel.target);
 
@@ -1515,14 +1755,27 @@ async function parseLayoutPart(
     if (ph) {
       const key = `${attr(ph, 'type') ?? 'body'}:${attr(ph, 'idx') ?? ''}`;
       placeholders.set(key, baseRect(xfrm));
+      const levels = parseStyleLevels(
+        childOf(childOf(node, 'txBody'), 'lstStyle'),
+        palette,
+        theme,
+        ctx,
+      );
+      if (levels) placeholderStyles.set(key, levels);
     }
     const element = await parseSpTreeNode(node, layoutCtx, layoutPart, rels, palette, theme);
     if (element) layout.elements.push(element);
   }
   layout.name = attr(cSld, 'name');
-  const bg = parseBackgroundColor(childOf(layoutXml, 'bg') ?? childOf(cSld, 'bg'), palette);
+  const bg = await parseBackground(
+    childOf(layoutXml, 'bg') ?? childOf(cSld, 'bg'),
+    palette,
+    layoutPart,
+    rels,
+    ctx,
+  );
   if (bg) layout.background = bg;
-  return { layout, placeholders };
+  return { layout, placeholders, placeholderStyles };
 }
 
 /**
@@ -1536,16 +1789,25 @@ async function parseMasterPart(
   masterPart: string,
   palette: Palette,
   theme: SlideTheme,
-): Promise<{ master: SlideMaster; placeholders: Map<string, Rect> }> {
+): Promise<{
+  master: SlideMaster;
+  placeholders: Map<string, Rect>;
+  textStyles?: TextStyles;
+  placeholderStyles: Map<string, StyleLevels>;
+}> {
   const masterXml = await readXmlPart(ctx.zip, masterPart);
   const master: SlideMaster = { id: masterPart, name: theme.name, elements: [] };
   const placeholders = new Map<string, Rect>();
-  if (!masterXml) return { master, placeholders };
+  const placeholderStyles = new Map<string, StyleLevels>();
+  if (!masterXml) return { master, placeholders, placeholderStyles };
 
   const rels = await readRels(ctx.zip, masterPart);
   // Hyperlinks inside master elements resolve against the master's own rels
   ctx.rels = rels;
   ctx.part = masterPart;
+  // Master elements belong to the master's own style scope
+  ctx.textStyles = undefined;
+  ctx.placeholderTextStyles = undefined;
   const cSld = childOf(masterXml, 'cSld');
   const spTree = childOf(cSld, 'spTree');
   for (const node of childrenOf(spTree)) {
@@ -1557,13 +1819,22 @@ async function parseMasterPart(
     if (ph) {
       const key = `${attr(ph, 'type') ?? 'body'}:${attr(ph, 'idx') ?? ''}`;
       placeholders.set(key, baseRect(xfrm));
+      const levels = parseStyleLevels(
+        childOf(childOf(node, 'txBody'), 'lstStyle'),
+        palette,
+        theme,
+        ctx,
+      );
+      if (levels) placeholderStyles.set(key, levels);
     }
     const element = await parseSpTreeNode(node, ctx, masterPart, rels, palette, theme);
     if (element) master.elements.push(element);
   }
-  const bg = parseBackgroundColor(childOf(cSld, 'bg'), palette);
+  const bg = await parseBackground(childOf(cSld, 'bg'), palette, masterPart, rels, ctx);
   if (bg) master.background = bg;
-  return { master, placeholders };
+  // p:txStyles sits next to p:cSld on the master part
+  const textStyles = parseTxStyles(childOf(masterXml, 'txStyles'), palette, theme, ctx);
+  return { master, placeholders, textStyles, placeholderStyles };
 }
 
 /** Merge inherited placeholder geometry: master as fallback → layout overrides (both need a valid size) */
@@ -1671,8 +1942,11 @@ export async function importPptxBytes(
 
   const layoutCache = new Map<string, SlideLayout>();
   const layoutRects = new Map<string, Map<string, Rect>>();
+  const layoutPlaceholderStyles = new Map<string, Map<string, StyleLevels>>();
   const masterCache = new Map<string, SlideMaster>();
   const masterRects = new Map<string, Map<string, Rect>>();
+  const masterTextStyles = new Map<string, TextStyles | undefined>();
+  const masterPlaceholderStyles = new Map<string, Map<string, StyleLevels>>();
 
   for (const slidePart of ordered) {
     const slideXml = await readXmlPart(zip, slidePart);
@@ -1693,16 +1967,26 @@ export async function importPptxBytes(
       const parsed = await parseLayoutPart(ctx, layoutId, layoutPalette, theme);
       layoutCache.set(layoutId, parsed.layout);
       layoutRects.set(layoutId, parsed.placeholders);
+      layoutPlaceholderStyles.set(layoutId, parsed.placeholderStyles);
       if (parsed.layout.masterId && !masterCache.has(parsed.layout.masterId)) {
         const masterParsed = await parseMasterPart(ctx, parsed.layout.masterId, palette, theme);
         masterCache.set(masterParsed.master.id, masterParsed.master);
         masterRects.set(masterParsed.master.id, masterParsed.placeholders);
+        masterTextStyles.set(masterParsed.master.id, masterParsed.textStyles);
+        masterPlaceholderStyles.set(masterParsed.master.id, masterParsed.placeholderStyles);
       }
     }
     // Placeholder geometry: master as fallback (Office layouts often omit xfrm on placeholders)
     ctx.layoutPlaceholders = mergePlaceholderRects(
       layoutId ? masterRects.get(layoutCache.get(layoutId ?? '')?.masterId ?? '') : undefined,
       layoutId ? layoutRects.get(layoutId) : undefined,
+    );
+    // Text defaults: master p:txStyles → master/layout placeholder a:lstStyle
+    const masterId = layoutCache.get(layoutId ?? '')?.masterId ?? '';
+    ctx.textStyles = masterTextStyles.get(masterId);
+    ctx.placeholderTextStyles = mergePlaceholderStyles(
+      masterPlaceholderStyles.get(masterId) ?? new Map<string, StyleLevels>(),
+      layoutPlaceholderStyles.get(layoutId ?? '') ?? new Map<string, StyleLevels>(),
     );
 
     const cSld = childOf(slideXml, 'cSld');
@@ -1723,7 +2007,8 @@ export async function importPptxBytes(
     );
     const bgNode = findBackgroundNode(slideXml);
     const background =
-      parseBackgroundColor(bgNode, slidePalette) ?? layoutCache.get(layoutId ?? '')?.background;
+      (await parseBackground(bgNode, slidePalette, slidePart, rels, ctx)) ??
+      layoutCache.get(layoutId ?? '')?.background;
 
     const motion = parseSlideMotion(slideXml, ctx.shapeIdMap);
     unsupportedMotion.push(...motion.unsupported);

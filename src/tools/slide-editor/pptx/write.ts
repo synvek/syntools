@@ -7,6 +7,7 @@ import {
   ptToHundredthsPt,
 } from '../../../core/drawing/geometry';
 import { buildTimeline } from '../model/animation';
+import { siteToOoxml } from '../model/connectors';
 import { edgeColorOf, tableStyleOf } from '../model/tableStyle';
 import type {
   AnimationEffect,
@@ -109,6 +110,22 @@ function cNvPrXml(elementId: string | undefined, id: number, name: string): stri
 /** cNvPr id already assigned to an element, or undefined when it wasn't written (hidden/deleted) */
 export function shapeIdOf(elementId: string): number | undefined {
   return shapeIdByElement.get(elementId);
+}
+
+/**
+ * Lock element inside `p:cNvSpPr` / `p:cNvPicPr` / …
+ *
+ * PowerPoint's Selection Pane "Lock" is `noSelect="1"` on the family's lock node; omitting it let a
+ * locked shape come back fully editable after a save/reopen round-trip.
+ */
+function locksXml(lockTag: string, locked: boolean | undefined, attributes = ''): string {
+  return `<a:${lockTag}${attributes}${locked ? ' noSelect="1"' : ''}/>`;
+}
+
+/** `p:cNv*` holder; stays self-closing when it carries no child, so ordinary elements keep their XML */
+function cNvHolder(tag: string, child: string, attributes = ''): string {
+  const attrs = attributes ? ` ${attributes}` : '';
+  return child ? `<p:${tag}${attrs}>${child}</p:${tag}>` : `<p:${tag}${attrs}/>`;
 }
 
 /* --------------------------- 切换与动画（P2-5.4） --------------------------- */
@@ -386,8 +403,10 @@ function runXml(text: string, style: RunStyle | undefined): string {
     'dirty="0"',
     // The model stores canvas px; a:sz is 1/100 pt, so 20 px must become sz="1500", not "2000"
     style?.size ? `sz="${ptToHundredthsPt(pxToPt(style.size))}"` : '',
-    style?.bold ? 'b="1"' : '',
-    style?.italic ? 'i="1"' : '',
+    // `false` is meaningful too: it turns off a bold/italic inherited from p:txStyles, so it has to
+    // be written explicitly (`b="0"`) instead of being dropped as "not set"
+    style?.bold === undefined ? '' : style.bold ? 'b="1"' : 'b="0"',
+    style?.italic === undefined ? '' : style.italic ? 'i="1"' : 'i="0"',
     style?.underline ? 'u="sng"' : '',
     // ST_TextStrikeType 只有 noStrike / sngStrike / dblStrike；写成 "sng" 不合 schema，
     // PowerPoint 会判定整包损坏并"修复"（删除线被丢成 noStrike，标题带 Repaired）
@@ -616,7 +635,7 @@ function shapeXml(
 ): string {
   const id = shapeIdFor(element.id);
   const parts = [
-    `<p:nvSpPr>${cNvPrXml(element.id, id, element.name ?? `Shape ${id}`)}<p:cNvSpPr/>`,
+    `<p:nvSpPr>${cNvPrXml(element.id, id, element.name ?? `Shape ${id}`)}${cNvHolder('cNvSpPr', locksXml('spLocks', element.locked))}`,
     element.placeholder
       ? `<p:nvPr><p:ph type="${escapeXml(element.placeholder.kind)}"${element.placeholder.index ? ` idx="${escapeXml(element.placeholder.index)}"` : ''}/></p:nvPr>`
       : '<p:nvPr/>',
@@ -631,7 +650,7 @@ function textXml(element: TextElement, relMap?: Map<string, string>): string {
   const id = shapeIdFor(element.id);
   return [
     '<p:sp>',
-    `<p:nvSpPr>${cNvPrXml(element.id, id, element.name ?? `Text ${id}`)}<p:cNvSpPr txBox="1"/>`,
+    `<p:nvSpPr>${cNvPrXml(element.id, id, element.name ?? `Text ${id}`)}${cNvHolder('cNvSpPr', locksXml('spLocks', element.locked), 'txBox="1"')}`,
     element.placeholder
       ? `<p:nvPr><p:ph type="${escapeXml(element.placeholder.kind)}"${element.placeholder.index ? ` idx="${escapeXml(element.placeholder.index)}"` : ''}/></p:nvPr>`
       : '<p:nvPr/>',
@@ -719,7 +738,7 @@ function imageXml(element: ImageElement, rId: string): string {
   if (element.clipShape) {
     return [
       '<p:sp>',
-      `<p:nvSpPr>${cNvPrXml(element.id, id, element.name ?? `Image ${id}`)}<p:cNvSpPr/><p:nvPr/></p:nvSpPr>`,
+      `<p:nvSpPr>${cNvPrXml(element.id, id, element.name ?? `Image ${id}`)}${cNvHolder('cNvSpPr', locksXml('spLocks', element.locked))}<p:nvPr/></p:nvSpPr>`,
       // spPr 子元素顺序：a:xfrm → a:prstGeom → 填充 → a:ln → a:effectLst
       `<p:spPr>${xfrmXml(element)}<a:prstGeom prst="${element.clipShape}"><a:avLst/></a:prstGeom>${imageBlipFillXml(element, element.crop, rId)}${imageOutlinePaintXml(element)}</p:spPr>`,
       '</p:sp>',
@@ -728,7 +747,7 @@ function imageXml(element: ImageElement, rId: string): string {
 
   return [
     '<p:pic>',
-    `<p:nvPicPr>${cNvPrXml(element.id, id, element.name ?? `Image ${id}`)}<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>`,
+    `<p:nvPicPr>${cNvPrXml(element.id, id, element.name ?? `Image ${id}`)}${cNvHolder('cNvPicPr', locksXml('picLocks', element.locked, 'noChangeAspect="1"'))}<p:nvPr/></p:nvPicPr>`,
     imageBlipFillXml(element, element.crop, rId, 'p'),
     // A picture frame keeps its rounding, outline and effects (previously forced to a plain rect)
     `<p:spPr>${xfrmXml(element)}${imageFramePaintXml(element)}</p:spPr>`,
@@ -762,7 +781,7 @@ function mediaXml(
   const name = escapeXml(element.name ?? `${kindLabel} ${id}`);
   return [
     '<p:pic>',
-    `<p:nvPicPr><p:cNvPr id="${id}" name="${name}"><a:hlinkClick r:id="" action="ppaction://media"/></p:cNvPr><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr><${fileTag} r:link="${mediaRId}"/><p:extLst><p:ext uri="{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}"><p14:media xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" r:embed="${mediaRId}-media"/></p:ext></p:extLst></p:nvPr></p:nvPicPr>`,
+    `<p:nvPicPr><p:cNvPr id="${id}" name="${name}"><a:hlinkClick r:id="" action="ppaction://media"/></p:cNvPr>${cNvHolder('cNvPicPr', locksXml('picLocks', element.locked, 'noChangeAspect="1"'))}<p:nvPr><${fileTag} r:link="${mediaRId}"/><p:extLst><p:ext uri="{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}"><p14:media xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" r:embed="${mediaRId}-media"/></p:ext></p:extLst></p:nvPr></p:nvPicPr>`,
     `<p:blipFill><a:blip r:embed="${posterRId}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>`,
     // 媒体框固定矩形几何：旋转/翻转由 a:xfrm 承载
     `<p:spPr>${xfrmXml(element)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>`,
@@ -779,10 +798,8 @@ function lineXml(element: LineElement): string {
     ? shapeIdByElement.get(element.startCxn.shapeId)
     : undefined;
   const endId = element.endCxn?.shapeId ? shapeIdByElement.get(element.endCxn.shapeId) : undefined;
-  const cxnPr =
-    startId !== undefined || endId !== undefined
-      ? `<p:cNvCxnSpPr>${startId !== undefined ? `<a:stCxn id="${startId}" idx="${element.startCxn?.site ?? 0}"/>` : ''}${endId !== undefined ? `<a:endCxn id="${endId}" idx="${element.endCxn?.site ?? 0}"/>` : ''}</p:cNvCxnSpPr>`
-      : '<p:cNvCxnSpPr/>';
+  const cxnInner = `${startId !== undefined ? `<a:stCxn id="${startId}" idx="${siteToOoxml(element.startCxn?.site)}"/>` : ''}${endId !== undefined ? `<a:endCxn id="${endId}" idx="${siteToOoxml(element.endCxn?.site)}"/>` : ''}${locksXml('cxnSpLocks', element.locked)}`;
+  const cxnPr = cNvHolder('cNvCxnSpPr', cxnInner);
   return [
     '<p:cxnSp>',
     `<p:nvCxnSpPr>${cNvPrXml(element.id, id, element.name ?? `Line ${id}`)}${cxnPr}<p:nvPr/></p:nvCxnSpPr>`,
@@ -889,7 +906,7 @@ function tableXml(element: TableElement): string {
     .join('');
   const graphicFrame = [
     '<p:graphicFrame>',
-    `<p:nvGraphicFramePr>${cNvPrXml(element.id, id, element.name ?? `Table ${id}`)}<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>`,
+    `<p:nvGraphicFramePr>${cNvPrXml(element.id, id, element.name ?? `Table ${id}`)}${cNvHolder('cNvGraphicFramePr', locksXml('graphicFrameLocks', element.locked, 'noGrp="1"'))}<p:nvPr/></p:nvGraphicFramePr>`,
     xfrmXml(element, 'p:xfrm'),
     '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">',
     // Write header/banding from the element's own settings instead of hardcoding (otherwise imported table styles get overwritten)
@@ -936,7 +953,7 @@ export function elementXml(element: SlideElement, relMap: Map<string, string>): 
         '<p:grpSp>',
         (() => {
           const gid = shapeIdFor(element.id);
-          return `<p:nvGrpSpPr>${cNvPrXml(element.id, gid, element.name ?? `Group ${gid}`)}<p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>`;
+          return `<p:nvGrpSpPr>${cNvPrXml(element.id, gid, element.name ?? `Group ${gid}`)}${cNvHolder('cNvGrpSpPr', locksXml('grpSpLocks', element.locked))}<p:nvPr/></p:nvGrpSpPr>`;
         })(),
         // Children are stored relative to the group origin, so the sub-coordinate system starts at (0,0) and spans the group's own size;
         // chExt then equals ext and the scale is 1, so children land in the right page position when written back.
@@ -1056,7 +1073,7 @@ function iconXml(element: IconElement, rId: string): string {
   const id = shapeIdFor(element.id);
   return [
     '<p:pic>',
-    `<p:nvPicPr>${cNvPrXml(element.id, id, element.name ?? `Icon ${id}`)}<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>`,
+    `<p:nvPicPr>${cNvPrXml(element.id, id, element.name ?? `Icon ${id}`)}<p:cNvPicPr>${locksXml('picLocks', element.locked, ' noChangeAspect="1"')}</p:cNvPicPr><p:nvPr/></p:nvPicPr>`,
     imageBlipFillXml({ opacity: element.opacity }, undefined, rId, 'p'),
     // 图标固定矩形框；效果（阴影/光晕等）沿用与图片同一套 a:effectLst
     `<p:spPr>${xfrmXml(element)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${effectLstXml(element)}</p:spPr>`,

@@ -28,6 +28,30 @@ export interface ConnectorSiteHit {
   distance: number;
 }
 
+/**
+ * DrawingML preset connection sites.
+ *
+ * PowerPoint numbers the rectangle family clockwise from the top edge: 0 = top, 1 = left,
+ * 2 = bottom, 3 = right (edge midpoints). The model lists sites clockwise from the top edge too
+ * but inserts the four corners (0 top, 1 top-right, 2 right, 3 bottom-right …), so an imported
+ * `a:stCxn/@idx` must be translated — reading it verbatim attached connectors to corners, e.g.
+ * idx 3 (right) landed on the bottom-right corner and idx 1 (left) on the top-right one.
+ */
+const OOXML_SITE_TO_MODEL = [0, 6, 4, 2];
+
+/** Preset site index (0–3) → model site index; unknown counts fall back to the rectangle order */
+export function siteFromOoxml(idx: number | undefined): number {
+  if (idx === undefined) return 0;
+  return OOXML_SITE_TO_MODEL[((idx % 4) + 4) % 4];
+}
+
+/** Model site index → preset site index (corner sites collapse onto the following edge midpoint) */
+export function siteToOoxml(site: number | undefined): number {
+  const modelSite = (((site ?? 0) % 8) + 8) % 8;
+  // 0 top → 0, 2 right → 3, 4 bottom → 2, 6 left → 1; corners take the next clockwise edge
+  return [0, 3, 3, 2, 2, 1, 1, 0][modelSite];
+}
+
 export function connectorSitePoint(
   element: SlideElement,
   site: number | undefined,

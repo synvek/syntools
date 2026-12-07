@@ -12,7 +12,7 @@ import { findElementDeep } from '../model/tree';
 import type { AudioElement, VideoElement } from '../model/types';
 import { firstVisibleIndex, nextVisibleIndex, visibleSlideIndexes } from '../model/slides';
 import { renderSlideToDataUrl } from '../io/raster';
-import { backgroundFillProps } from '../render/background';
+import { backgroundFillProps, backgroundImage } from '../render/background';
 import { createElementNode } from '../render/nodes';
 import { useSlideStore } from '../store';
 import {
@@ -188,13 +188,18 @@ export function PresentOverlay({ onClose }: { onClose: () => void }) {
         : { scale, offsetX, offsetY },
     );
 
-    layer.add(
-      new Konva.Rect({
-        width: doc.width,
-        height: doc.height,
-        ...backgroundFillProps(slideBackgroundOf(doc, slide), doc.width, doc.height),
-      }),
-    );
+    const slideBackground = slideBackgroundOf(doc, slide);
+    const backgroundRect = new Konva.Rect({ width: doc.width, height: doc.height });
+    // A picture background needs a decode round-trip; repaint the fill when the bitmap is ready
+    const applyBackground = () => {
+      const image = backgroundImage(slideBackground, doc.media, () => applyBackground());
+      backgroundRect.setAttrs(
+        backgroundFillProps(slideBackground, doc.width, doc.height, '#FFFFFF', image),
+      );
+      layer.batchDraw();
+    };
+    applyBackground();
+    layer.add(backgroundRect);
 
     // 还没轮到出场的元素先藏起来：透明；飞入的再挪到起点（单击后 tween 回原位）
     const entrance = entranceByElement(slide.animations ?? []);

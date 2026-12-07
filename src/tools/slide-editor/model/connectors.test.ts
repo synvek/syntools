@@ -5,6 +5,8 @@ import {
   connectorSitePoint,
   lineGeometryFromPoints,
   nearestConnectorSite,
+  siteFromOoxml,
+  siteToOoxml,
   withResolvedConnectors,
 } from './connectors';
 import type { LineElement, ShapeElement } from './types';
@@ -63,5 +65,28 @@ describe('连接线几何', () => {
     expect(hit).toMatchObject({ shapeId: box.id, site: 6 });
 
     expect(nearestConnectorSite([box], { x: 500, y: 500 }, undefined, 12)).toBeNull();
+  });
+});
+
+describe('DrawingML 连接点索引 ↔ 模型站点', () => {
+  it('OOXML 的四条边中点（上/左/下/右）落到模型的边中点，而不是角点', () => {
+    // idx 0=top → 0, 1=left → 6, 2=bottom → 4, 3=right → 2
+    expect([0, 1, 2, 3].map((index) => siteFromOoxml(index))).toEqual([0, 6, 4, 2]);
+    expect(siteFromOoxml(undefined)).toBe(0);
+  });
+
+  it('模型站点写回预设索引；角点并入紧随其后的边中点', () => {
+    expect([0, 2, 4, 6].map((site) => siteToOoxml(site))).toEqual([0, 3, 2, 1]);
+    expect(siteToOoxml(1)).toBe(3);
+    expect(siteToOoxml(3)).toBe(2);
+    expect(siteToOoxml(undefined)).toBe(0);
+  });
+
+  it('往返一次后仍落在同一条边上（P04 折线曾连到右下角）', () => {
+    for (const index of [0, 1, 2, 3]) {
+      const point = connectorSitePoint(shape(), siteFromOoxml(index));
+      const back = connectorSitePoint(shape(), siteFromOoxml(siteToOoxml(siteFromOoxml(index))));
+      expect(back).toEqual(point);
+    }
   });
 });

@@ -1,7 +1,7 @@
 import Konva from 'konva';
 import { slideBackgroundOf } from '../core';
 import type { Slide, SlideBackground, SlideDoc } from '../model/types';
-import { backgroundFillProps } from './background';
+import { backgroundFillProps, backgroundImage } from './background';
 import { createElementNode } from './nodes';
 
 /**
@@ -94,7 +94,15 @@ export function renderThumbnail(doc: SlideDoc, slide: Slide, width = 240): strin
   const backgroundRect = new Konva.Rect({
     width: doc.width,
     height: doc.height,
-    ...backgroundFillProps(background, doc.width, doc.height),
+    // A background picture decodes asynchronously: the first pass paints the fallback, then the
+    // decode notification invalidates the cached dataURLs so the rail repaints with the image
+    ...backgroundFillProps(
+      background,
+      doc.width,
+      doc.height,
+      '#FFFFFF',
+      backgroundImage(background, doc.media, () => undefined),
+    ),
   });
   target.layer.add(backgroundRect);
 

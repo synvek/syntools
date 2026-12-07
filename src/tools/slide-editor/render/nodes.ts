@@ -28,6 +28,7 @@ import { createChartNode } from './chartNode';
 import { createFormulaNode, createIconNode } from './shapeNodes';
 import { findSpellingIssues } from '../model/spellcheck';
 import { acquireImage } from './imageCache';
+import { flipAttrs } from './flip';
 import { patternTile } from './patternTile';
 import { DEFAULT_FONT, DEFAULT_SIZE, fitTextBody, letterSpacingPx } from './textLayout';
 import {
@@ -867,6 +868,15 @@ function addMediaPlaceholder(
   group.setAttr('mediaId', element.mediaId);
 }
 
+/**
+ * Flip the content **inside** the element box.
+ *
+ * Konva mirrors around the node origin, so `scaleX: -1` alone drew the shape to the left of its
+ * x (a flipped picture landed on top of its neighbour). PowerPoint keeps the bounding box and
+ * mirrors within it, which is exactly what the matching offset does.
+ */
+export { flipAttrs };
+
 export function createElementNode(element: SlideElement, ctx: RenderContext): Konva.Group {
   const group = new Konva.Group({
     id: element.id,
@@ -878,8 +888,7 @@ export function createElementNode(element: SlideElement, ctx: RenderContext): Ko
     width: element.width,
     height: element.height,
     rotation: element.rotation ?? 0,
-    scaleX: element.flipX ? -1 : 1,
-    scaleY: element.flipY ? -1 : 1,
+    ...flipAttrs(element),
     opacity: element.opacity ?? 1,
     listening: true,
     draggable: !element.locked,
@@ -1148,8 +1157,7 @@ export function patchElementNode(
     width: element.width,
     height: element.height,
     rotation: element.rotation ?? 0,
-    scaleX: element.flipX ? -1 : 1,
-    scaleY: element.flipY ? -1 : 1,
+    ...flipAttrs(element),
     opacity: element.opacity ?? 1,
   });
   if (element.type === 'image') {

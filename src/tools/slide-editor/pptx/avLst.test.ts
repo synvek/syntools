@@ -37,8 +37,10 @@ describe('形状调整值与连接线 OOXML 往返', () => {
     expect(xml).toContain('<a:gd name="adj" fmla="val 40000"/>');
     expect(xml).toContain('<a:headEnd type="triangle"/>');
     expect(xml).toContain('<a:tailEnd type="arrow"/>');
-    expect(xml).toMatch(/<a:stCxn id="\d+" idx="2"\/>/);
-    expect(xml).toMatch(/<a:endCxn id="\d+" idx="6"\/>/);
+    // 模型站点 2/6（右边中点 / 左边中点）→ DrawingML 预设索引 3/1：
+    // 预设索引顺时针数的是边中点（0 上、1 左、2 下、3 右），模型多插了四个角
+    expect(xml).toMatch(/<a:stCxn id="\d+" idx="3"\/>/);
+    expect(xml).toMatch(/<a:endCxn id="\d+" idx="1"\/>/);
   });
 
   it('导出再导入后保留调整值、箭头与绑定', async () => {

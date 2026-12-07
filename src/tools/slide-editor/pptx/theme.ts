@@ -67,7 +67,10 @@ export function parseTheme(text: string): SlideTheme {
   };
 }
 
-/** p:bg → background color (gradients take the first color; image backgrounds aren't supported yet) */
+/**
+ * Representative colour of `p:bg` — used for `p:bgRef` (Background Styles), which carries a colour
+ * instead of a fill element. Full fills (gradients / pictures) are parsed by the importer.
+ */
 export function parseBackgroundColor(
   node: XmlNode | undefined,
   palette: Palette,

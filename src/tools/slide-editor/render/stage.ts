@@ -5,7 +5,7 @@ import { attachInteraction, type StageCallbacks } from '../interaction/pointer';
 import { renderAdjustHandles, type AdjustHandleOptions } from './adjustHandles';
 import { renderCommentAnchors } from './commentAnchors';
 import type { CommentThread } from '../../../core/comments/model';
-import { backgroundFillProps } from './background';
+import { backgroundFillProps, backgroundImage } from './background';
 import { createElementNode } from './nodes';
 import {
   clearGapHints,
@@ -126,9 +126,6 @@ export function createStage(container: HTMLDivElement, callbacks: StageCallbacks
         y: 0,
         width: doc.width,
         height: doc.height,
-        // Solid / gradient / pattern all come from the same helper the thumbnail, slideshow and
-        // raster export use, so the page can no longer look different in four places
-        ...backgroundFillProps(background ?? '#FFFFFF', doc.width, doc.height),
         shadowColor: '#0F172A',
         shadowBlur: 24 / Math.max(0.2, bgLayer.scaleX()),
         shadowOpacity: 0.18,
@@ -136,6 +133,17 @@ export function createStage(container: HTMLDivElement, callbacks: StageCallbacks
         listening: true,
         name: 'page',
       });
+      // Solid / gradient / pattern all come from the same helper the thumbnail, slideshow and
+      // raster export use, so the page can no longer look different in four places. A picture
+      // background decodes asynchronously, so the fill is (re)applied once the bitmap is ready.
+      const applyFill = () => {
+        const image = backgroundImage(background, doc.media, () => applyFill());
+        page.setAttrs(
+          backgroundFillProps(background ?? '#FFFFFF', doc.width, doc.height, '#FFFFFF', image),
+        );
+        bgLayer.batchDraw();
+      };
+      applyFill();
       bgLayer.add(page);
       if (invisibleElements.length > 0) {
         const group = new Konva.Group({ listening: false, opacity: 0.4 });

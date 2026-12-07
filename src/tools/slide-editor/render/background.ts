@@ -1,6 +1,7 @@
 import type { RectConfig } from 'konva/lib/shapes/Rect';
 import { normalizeBackground } from '../core';
-import type { SlideBackground } from '../model/types';
+import type { MediaAsset, SlideBackground } from '../model/types';
+import { acquireImage } from './imageCache';
 import { patternTile } from './patternTile';
 
 /**
@@ -32,10 +33,31 @@ export function gradientEnds(
 }
 
 /**
+ * Decoded bitmap of an image background (`p:bgPr/a:blipFill`).
+ *
+ * Returns `undefined` until the picture is ready and calls `onReady` when it arrives, so the caller
+ * can repaint. Background pictures were previously dropped entirely, leaving the page blank.
+ */
+export function backgroundImage(
+  bg: SlideBackground | undefined,
+  media: Record<string, MediaAsset> | undefined,
+  onReady: () => void,
+): HTMLImageElement | undefined {
+  const fill = normalizeBackground(bg);
+  if (fill?.type !== 'image') return undefined;
+  const asset = media?.[fill.mediaId];
+  if (!asset) return undefined;
+  return acquireImage(asset, (image) => {
+    if (image) onReady();
+  });
+}
+
+/**
  * Build the fill config for a Konva.Rect.
  *
  * - solid / default → `{ fill }`
  * - gradient → the `fillLinearGradient*` trio
+ * - picture → a stretched pattern tile (`image` comes from `backgroundImage`)
  * - no fill → `{ fill: 'transparent' }` (the node is still needed to cover the page area)
  */
 export function backgroundFillProps(
@@ -43,6 +65,7 @@ export function backgroundFillProps(
   width: number,
   height: number,
   fallback = '#FFFFFF',
+  image?: HTMLImageElement,
 ): RectConfig {
   const fill = normalizeBackground(bg);
   if (!fill || fill.type === 'none') return { fill: 'transparent' };
@@ -59,8 +82,18 @@ export function backgroundFillProps(
     };
   }
 
-  // Page background pictures are not supported yet (no media plumbed into the background path)
-  if (fill.type === 'image') return { fill: fallback };
+  if (fill.type === 'image') {
+    if (!image) return { fill: fallback };
+    // `a:stretch/a:fillRect` covers the page: one tile scaled to the page box
+    const sourceWidth = image.naturalWidth || width;
+    const sourceHeight = image.naturalHeight || height;
+    return {
+      fillPatternImage: image,
+      fillPatternRepeat: 'no-repeat',
+      fillPatternScale: { x: width / sourceWidth, y: height / sourceHeight },
+      fillPriority: 'pattern',
+    };
+  }
   const stops = fill.stops.length > 0 ? fill.stops : [{ offset: 0, color: fallback }];
   const [start, end] = gradientEnds(fill.angle ?? 0, width, height);
   const colorStops: (number | string)[] = [];
