@@ -587,7 +587,7 @@ describe('导出诊断（M2-3）：失败可见，但绝不出坏包', () => {
 
   it('补漆失败写入 diagnostics，导出仍成功且包可读回', async () => {
     const doc = docWithSkippedPatch();
-    const diagnostics: PptxExportDiagnostics = { paintPatchFailures: [] };
+    const diagnostics: PptxExportDiagnostics = { paintPatchFailures: [], chartFallbacks: [] };
 
     const result = await exportPptxPptxGen(doc, diagnostics);
     expect(result.ok).toBe(true);

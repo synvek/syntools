@@ -41,7 +41,7 @@ import type {
 import type { ImportReport } from '../store';
 import { DEFAULT_SECTION_NAME, hasSections } from '../model/sections';
 import { readSections, sectionsFromStarts } from './sections';
-import { mathRunsOf } from './omml';
+import { mathRunsOf, ommlRuns } from './omml';
 import { importPptxInWorker } from './importClient';
 import { readCommentAuthors, readSlideComments } from './comments';
 import type { CommentThread } from '../../../core/comments/model';
@@ -498,6 +498,15 @@ function parseTextBody(
         // 公式（a14:m / m:oMath）：不解析就是一整段空白，P08 页面因此什么都没有
         runs.push(
           ...mathRunsOf(item, (rPr) =>
+            mergeRunStyle(paragraphStyle, parseRunStyle(rPr, palette, theme, ctx)),
+          ),
+        );
+      } else if (kind === 'm') {
+        // PowerPoint 的原生写法是 `a:p/a14:m/m:oMathPara`，外面并没有 `mc:AlternateContent`
+        // （`pptx-04` 的样本是嵌套写法，`pptx-00` 是直接写法）。只认 AlternateContent 时整条公式
+        // 被丢掉，形状既没有文字也没有 txBody，导出后 PowerPoint 里就是“公式缺失”。
+        runs.push(
+          ...ommlRuns(item, (rPr) =>
             mergeRunStyle(paragraphStyle, parseRunStyle(rPr, palette, theme, ctx)),
           ),
         );

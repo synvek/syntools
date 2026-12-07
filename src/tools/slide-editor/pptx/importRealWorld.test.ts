@@ -9,6 +9,7 @@ import type {
   TextElement,
 } from '../model/types';
 import { importPptxBytes } from './import';
+import { MATH_SUP_BASELINE } from './omml';
 
 /**
  * M2-9：导入保真回归库扩容。
@@ -208,6 +209,22 @@ describe('真实样本：外部工具写法', () => {
     const shape = first<ShapeElement>(doc.slides[0].elements);
     expect(shape.x).toBeLessThan(0);
     expect(shape.y).toBeGreaterThan(doc.height);
+  });
+
+  it('⑨ 公式直接写成 a:p/a14:m（没有 mc:AlternateContent）也要摊平成文本 run', async () => {
+    // PowerPoint 的原生写法：外层 mc:AlternateContent 包着 p:sp，公式本身是 a14:m 直接挂在 a:p 上，
+    // 没有内层 mc:AlternateContent（pptx-04 是嵌套写法，pptx-00 是直接写法）。
+    // 只认 AlternateContent 时 txBody 一个 run 都读不到，形状变成空文本框，导出后公式就消失了。
+    const equation =
+      '<p:sp><p:nvSpPr><p:cNvPr id="2" name="Equation"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2743200" cy="914400"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:pPr/><a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:oMathPara><m:oMath><m:r><a:rPr><a:latin typeface="Cambria Math"/></a:rPr><m:t>𝐸</m:t></m:r><m:r><a:rPr><a:latin typeface="Cambria Math"/></a:rPr><m:t> = </m:t></m:r><m:r><a:rPr><a:latin typeface="Cambria Math"/></a:rPr><m:t>𝑚𝑐</m:t></m:r><m:sSup><m:sSupPr><m:ctrlPr><a:rPr i="1"/></m:ctrlPr></m:sSupPr><m:e/><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:oMath></m:oMathPara></a14:m><a:endParaRPr/></a:p></p:txBody></p:sp>';
+    const { doc } = await importPack({
+      shapes: `<mc:AlternateContent><mc:Choice Requires="a14">${equation}</mc:Choice><mc:Fallback>${equation}</mc:Fallback></mc:AlternateContent>`,
+    });
+
+    const element = first<ShapeElement>(doc.slides[0].elements);
+    const runs = element.body?.paragraphs[0]?.runs ?? [];
+    expect(runs.map((run) => run.text).join('')).toBe('E = mc2');
+    expect(runs[runs.length - 1]?.style?.baseline).toBe(MATH_SUP_BASELINE);
   });
 
   it('①-补：表格里的 gridSpan / rowSpan 要被识别为合并', async () => {

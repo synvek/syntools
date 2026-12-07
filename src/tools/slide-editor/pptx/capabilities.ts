@@ -2,7 +2,7 @@
  * Export capability matrix.
  *
  * Two writers ship PPTX: `pptxgen` (pptxgenjs, natively editable charts / tables / text runs) and
- * `legacy` (hand-written DrawingML, full paint control but a gray placeholder for charts). Each has
+ * `legacy` (hand-written DrawingML, full paint control; charts come from pptxgenjs' chart-part writer). Each has
  * features it cannot express, and until now only *some* of them were routed explicitly — a gradient
  * fill or an image crop simply disappeared without a word.
  *
@@ -62,6 +62,7 @@ export type FeatureId =
   | 'sections'
   | 'patternBackground'
   | 'chart'
+  | 'chartFallback'
   | 'icon'
   | 'runHyperlink'
   | 'formula'
@@ -310,13 +311,28 @@ export const EXPORT_FEATURES: readonly FeatureSpec[] = [
     legacy: 'full',
     blocking: false,
   },
-  // The reverse direction: only the hand-written channel degrades here
+  // Native chart: pptxgenjs writes it directly; the hand-written channel borrows pptxgenjs' chart part
+  // writer (`chartParts.ts`) and injects `ppt/charts/chartN.xml` + the embedded workbook, so a document
+  // that has to go through legacy (media / bound connectors / motion) no longer loses its charts.
   {
     id: 'chart',
     label: 'native chart',
     kind: 'data',
     pptxgen: 'full',
-    legacy: 'degraded',
+    legacy: 'full',
+    blocking: false,
+  },
+  /**
+   * 手写通道写不出原生图表的两种情况：图表部件生成失败（pptxgenjs 不可用 / 数据非法，运行时才知道），
+   * 以及母版/版式上的图表（这些部件没有图表关系，只能画灰框）。前者由
+   * `analyzeExport(doc, { chartFallbacks })` 传入，后者由 `collectFeatureCounts` 直接计数。
+   */
+  {
+    id: 'chartFallback',
+    label: 'chart fallback',
+    kind: 'data',
+    pptxgen: 'full',
+    legacy: 'dropped',
     blocking: false,
   },
   // Both channels rasterize the built-in SVG to a PNG (M4-2, `iconRaster.ts`): still an approximations,
@@ -513,7 +529,11 @@ export function collectFeatureCounts(doc: SlideDoc): Record<FeatureId, number> {
         if (element.cornerRadius || element.stroke) counts.imageFrame += 1;
       }
 
-      if (element.type === 'chart') counts.chart += 1;
+      // 手写通道只能给**幻灯片**上的图表写 `ppt/charts` 部件（母版/版式部件没有图表关系）
+      if (element.type === 'chart') {
+        if (onMaster) counts.chartFallback += 1;
+        else counts.chart += 1;
+      }
       if (element.type === 'icon') counts.icon += 1;
       if (element.type === 'formula') counts.formula += 1;
       if (element.type === 'placeholder') counts.placeholderElement += 1;
@@ -616,6 +636,11 @@ export interface ExportAnalysisOptions {
    * a `paintPatch` loss, so a skipped patch can never be silent.
    */
   paintPatchFailures?: number;
+  /**
+   * 手写通道里没能生成 `ppt/charts` 部件、退回灰色占位框的图表个数（`PptxExportDiagnostics.chartFallbacks`）。
+   * 和 `paintPatchFailures` 一样是运行时的，文档本身推不出来。
+   */
+  chartFallbacks?: number;
 }
 
 /** Full analysis: chosen channel, its losses, and which channel would lose less */
@@ -623,6 +648,8 @@ export function analyzeExport(doc: SlideDoc, options: ExportAnalysisOptions = {}
   const counts = collectFeatureCounts(doc);
   const failures = options.paintPatchFailures ?? 0;
   if (failures > 0) counts.paintPatch = failures;
+  const chartFallbacks = options.chartFallbacks ?? 0;
+  if (chartFallbacks > 0) counts.chartFallback += chartFallbacks;
   const byChannel: Record<ExportChannel, ExportLoss[]> = {
     pptxgen: lossesFromCounts(counts, 'pptxgen'),
     legacy: lossesFromCounts(counts, 'legacy'),

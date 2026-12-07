@@ -683,6 +683,65 @@ describe('图表标题', () => {
       '#2E75B6',
     ]);
   });
+
+  it('手写通道也写原生图表部件（chartN.xml + 内嵌工作簿 + 关系）', async () => {
+    const doc = createDoc('legacy-chart');
+    const chart = createChartElement(doc, 'bar') as ChartElement;
+    chart.title = 'Overview';
+    doc.slides[0].elements = [chart];
+
+    const exported = await exportPptxLegacy(doc, { chartFallbacks: [] });
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) return;
+
+    const zip = await JSZip.loadAsync(exported.value);
+    expect(zip.file('ppt/charts/chart1.xml')).toBeTruthy();
+    expect(zip.file('ppt/charts/_rels/chart1.xml.rels')).toBeTruthy();
+    expect(zip.file('ppt/embeddings/Microsoft_Excel_Worksheet1.xlsx')).toBeTruthy();
+
+    const slide = (await zip.file('ppt/slides/slide1.xml')?.async('string')) ?? '';
+    const rels = (await zip.file('ppt/slides/_rels/slide1.xml.rels')?.async('string')) ?? '';
+    const chartRId = /<c:chart[^>]*r:id="([^"]+)"/.exec(slide)?.[1];
+    expect(chartRId).toBeTruthy();
+    // 幻灯片必须真的用一条 chart 关系指向图表部件（否则 PowerPoint 里只是一个空框）
+    expect(rels).toContain(
+      `Id="${chartRId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart1.xml"`,
+    );
+
+    const types = (await zip.file('[Content_Types].xml')?.async('string')) ?? '';
+    expect(types).toContain('PartName="/ppt/charts/chart1.xml"');
+    expect(types).toContain('Extension="xlsx"');
+
+    // 图表部件必须能被自己的导入器读回成 chart（缓存数据完整）
+    const back = await roundTrip(doc);
+    const element = back.slides[0].elements[0] as ChartElement;
+    expect(element.type).toBe('chart');
+    expect(element.title).toBe('Overview');
+  });
+
+  it('多张图表各自拿到独立的 chart 部件与关系', async () => {
+    const doc = createDoc('two-charts');
+    doc.slides[0].elements = [
+      createChartElement(doc, 'bar') as ChartElement,
+      createChartElement(doc, 'line') as ChartElement,
+    ];
+
+    const exported = await exportPptxLegacy(doc, { chartFallbacks: [] });
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) return;
+
+    const zip = await JSZip.loadAsync(exported.value);
+    expect(zip.file('ppt/charts/chart1.xml')).toBeTruthy();
+    expect(zip.file('ppt/charts/chart2.xml')).toBeTruthy();
+    expect(zip.file('ppt/embeddings/Microsoft_Excel_Worksheet2.xlsx')).toBeTruthy();
+
+    const slide = (await zip.file('ppt/slides/slide1.xml')?.async('string')) ?? '';
+    const rels = (await zip.file('ppt/slides/_rels/slide1.xml.rels')?.async('string')) ?? '';
+    const rIds = [...slide.matchAll(/<c:chart[^>]*r:id="([^"]+)"/g)].map((match) => match[1]);
+    expect(new Set(rIds).size).toBe(2);
+    expect(rels).toContain('Target="../charts/chart1.xml"');
+    expect(rels).toContain('Target="../charts/chart2.xml"');
+  });
 });
 
 describe('隐藏对象', () => {

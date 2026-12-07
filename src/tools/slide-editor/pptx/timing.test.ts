@@ -313,7 +313,7 @@ describe('导出通道分派', () => {
     expect(xml).toContain('<p:timing>');
   });
 
-  it('动画把文档推去手写通道时，原生图表被计入降级数量', () => {
+  it('动画把文档推去手写通道时，原生图表仍按原生对象写出', () => {
     const doc = createDoc('chart');
     const chart = createChartElement(doc, 'bar');
     doc.slides[0].elements = [chart];
@@ -322,8 +322,9 @@ describe('导出通道分派', () => {
     doc.slides[0].animations = [step(chart.id, 'fadeIn')];
     const degraded = analyzeExport(doc);
     expect(degraded.channel).toBe('legacy');
-    expect(degraded.total).toBe(1);
-    expect(degraded.losses[0]?.feature).toBe('chart');
+    // 手写通道借 pptxgenjs 写 `ppt/charts` 部件，动画不再让图表降级
+    expect(degraded.total).toBe(0);
+    expect(degraded.losses).toEqual([]);
   });
 
   it('携带动画的 pptx 仍能重新导入（timing 不影响读取）', async () => {

@@ -474,7 +474,13 @@ function addTableElement(slide: PresSlide, element: TableElement): void {
   if (rows.length > 0) slide.addTable(rows, options);
 }
 
-function addChartElement(slide: PresSlide, element: ChartElement): void {
+/**
+ * One chart element → pptxgenjs `addChart`.
+ *
+ * Exported so the hand-written channel can reuse the exact same chart XML pipeline
+ * (`chartParts.ts`) instead of growing a second chart writer.
+ */
+export function addChartElement(slide: PresSlide, element: ChartElement): void {
   const { name, barGrouping } = chartNameOf(element);
   // Pie/doughnut are single-series charts: the canvas draws only series[0], so writing the extra
   // series into the pptx would make PowerPoint show data the canvas never renders (and the importer
@@ -794,28 +800,46 @@ const MISSING_CHART_GROUPING = new RegExp(
 );
 
 /**
- * 折线图 / 雷达图的序列结构修正。
+ * 折线图 / 面积图 / 雷达图的序列结构修正。
  *
- * pptxgenjs 3.12 的 ser 生成对 line/radar 也照搬柱图的写法：无条件写 `<c:invertIfNegative/>`
- * （`CT_LineSer` / `CT_RadarSer` 里没有这个元素），且把 `<c:marker>` 排在 `<c:dLbls>` 之后
- * （schema 要求 marker 在前）。两者都让整包不合 schema → PowerPoint 打开就"修复"并重写图表。
+ * pptxgenjs 3.12 的 ser 生成对这三类图也照搬柱图的写法：无条件写 `<c:invertIfNegative/>`
+ * （`CT_LineSer` / `CT_AreaSer` / `CT_RadarSer` 里都没有这个元素），且 line/radar 把
+ * `<c:marker>` 排在 `<c:dLbls>` 之后（schema 要求 marker 在前）。两者都让整包不合 schema →
+ * PowerPoint 打开就"修复"并重写图表。
  */
-const LINE_LIKE_CHART_BLOCK = /<c:(?:lineChart|radarChart)>[\s\S]*?<\/c:(?:lineChart|radarChart)>/g;
+const INVERT_SERIES_BLOCK =
+  /<c:(?:lineChart|areaChart|radarChart)>[\s\S]*?<\/c:(?:lineChart|areaChart|radarChart)>/g;
+const MARKER_SERIES_BLOCK = /<c:(?:lineChart|radarChart)>[\s\S]*?<\/c:(?:lineChart|radarChart)>/g;
 const SERIES_BLOCK = /<c:ser>[\s\S]*?<\/c:ser>/g;
 const MARKER_BLOCK = /<c:marker>[\s\S]*?<\/c:marker>/;
 
-function fixLineSeries(block: string): string {
+/** `CT_AreaSer` 没有 marker，所以只把 `c:marker` 的搬移限定在 line / radar */
+function stripInvertIfNegative(block: string): string {
+  return block.replace(SERIES_BLOCK, (series) =>
+    series.replace(/<c:invertIfNegative[^>]*\/>/g, ''),
+  );
+}
+
+function reorderMarker(block: string): string {
   return block.replace(SERIES_BLOCK, (series) => {
-    let next = series.replace(/<c:invertIfNegative[^>]*\/>/g, '');
-    const marker = MARKER_BLOCK.exec(next)?.[0];
-    if (!marker) return next;
-    next = next.replace(marker, '');
+    const marker = MARKER_BLOCK.exec(series)?.[0];
+    if (!marker) return series;
+    const next = series.replace(marker, '');
     // CT_LineSer 顺序：…spPr → marker → dPt → dLbls → …；marker 插到 dLbls（没有则 cat/val）之前
     const anchor = /<c:(?:dLbls|cat|val)>/.exec(next)?.[0];
     if (!anchor) return `${next.slice(0, -'</c:ser>'.length)}${marker}</c:ser>`;
     return next.replace(anchor, `${marker}${anchor}`);
   });
 }
+
+/**
+ * `c:valAx` 里不能出现只有 `c:catAx` 才允许的 `c:auto` / `c:lblAlgn` / `c:noMultiLvlLbl`。
+ *
+ * pptxgenjs 3.12 给散点图的 X 轴直接复用了分类轴模板，`CT_ValAx` 没有这三个元素 →
+ * 整包不合 schema，PowerPoint 打开就"修复"。
+ */
+const VALUE_AXIS_BLOCK = /<c:valAx>[\s\S]*?<\/c:valAx>/g;
+const CATEGORY_ONLY_AXIS_ELEMENTS = /<c:(?:auto|lblAlgn|noMultiLvlLbl)\b[^>]*\/>/g;
 
 /**
  * 图表部件修补：补必需元素 + 修正 line/radar 序列顺序。
@@ -854,11 +878,22 @@ function fixPlotAxisRefs(xml: string): string {
   });
 }
 
-function fixChartXml(xml: string): string {
+/**
+ * pptxgenjs 3.12 的图表部件修补：补 `c:grouping`、删多余 `c:axId`、清掉 `c:valAx` 里的分类轴元素、
+ * 修 line/area/radar 的序列结构。
+ *
+ * 手写通道复用同一份修补（`chartParts.ts`），否则并入的图表部件会合不上 `dml-chart.xsd`。
+ */
+export function fixChartXml(xml: string): string {
   const grouped = fixPlotAxisRefs(
     xml.replace(MISSING_CHART_GROUPING, (match) => `${match}<c:grouping val="standard"/>`),
   );
-  return grouped.replace(LINE_LIKE_CHART_BLOCK, (block) => fixLineSeries(block));
+  const axes = grouped.replace(VALUE_AXIS_BLOCK, (block) =>
+    block.replace(CATEGORY_ONLY_AXIS_ELEMENTS, ''),
+  );
+  return axes
+    .replace(INVERT_SERIES_BLOCK, (block) => stripInvertIfNegative(block))
+    .replace(MARKER_SERIES_BLOCK, (block) => reorderMarker(block));
 }
 
 async function postProcess(

@@ -306,7 +306,7 @@ describe('通道选择（与旧 requiresLegacy 行为一致）', () => {
     expect(analysis.byChannel.legacy).toEqual([]);
   });
 
-  it('图表在 pptxgen 下无损；被动画推去手写通道后变成一条数据损失', () => {
+  it('图表两通道都无损；被动画推去手写通道也不再记数据损失', () => {
     const doc = createDoc('chart');
     const chart = createChartElement(doc, 'bar');
     doc.slides[0].elements = [chart];
@@ -315,7 +315,9 @@ describe('通道选择（与旧 requiresLegacy 行为一致）', () => {
     doc.slides[0].transition = { type: 'fade', duration: 400, advanceOnClick: true };
     const analysis = analyzeExport(doc);
     expect(analysis.channel).toBe('legacy');
-    expect(analysis.losses.map((loss) => loss.feature)).toContain('chart');
+    // 手写通道借 pptxgenjs 写原生图表部件，动画把它推过去也不再丢图表
+    expect(analysis.losses).toEqual([]);
+    expect(analysis.byChannel.legacy).toEqual([]);
   });
 
   it('显式 channel 覆盖仍然生效', () => {
@@ -356,12 +358,10 @@ describe('补漆失败（M2-3）', () => {
 describe('Fidelity 适配', () => {
   it('数据丢失与外观差异各合并为一条，detail 列特性名', () => {
     const doc = createDoc('mixed');
-    const chart = createChartElement(doc, 'line');
-    // 图表没有 p:spPr，效果两通道都丢 → 外观差异
-    chart.glow = { color: '#ffc000', radius: 8 };
-    doc.slides[0].elements = [chart];
-    // 动画把文档推去手写通道：图表在那里是灰占位 → 内容损失
-    doc.slides[0].transition = { type: 'fade', duration: 400, advanceOnClick: true };
+    // 图标两通道都只能栅格化 → 数据丢失；图标没有 p:spPr，效果两通道都丢 → 外观差异
+    const icon = createIconElement(doc, 'star');
+    icon.glow = { color: '#ffc000', radius: 8 };
+    doc.slides[0].elements = [icon];
 
     const issues = toFidelityIssues(analyzeExport(doc));
     expect(issues.map((issue) => issue.code)).toEqual([
@@ -370,8 +370,21 @@ describe('Fidelity 适配', () => {
     ]);
     expect(issues[0].messageKey).toBe('tools.slide.exportContentLoss');
     expect(issues[0].count).toBe(1);
-    expect(issues[0].detail).toContain('native chart ×1');
+    expect(issues[0].detail).toContain('icon ×1');
     expect(issues[1].count).toBe(1);
     expect(issues[1].detail).toContain('effect on unsupported object ×1');
+  });
+
+  it('手写通道的原生图表部件生成失败时按 chart fallback 记账', () => {
+    const doc = docWith(createChartElement(createDoc('chart'), 'bar'));
+    // 静态账本里手写通道也能写原生图表，失败只能在运行时由导出侧传入
+    expect(collectFeatureCounts(doc).chartFallback).toBe(0);
+    expect(analyzeExport(doc, { channel: 'legacy' }).losses).toEqual([]);
+
+    const analysis = analyzeExport(doc, { channel: 'legacy', chartFallbacks: 1 });
+    expect(analysis.losses).toEqual([
+      { feature: 'chartFallback', label: 'chart fallback', kind: 'data', count: 1 },
+    ]);
+    expect(analysis.total).toBe(1);
   });
 });

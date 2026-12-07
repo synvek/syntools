@@ -215,6 +215,7 @@ export default function SlideTool() {
           // 报告里的通道必须就是真正写出这些字节的通道（pptxgen 失败会自动降级到 legacy）
           channel: result.value.channel,
           paintPatchFailures: result.value.diagnostics.paintPatchFailures.length,
+          chartFallbacks: result.value.diagnostics.chartFallbacks.length,
         }),
       ),
     );

@@ -13,7 +13,9 @@ import type {
   AnimationEffect,
   AnimationStep,
   AudioElement,
+  ChartElement,
   Fill,
+  FormulaElement,
   GlowStyle,
   IconElement,
   ImageElement,
@@ -41,6 +43,17 @@ import { escapeXml } from './templates';
 import { frameGeomXml, geomXml } from '../../../core/drawing/drawingml';
 import { dashPresetName } from './color';
 import { iconElementKey, iconMediaId } from './iconRaster';
+
+/**
+ * relMap key for a chart part.
+ *
+ * Charts are not media: their `r:id` points at `ppt/charts/chartN.xml`, not `ppt/media/*`. The legacy
+ * channel generates those parts through pptxgenjs (`chartParts.ts`) and hands the rId over through
+ * `relMap`, so `elementXml` stays a pure string builder.
+ */
+export function chartRelKey(elementId: string): string {
+  return `chart:${elementId}`;
+}
 
 /**
  * SlideElement → DrawingML strings.
@@ -935,6 +948,69 @@ function tableXml(element: TableElement): string {
   return graphicFrame;
 }
 
+/**
+ * Native chart: `p:graphicFrame` → `c:chart r:id`, pointing at a `ppt/charts/chartN.xml` part.
+ *
+ * PowerPoint edits the chart as data as long as that part and its embedded workbook exist; the legacy
+ * channel had no chart writer of its own, so the parts come from pptxgenjs (`chartParts.ts`). When the
+ * part could not be produced the caller leaves the rId out and `elementXml` falls back to the gray box.
+ */
+function chartGraphicFrameXml(element: ChartElement, rId: string): string {
+  const id = shapeIdFor(element.id);
+  return [
+    '<p:graphicFrame>',
+    `<p:nvGraphicFramePr>${cNvPrXml(element.id, id, element.name ?? `Chart ${id}`)}${cNvHolder('cNvGraphicFramePr', locksXml('graphicFrameLocks', element.locked, 'noGrp="1"'))}<p:nvPr/></p:nvGraphicFramePr>`,
+    xfrmXml(element, 'p:xfrm'),
+    '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">',
+    `<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="${rId}"/>`,
+    '</a:graphicData></a:graphic>',
+    '</p:graphicFrame>',
+  ].join('');
+}
+
+/**
+ * Chart that got no `ppt/charts` part (generation failed, or it has no data) and formula (no channel
+ * has a native formula object): a labelled box, so the object never silently disappears from the slide.
+ */
+function degradedObjectXml(element: ChartElement | FormulaElement): string {
+  const pseudo: ShapeElement = {
+    id: element.id,
+    type: 'shape',
+    x: element.x,
+    y: element.y,
+    width: element.width,
+    height: element.height,
+    rotation: element.rotation,
+    geom: { kind: 'rect', prst: 'rect' },
+    fill: { type: 'solid', color: '#F8FAFC' },
+    stroke: { color: '#CBD5E1', width: 1 },
+    body: {
+      paragraphs: [
+        {
+          runs: [
+            {
+              text: element.type === 'chart' ? `Chart: ${element.chartType}` : element.latex,
+              style:
+                element.type === 'chart'
+                  ? { size: 14, color: '#64748B' }
+                  : {
+                      size: element.fontSize ? element.fontSize / 2 : 18,
+                      color: element.color,
+                    },
+            },
+          ],
+          align: 'center',
+        },
+      ],
+      anchor: 'middle',
+      wrap: true,
+      autoFit: 'none',
+      margins: { left: 8, top: 4, right: 8, bottom: 4 },
+    },
+  };
+  return shapeXml(pseudo, pseudo.body);
+}
+
 /** One element → DrawingML (images need relMap to supply rIds) */
 export function elementXml(element: SlideElement, relMap: Map<string, string>): string {
   switch (element.type) {
@@ -1006,47 +1082,13 @@ export function elementXml(element: SlideElement, relMap: Map<string, string>): 
       };
       return shapeXml(pseudo, pseudo.body);
     }
-    case 'chart':
-    case 'formula': {
-      // The legacy channel has no native chart/formula object: charts degrade to a placeholder box (data kept, type labeled),
-      // formulas degrade to a text box showing the LaTeX source. Native support comes from the pptxgen channel.
-      const pseudo: ShapeElement = {
-        id: element.id,
-        type: 'shape',
-        x: element.x,
-        y: element.y,
-        width: element.width,
-        height: element.height,
-        rotation: element.rotation,
-        geom: { kind: 'rect', prst: 'rect' },
-        fill: { type: 'solid', color: '#F8FAFC' },
-        stroke: { color: '#CBD5E1', width: 1 },
-        body: {
-          paragraphs: [
-            {
-              runs: [
-                {
-                  text: element.type === 'chart' ? `Chart: ${element.chartType}` : element.latex,
-                  style:
-                    element.type === 'chart'
-                      ? { size: 14, color: '#64748B' }
-                      : {
-                          size: element.fontSize ? element.fontSize / 2 : 18,
-                          color: element.color,
-                        },
-                },
-              ],
-              align: 'center',
-            },
-          ],
-          anchor: 'middle',
-          wrap: true,
-          autoFit: 'none',
-          margins: { left: 8, top: 4, right: 8, bottom: 4 },
-        },
-      };
-      return shapeXml(pseudo, pseudo.body);
+    case 'chart': {
+      const rId = relMap.get(chartRelKey(element.id));
+      if (rId) return chartGraphicFrameXml(element, rId);
+      return degradedObjectXml(element);
     }
+    case 'formula':
+      return degradedObjectXml(element);
     case 'icon': {
       // M4-2：图标由 `export.ts` 预先栅格化成 PNG 入包；拿不到就退化为带文案的占位框（不再凭空消失）
       const rId = relMap?.get(iconMediaId(iconElementKey(element)));
@@ -1158,6 +1200,9 @@ const MEDIA_REL_TYPES = {
   audio: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/audio',
 } as const;
 
+export const CHART_REL_TYPE =
+  'http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart';
+
 export const HYPERLINK_REL_TYPE =
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink';
 export const SLIDE_REL_TYPE =
@@ -1166,13 +1211,13 @@ export const SLIDE_REL_TYPE =
 /**
  * Slide relationships.
  *
- * @param mediaRels   Media relationships (rIds start at rId2, allocated by relMapFor)
+ * @param mediaRels  部件关系：媒体（`ppt/media/*`）与图表（`ppt/charts/*`），rIds start at rId2, allocated by relMapFor
  * @param layoutIndex Index of the layout this slide references (multi-layout exports can't all point at slideLayout1)
  * @param notes      Notes relationship; the caller guarantees its rId doesn't clash with media
  * @param links      M2-6 动作关系：外部链接（TargetMode=External）或内部跳转（指向 ../slides/slideN.xml）
  */
 export function slideRelsXml(
-  mediaRels: { rId: string; target: string; type?: 'image' | 'video' | 'audio' }[],
+  mediaRels: { rId: string; target: string; type?: 'image' | 'video' | 'audio' | 'chart' }[],
   layoutIndex = 0,
   notes: { rId: string; target: string } | null = null,
   links: { rId: string; target: string; slide?: boolean }[] = [],
@@ -1194,6 +1239,10 @@ export function slideRelsXml(
     mediaRels
       .map((rel) => {
         const type = rel.type ?? 'image';
+        // 图表部件在 `ppt/charts/`，也没有 2010 的 media 伴生关系
+        if (type === 'chart') {
+          return `<Relationship Id="${rel.rId}" Type="${CHART_REL_TYPE}" Target="../charts/${rel.target}"/>`;
+        }
         const primary = `<Relationship Id="${rel.rId}" Type="${MEDIA_REL_TYPES[type]}" Target="../media/${rel.target}"/>`;
         // 音视频还要一条 2010 的 media 关系，供 p14:media 引用（与 videoFile/audioFile 同一文件）
         if (type === 'image') return primary;

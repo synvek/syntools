@@ -5,9 +5,10 @@ import { createLayout, createMaster } from '../model/factory';
 import { extensionForMime, mediaKind } from '../model/media';
 import { resolveExportChannel } from './capabilities';
 import type { PptxExportDiagnostics } from './paintPatch';
-import type { SlideBackground, SlideDoc, SlideElement } from '../model/types';
+import type { ChartElement, SlideBackground, SlideDoc, SlideElement } from '../model/types';
 import {
   appXml,
+  chartRelsXml,
   contentTypes,
   coreXml,
   notesMasterRels,
@@ -30,6 +31,7 @@ import {
 import {
   MEDIA_POSTER_FALLBACK_ID,
   type ElementLink,
+  chartRelKey,
   elementXml,
   resetShapeIds,
   setElementLinks,
@@ -41,6 +43,7 @@ import {
 import { actionOf } from '../model/action';
 import { attachCommentsToPackage } from './comments';
 import { collectIconElements, collectIconMedia, iconElementKey } from './iconRaster';
+import type { ChartPart, ChartPartSource } from './chartParts';
 
 /**
  * PPTX export dispatcher: SlideDoc → an OPC package that PowerPoint / WPS / LibreOffice can open.
@@ -113,6 +116,56 @@ function referencedMediaIds(elements: SlideElement[], into = new Set<string>()):
     }
   }
   return into;
+}
+
+/** Every chart element (groups included) in document order */
+function collectChartElements(elements: SlideElement[], into: ChartElement[] = []): ChartElement[] {
+  for (const element of elements) {
+    if (element.type === 'chart') into.push(element);
+    else if (element.type === 'group') collectChartElements(element.children, into);
+  }
+  return into;
+}
+
+/**
+ * Charts that can become a native part: visible and carrying at least one series.
+ *
+ * A chart with no series has nothing to plot — pptxgenjs would emit no part, and the caller would
+ * lose the 1:1 part/relationship mapping, so it is left to the gray fallback deliberately.
+ */
+function collectChartSources(doc: SlideDoc): ChartPartSource[] {
+  const sources: ChartPartSource[] = [];
+  for (const slide of doc.slides) {
+    for (const element of collectChartElements(slide.elements)) {
+      if (element.visible === false || element.series.length === 0) continue;
+      sources.push({ id: element.id, element });
+    }
+  }
+  return sources;
+}
+
+/**
+ * Generate `ppt/charts/*` parts through the pptxgen channel's chart writer (`chartParts.ts`).
+ *
+ * Never throws: on any failure the charts keep the gray fallback box and their ids land in `fallbacks`
+ * so the export report can say what was lost.
+ */
+async function buildChartPartsSafely(
+  sources: readonly ChartPartSource[],
+  fallbacks: string[],
+): Promise<ChartPart[]> {
+  if (sources.length === 0) return [];
+  let parts: ChartPart[] = [];
+  try {
+    const { buildChartParts } = await import('./chartParts');
+    parts = await buildChartParts(sources);
+  } catch {
+    parts = [];
+  }
+  if (parts.length === sources.length) return parts;
+  // Partial output would desync rIds from elements; drop it and report every chart instead
+  for (const source of sources) fallbacks.push(source.id);
+  return [];
 }
 
 /**
@@ -305,11 +358,11 @@ function slideMediaRels(
   background?: SlideBackground,
 ): {
   relMap: Map<string, string>;
-  rels: { rId: string; target: string; type?: 'image' | 'video' | 'audio' }[];
+  rels: { rId: string; target: string; type?: 'image' | 'video' | 'audio' | 'chart' }[];
 } {
   const referenced = backgroundMediaId(background, referencedMediaIds(slideElements));
   const relMap = new Map<string, string>();
-  const rels: { rId: string; target: string; type?: 'image' | 'video' | 'audio' }[] = [];
+  const rels: { rId: string; target: string; type?: 'image' | 'video' | 'audio' | 'chart' }[] = [];
   for (const entry of mediaEntries) {
     if (!referenced.has(entry.mediaId)) continue;
     const rId = `rId${rels.length + 2}`;
@@ -356,16 +409,17 @@ export async function exportPptxWithDiagnostics(
 ): Promise<ToolResult<PptxExportResult>> {
   if (!doc.slides || doc.slides.length === 0) return { ok: false, error: 'EMPTY' };
 
-  // 手写通道不跑补漆，诊断恒为空
+  // 手写通道不跑补漆，诊断只有"图表部件生成失败"这一项
   const legacy = async (): Promise<ToolResult<PptxExportResult>> => {
-    const result = await withComments(await exportPptxLegacy(doc), doc);
+    const chartFallbacks: string[] = [];
+    const result = await withComments(await exportPptxLegacy(doc, { chartFallbacks }), doc);
     return result.ok
       ? {
           ok: true,
           value: {
             bytes: result.value,
             channel: 'legacy',
-            diagnostics: { paintPatchFailures: [] },
+            diagnostics: { paintPatchFailures: [], chartFallbacks },
           },
         }
       : result;
@@ -373,7 +427,7 @@ export async function exportPptxWithDiagnostics(
 
   if (resolveExportChannel(doc, options) === 'pptxgen') {
     const { exportPptxPptxGen } = await import('./exportPptxgen');
-    const diagnostics: PptxExportDiagnostics = { paintPatchFailures: [] };
+    const diagnostics: PptxExportDiagnostics = { paintPatchFailures: [], chartFallbacks: [] };
     const result = await exportPptxPptxGen(doc, diagnostics);
     if (result.ok) {
       const commented = await withComments(result, doc);
@@ -398,12 +452,19 @@ export async function exportPptx(
 }
 
 /** Hand-written channel: explicit DrawingML (compatibility mode) */
-export async function exportPptxLegacy(doc: SlideDoc): Promise<ToolResult<Uint8Array>> {
+export async function exportPptxLegacy(
+  doc: SlideDoc,
+  diagnostics?: { chartFallbacks: string[] },
+): Promise<ToolResult<Uint8Array>> {
   if (doc.slides.length === 0) return { ok: false, error: 'EMPTY' };
   const zip = new JSZip();
   const mediaEntries = collectMedia(doc);
   // M4-2：图标在浏览器里栅格化成 PNG 后与图片一样入包；无 canvas 时返回空表，写出侧退化为占位框
   const iconEntries = await collectIconMedia(doc, mediaEntries.length + 1);
+  // 原生图表：手写通道没有图表 XML 生成器，图表部件由 pptxgenjs 生成后并入（chartParts.ts）。
+  // 生成失败不阻断导出：这些图表退回灰色占位框，并记入诊断，由导出报告说明。
+  const chartSources = collectChartSources(doc);
+  const chartParts = await buildChartPartsSafely(chartSources, diagnostics?.chartFallbacks ?? []);
 
   // Master/layout content used to be dropped entirely (an empty master + blank layout were written), so importing
   // and re-exporting lost the logo, slide numbers and other shared elements. Each part is now written from real content.
@@ -523,6 +584,15 @@ export async function exportPptxLegacy(doc: SlideDoc): Promise<ToolResult<Uint8A
   for (const entry of iconEntries.values()) {
     zip.file(`ppt/media/${entry.fileName}`, entry.bytes);
   }
+  // 图表部件：chartN.xml 恒用 rId1 指向同号工作簿，所以图号与工作簿号必须一致（chartRelsXml 负责对齐）
+  const chartPartIndex = new Map<string, number>();
+  chartParts.forEach((part, index) => {
+    const number = index + 1;
+    chartPartIndex.set(part.id, number);
+    zip.file(`ppt/charts/chart${number}.xml`, part.xml);
+    zip.file(`ppt/charts/_rels/chart${number}.xml.rels`, chartRelsXml(number));
+    zip.file(`ppt/embeddings/Microsoft_Excel_Worksheet${number}.xlsx`, part.workbook);
+  });
 
   const layoutIndexById = new Map(layouts.map((layout, index) => [layout.id, index]));
   // 只声明包里真正写出的媒体扩展名：PowerPoint 另存会把没用到的 Default 全裁掉
@@ -530,6 +600,8 @@ export async function exportPptxLegacy(doc: SlideDoc): Promise<ToolResult<Uint8A
     ...mediaEntries.map((entry) => entry.fileName),
     ...[...iconEntries.values()].map((entry) => entry.fileName),
   ].map((fileName) => fileName.split('.').pop() ?? '');
+  // 图表的内嵌工作簿是 `ppt/embeddings/*.xlsx`，缺 Default 时 PowerPoint 报"内容有问题"
+  if (chartParts.length > 0) mediaExtensions.push('xlsx');
   zip.file(
     '[Content_Types].xml',
     contentTypes(doc, layouts.length, masters.length, notesNumbers, {
@@ -538,6 +610,7 @@ export async function exportPptxLegacy(doc: SlideDoc): Promise<ToolResult<Uint8A
       viewProps: true,
       tableStyles: true,
       mediaExtensions,
+      chartCount: chartParts.length,
     }),
   );
 
@@ -563,6 +636,16 @@ export async function exportPptxLegacy(doc: SlideDoc): Promise<ToolResult<Uint8A
           target: `notesSlide${index + 1}.xml`,
         }
       : null;
+    // 图表关系排在 notes 之后：每张图表一条 `chart` Type，指向 `../charts/chartN.xml`
+    let nextRelId =
+      rels.length + actionLinks.rels.length + runLinks.rels.length + 2 + (notes ? 1 : 0);
+    for (const chart of collectChartElements(elements)) {
+      const number = chartPartIndex.get(chart.id);
+      if (number === undefined) continue;
+      const rId = `rId${nextRelId++}`;
+      relMap.set(chartRelKey(chart.id), rId);
+      rels.push({ rId, target: `chart${number}.xml`, type: 'chart' });
+    }
     setElementLinks(actionLinks.links);
     setRunHyperlinks(runLinks.links);
     zip.file(

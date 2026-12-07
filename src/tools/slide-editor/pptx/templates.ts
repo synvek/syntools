@@ -24,6 +24,8 @@ export const CONTENT_TYPE_DEFAULTS: Record<string, string> = {
   m4a: 'audio/mp4',
   ogg: 'audio/ogg',
   wav: 'audio/wav',
+  // 图表数据源（`ppt/charts/*` 的 `c:externalData` 指向内嵌工作簿）
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 };
 
 const APP = 'application/vnd.openxmlformats-officedocument.presentationml';
@@ -51,6 +53,7 @@ export const NOTES_MASTER_TYPE = `${APP}.notesMaster+xml`;
 export const PRES_PROPS_TYPE = `${APP}.presProps+xml`;
 export const VIEW_PROPS_TYPE = `${APP}.viewProps+xml`;
 export const TABLE_STYLES_TYPE = `${APP}.tableStyles+xml`;
+export const CHART_TYPE = 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml';
 export const CORE_PROPERTIES_TYPE = 'application/vnd.openxmlformats-package.core-properties+xml';
 export const EXTENDED_PROPERTIES_TYPE =
   'application/vnd.openxmlformats-officedocument.extended-properties+xml';
@@ -140,6 +143,11 @@ export interface SkeletonParts {
    * 全量声明在逐部件对比里是纯噪声）；不给则保持全量，兼容不关心媒体的调用方。
    */
   mediaExtensions?: string[];
+  /**
+   * 手写通道写出的原生图表个数。pptxgenjs 生成图表部件 + 内嵌工作簿后并进包，
+   * 这里只负责补 `[Content_Types].xml` 里每个图表部件的 `Override`。
+   */
+  chartCount?: number;
 }
 
 /**
@@ -337,11 +345,30 @@ export function contentTypes(
   if (extras.tableStyles) {
     parts.push(`<Override PartName="/ppt/tableStyles.xml" ContentType="${TABLE_STYLES_TYPE}"/>`);
   }
+  // 原生图表部件：缺 Override 时 PowerPoint 打不开 `c:chartSpace`（手写通道只在有图表时写）
+  for (let index = 1; index <= (extras.chartCount ?? 0); index += 1) {
+    parts.push(`<Override PartName="/ppt/charts/chart${index}.xml" ContentType="${CHART_TYPE}"/>`);
+  }
   // docProps 不声明时落回 Default 的 `application/xml`，PowerPoint 会当成"非文档属性部件"重写
   parts.push(`<Override PartName="/docProps/core.xml" ContentType="${CORE_PROPERTIES_TYPE}"/>`);
   parts.push(`<Override PartName="/docProps/app.xml" ContentType="${EXTENDED_PROPERTIES_TYPE}"/>`);
   parts.push('</Types>');
   return parts.join('');
+}
+
+/**
+ * `ppt/charts/_rels/chartN.xml.rels`.
+ *
+ * pptxgenjs 生成的图表 XML 恒用 `rId1` 的 `c:externalData` 指向内嵌工作簿，所以并入包时只要把
+ * 目标名对齐到本包里的 `Microsoft_Excel_WorksheetN.xlsx` 即可，图表 XML 本身不用改。
+ */
+export function chartRelsXml(number: number): string {
+  return [
+    XML_DECLARATION,
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">',
+    `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/package" Target="../embeddings/Microsoft_Excel_Worksheet${number}.xlsx"/>`,
+    '</Relationships>',
+  ].join('');
 }
 
 export function presentationXml(

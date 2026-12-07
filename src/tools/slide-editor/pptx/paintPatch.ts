@@ -55,6 +55,12 @@ export interface PaintPatchResult {
  */
 export interface PptxExportDiagnostics {
   paintPatchFailures: PaintPatchFailure[];
+  /**
+   * Hand-written channel only: chart element ids whose `ppt/charts` part could not be generated, so
+   * they were written as the gray "Chart: …" box. Runtime-only (the document cannot predict whether
+   * pptxgenjs will be available), so it is reported through `analyzeExport({ chartFallbacks })`.
+   */
+  chartFallbacks: string[];
 }
 
 /**
