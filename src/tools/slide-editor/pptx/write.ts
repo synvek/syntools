@@ -117,9 +117,14 @@ export function shapeIdOf(elementId: string): number | undefined {
  *
  * PowerPoint's Selection Pane "Lock" is `noSelect="1"` on the family's lock node; omitting it let a
  * locked shape come back fully editable after a save/reopen round-trip.
+ *
+ * `attributes` are extra lock flags (`noChangeAspect="1"` 之类) and MUST be space-separated: writing
+ * them straight after the tag name produced `<a:picLocksnoChangeAspect="1"/>`, which is not even
+ * well-formed XML — PowerPoint asked to repair the package and dropped the whole slide.
  */
 function locksXml(lockTag: string, locked: boolean | undefined, attributes = ''): string {
-  return `<a:${lockTag}${attributes}${locked ? ' noSelect="1"' : ''}/>`;
+  const attrs = attributes.trim() ? ` ${attributes.trim()}` : '';
+  return `<a:${lockTag}${attrs}${locked ? ' noSelect="1"' : ''}/>`;
 }
 
 /** `p:cNv*` holder; stays self-closing when it carries no child, so ordinary elements keep their XML */
@@ -807,7 +812,9 @@ function lineXml(element: LineElement): string {
     ? shapeIdByElement.get(element.startCxn.shapeId)
     : undefined;
   const endId = element.endCxn?.shapeId ? shapeIdByElement.get(element.endCxn.shapeId) : undefined;
-  const cxnInner = `${startId !== undefined ? `<a:stCxn id="${startId}" idx="${siteToOoxml(element.startCxn?.site)}"/>` : ''}${endId !== undefined ? `<a:endCxn id="${endId}" idx="${siteToOoxml(element.endCxn?.site)}"/>` : ''}${locksXml('cxnSpLocks', element.locked)}`;
+  // CT_NonVisualConnectorProperties 的顺序是 cxnSpLocks → stCxn → endCxn → extLst：锁节点写到最后
+  // 属于乱序，PowerPoint 同样会要求修复
+  const cxnInner = `${locksXml('cxnSpLocks', element.locked)}${startId !== undefined ? `<a:stCxn id="${startId}" idx="${siteToOoxml(element.startCxn?.site)}"/>` : ''}${endId !== undefined ? `<a:endCxn id="${endId}" idx="${siteToOoxml(element.endCxn?.site)}"/>` : ''}`;
   const cxnPr = cNvHolder('cNvCxnSpPr', cxnInner);
   return [
     '<p:cxnSp>',
@@ -1082,7 +1089,7 @@ function iconXml(element: IconElement, rId: string): string {
   const id = shapeIdFor(element.id);
   return [
     '<p:pic>',
-    `<p:nvPicPr>${cNvPrXml(element.id, id, element.name ?? `Icon ${id}`)}<p:cNvPicPr>${locksXml('picLocks', element.locked, ' noChangeAspect="1"')}</p:cNvPicPr><p:nvPr/></p:nvPicPr>`,
+    `<p:nvPicPr>${cNvPrXml(element.id, id, element.name ?? `Icon ${id}`)}<p:cNvPicPr>${locksXml('picLocks', element.locked, 'noChangeAspect="1"')}</p:cNvPicPr><p:nvPr/></p:nvPicPr>`,
     imageBlipFillXml({ opacity: element.opacity }, undefined, rId, 'p'),
     // 图标固定矩形框；效果（阴影/光晕等）沿用与图片同一套 a:effectLst
     `<p:spPr>${xfrmXml(element)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${effectLstXml(element)}</p:spPr>`,

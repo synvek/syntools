@@ -11,6 +11,7 @@ import {
 } from '../model/factory';
 import type {
   ImageElement,
+  LineElement,
   ShapeElement,
   SlideDoc,
   SlideElement,
@@ -164,6 +165,50 @@ describe('pptx 导出包结构', () => {
     expect(rels).toContain('Target="slides/slide1.xml"');
     expect(rels).toContain('Id="rId2"');
     expect(presentation).toContain('r:id="rId2"');
+  });
+
+  /**
+   * 锁节点曾经把附加属性直接粘在标签名后面：`<a:picLocksnoChangeAspect="1"/>`。那不是合法的 XML，
+   * PowerPoint 打开时只能"修复"，并且会丢掉整个 slide 部件（表现为某一页不见）。
+   */
+  it('锁节点与标签名之间有空格，且整包每个 xml/rels 都能被严格解析', async () => {
+    const doc = createDoc('locks');
+    const asset = { id: 'media-locks', mime: 'image/png', width: 1, height: 1, bytes: PNG_1PX };
+    doc.media[asset.id] = asset;
+    const picture = createImageElement(doc, asset) as SlideElement;
+    const shape = createShapeElement(doc, { kind: 'rect', prst: 'rect' });
+    const table = createTableElement(doc, 1, 1);
+    const line = createLineElement(doc) as LineElement;
+    line.startCxn = { shapeId: shape.id, site: 2 };
+    line.endCxn = { shapeId: shape.id, site: 6 };
+    line.locked = true;
+    doc.slides[0].elements = [picture, shape, table, line];
+
+    const result = await exportPptxLegacy(doc);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const zip = await JSZip.loadAsync(result.value);
+    const slide = (await zip.file('ppt/slides/slide1.xml')?.async('string')) ?? '';
+
+    expect(slide).toContain('<a:picLocks noChangeAspect="1"/>');
+    expect(slide).toContain('<a:graphicFrameLocks noGrp="1"/>');
+    expect(slide).not.toContain('Locksno');
+    // CT_NonVisualConnectorProperties: cxnSpLocks → stCxn → endCxn
+    const connector = /<p:cNvCxnSpPr>[\s\S]*?<\/p:cNvCxnSpPr>/.exec(slide)?.[0] ?? '';
+    expect(connector.indexOf('<a:cxnSpLocks')).toBeLessThan(connector.indexOf('<a:stCxn'));
+
+    const parser = new DOMParser();
+    const broken: string[] = [];
+    for (const name of Object.keys(zip.files)) {
+      if (!/\.(xml|rels)$/.test(name)) continue;
+      const text = (await zip.file(name)?.async('string')) ?? '';
+      if (
+        parser.parseFromString(text, 'application/xml').getElementsByTagName('parsererror').length
+      ) {
+        broken.push(name);
+      }
+    }
+    expect(broken).toEqual([]);
   });
 });
 
