@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type Konva from 'konva';
 import { fitScale, GRID_SIZE, slideBackgroundOf } from '../core';
 import type { StageCallbacks, TransformChange } from '../interaction/pointer';
+import { wheelPixels, wheelStep } from '../interaction/wheel';
 import { createStage, type StageHandle } from '../render/stage';
 import { openTextEditor, type TextEditorHandle } from '../render/textEditor';
 import { containerElements, useSlideStore } from '../store';
@@ -14,6 +15,11 @@ import type { SlideElement } from '../model/types';
 import { Rulers } from './Rulers';
 import { MediaPreview } from './MediaPreview';
 import { SlideContextMenu, type SlideContextTarget } from './SlideContextMenu';
+
+/** 超过这个间隔没有新的滚轮事件，就视为新手势，可以再翻一页 */
+const WHEEL_GESTURE_GAP_MS = 220;
+/** 翻页阈值：鼠标滚轮一格约 100px；触控板的细碎增量累积到这里才翻页，避免手一抖就换页 */
+const WHEEL_SLIDE_THRESHOLD = 30;
 
 /**
  * Canvas host: imperatively manages the Konva Stage.
@@ -44,6 +50,8 @@ export function SlideCanvas({ onRuntimeFailure }: { onRuntimeFailure: () => void
   const [autoPlayMediaId, setAutoPlayMediaId] = useState<string | null>(null);
   /** 从卡片移到控制条上时画布会先报 leave，留一点时间让控制条接住鼠标 */
   const hoverTimerRef = useRef<number | null>(null);
+  /** 滚轮手势状态：一次连续滚动只翻一页，触控板惯性不会一口气跳过好几页 */
+  const wheelGestureRef = useRef({ at: 0, direction: 0, used: false, acc: 0 });
 
   // onRuntimeFailure is a new function on every parent render, so it's held in a ref to keep it out of
   // effect dependencies; otherwise every render would destroy and rebuild the whole Konva Stage (killing dragged elements).
@@ -185,8 +193,11 @@ export function SlideCanvas({ onRuntimeFailure }: { onRuntimeFailure: () => void
   }, []);
 
   /**
-   * Wheel: ⌘/Ctrl + wheel = zoom anchored at the pointer, plain wheel = pan the canvas.
-   * Zooming keeps "the page point under the pointer" fixed, matching the feel of PowerPoint / WPS.
+   * Wheel（PowerPoint 式）：⌘/Ctrl + 滚轮 = 以指针为锚点缩放；
+   * 普通滚轮 = 整页可见时直接翻页，放大超出视口后才在页内滚动、滚到页边再翻页。
+   *
+   * 之前普通滚轮是"平移画布"且平移无边界，整页本来就完整可见，滚动只会把页面推出视口。
+   * 判定逻辑在 `interaction/wheel.ts`，这里只负责手势节流与落地。
    */
   const handleWheel = useCallback((event: WheelEvent) => {
     const canvas = canvasRef.current;
@@ -197,12 +208,11 @@ export function SlideCanvas({ onRuntimeFailure }: { onRuntimeFailure: () => void
     const px = event.clientX - rect.left;
     const py = event.clientY - rect.top;
     const current = transformRef.current.scale;
+    // 按行 / 按页上报的滚轮单位先换算成像素，否则 Firefox 的一格滚轮几乎没有效果
+    const pixels = wheelPixels(event.deltaY, event.deltaMode, canvas.clientHeight);
 
     if (event.ctrlKey || event.metaKey) {
-      const next = Math.min(
-        3,
-        Math.max(0.1, Math.round((current - event.deltaY * 0.002) * 100) / 100),
-      );
+      const next = Math.min(3, Math.max(0.1, Math.round((current - pixels * 0.002) * 100) / 100));
       if (next === current) return;
       const { x, y } = transformRef.current;
       const pageX = (px - x) / current;
@@ -216,10 +226,49 @@ export function SlideCanvas({ onRuntimeFailure }: { onRuntimeFailure: () => void
       });
       return;
     }
-    state.setViewport({
-      panX: (state.viewport.panX ?? 0) - event.deltaX,
-      panY: (state.viewport.panY ?? 0) - event.deltaY,
-    });
+
+    // 横向滚轮 / 触控板横滑仍然平移（store 会把它夹在页面左右边缘之间）
+    if (event.deltaX !== 0) {
+      state.setViewport({ panX: (state.viewport.panX ?? 0) - event.deltaX });
+    }
+    if (pixels === 0) return;
+
+    // 一次连续滚动只翻一页：方向变了或停顿超过阈值才算新手势
+    const now = performance.now();
+    const gesture = wheelGestureRef.current;
+    const direction: 1 | -1 = pixels > 0 ? 1 : -1;
+    if (now - gesture.at > WHEEL_GESTURE_GAP_MS || gesture.direction !== direction) {
+      gesture.used = false;
+      gesture.acc = 0;
+    }
+    gesture.at = now;
+    gesture.direction = direction;
+
+    const step = wheelStep(
+      {
+        contentHeight: state.doc.height * current,
+        viewHeight: canvas.clientHeight,
+        panY: state.viewport.panY ?? 0,
+      },
+      pixels,
+    );
+    if (step.kind === 'pan') {
+      state.setViewport({ panY: step.panY });
+      return;
+    }
+    if (gesture.used) return;
+    gesture.acc += pixels;
+    if (Math.abs(gesture.acc) < WHEEL_SLIDE_THRESHOLD) return;
+    // Already at the first / last slide: keep the scroll position, don't pretend to flip
+    const nextIndex = state.slideIndex + step.direction;
+    if (nextIndex < 0 || nextIndex >= state.doc.slides.length) return;
+    gesture.used = true;
+    gesture.acc = 0;
+    // Start the new page at its top (or bottom when going back): leaving the old scroll offset
+    // would put the next slide right at the edge, so one more scroll would flip again immediately.
+    const overflow = state.doc.height * current - canvas.clientHeight;
+    state.setViewport({ panY: step.direction > 0 ? 0 : -Math.max(0, overflow) });
+    state.selectSlide(nextIndex);
   }, []);
 
   /** Pen preview: placed points are page coordinates, the overlay draws in viewport coordinates */
@@ -469,12 +518,16 @@ export function SlideCanvas({ onRuntimeFailure }: { onRuntimeFailure: () => void
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(() => {
         const currentCanvas = canvasRef.current;
+        if (!currentCanvas) return;
+        const width = currentCanvas.clientWidth;
+        const height = currentCanvas.clientHeight;
+        // Record the size before the stage guard: the observer's first callback runs before the
+        // (one tick late) stage exists, and that was the only write of width/height — so the store
+        // kept 0×0 forever, leaving pan clamping and ruler/preview geometry without a real viewport.
+        useSlideStore.getState().setViewport({ width, height });
         const handle = handleRef.current;
-        if (!handle || !currentCanvas) return;
-        handle.setSize(currentCanvas.clientWidth, currentCanvas.clientHeight);
-        useSlideStore
-          .getState()
-          .setViewport({ width: currentCanvas.clientWidth, height: currentCanvas.clientHeight });
+        if (!handle) return;
+        handle.setSize(width, height);
         applyTransform();
       });
       observer.observe(canvas);

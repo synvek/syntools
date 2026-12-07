@@ -203,7 +203,12 @@ export function attachInteraction(handle: StageHandle): void {
   });
 
   // 指针离开画布（也会在移到控制条上时触发）→ 清掉悬停；页面会留一小段时间给控制条接住鼠标
-  stage.on('mouseleave', () => reportMediaHover(null));
+  stage.on('mouseleave', () => {
+    // 中键拖动把指针移出画布再松手时，stage 收不到 mouseup，panStart 会一直挂着：
+    // 之后随便动一下鼠标页面还会继续平移。离开画布就结束平移。
+    panStart = null;
+    reportMediaHover(null);
+  });
 
   stage.on('mouseup touchend', () => {
     if (panStart) {

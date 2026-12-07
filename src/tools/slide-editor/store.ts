@@ -3,6 +3,7 @@ import type { ShapeGeometry } from '../../core/drawing/geometry';
 import { resolvePresetGeometry } from '../../core/drawing/shapeDefs';
 import {
   clampBounds,
+  clampPan,
   computeAlign,
   computeDistribute,
   scaleDocForSize,
@@ -628,8 +629,8 @@ export const useSlideStore = create<SlideState>((set, get) => ({
       past: [],
       future: [],
       report: report ?? null,
-      // Re-fit the zoom after switching documents
-      viewport: { ...s.viewport, scale: 0 },
+      // Re-fit the zoom after switching documents; a leftover pan would offset the new page
+      viewport: { ...s.viewport, scale: 0, panX: 0, panY: 0 },
       pathEditId: null,
       activePathNode: null,
       groupPath: [],
@@ -647,15 +648,27 @@ export const useSlideStore = create<SlideState>((set, get) => ({
     if (state.doc.width === targetWidth && state.doc.height === targetHeight) return;
     // One undo step for the whole resize: commit before replacing the document
     state.commit();
-    set({ doc: scaleDocForSize(state.doc, targetWidth, targetHeight) });
+    const doc = scaleDocForSize(state.doc, targetWidth, targetHeight);
+    // A smaller page may now fit the viewport, so re-clamp the existing pan against the new size
+    set({ doc, viewport: { ...state.viewport, ...clampPan(doc, state.viewport) } });
   },
 
-  setViewport: (viewport) => set((s) => ({ viewport: { ...s.viewport, ...viewport } })),
+  setViewport: (viewport) =>
+    set((s) => {
+      // Every pan goes through the clamp: the page must never leave the viewport (see clampPan)
+      const next = { ...s.viewport, ...viewport };
+      return { viewport: { ...next, ...clampPan(s.doc, next) } };
+    }),
 
   setScale: (scale) =>
-    set((s) => ({
-      viewport: { ...s.viewport, scale: Math.min(3, Math.max(0.1, Math.round(scale * 100) / 100)) },
-    })),
+    set((s) => {
+      const next = {
+        ...s.viewport,
+        scale: Math.min(3, Math.max(0.1, Math.round(scale * 100) / 100)),
+      };
+      // Zooming out can make the page fit again: the old pan offset would leave it off-centre
+      return { viewport: { ...next, ...clampPan(s.doc, next) } };
+    }),
 
   togglePlaceholders: () => set((s) => ({ showPlaceholders: !s.showPlaceholders })),
 

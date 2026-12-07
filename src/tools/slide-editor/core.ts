@@ -313,6 +313,38 @@ export function fitScale(
   return Math.max(0.1, Math.round(scale * 1000) / 1000);
 }
 
+/**
+ * 单轴可平移范围：页面在该轴上放得下就固定居中（0 = 不允许平移），
+ * 放大超出视口时最多滚到"页边与视口边对齐"。
+ */
+function clampPanAxis(pan: number, content: number, view: number): number {
+  if (content <= view) return 0;
+  return Math.min(0, Math.max(view - content, pan));
+}
+
+/**
+ * 夹住画布平移（滚轮 / 拖动画布后调用）。
+ *
+ * 之前 `panX/panY` 没有任何边界，几格滚轮就能把整页推出视口，而且没有明显的"回到页面"入口。
+ * 规则与 PowerPoint 一致：某一轴放得下就锁定居中，放不下时也只在页面边缘之间滚动，
+ * 保证页面上始终有一大块留在视口里。
+ *
+ * 视口尺寸或比例还未知（首帧、适配前 `scale === 0`）时原样返回：
+ * 那时没有可信的换算基准，夹取只会把用户的平移误清掉。
+ */
+export function clampPan(
+  doc: { width: number; height: number },
+  viewport: { width: number; height: number; scale: number; panX: number; panY: number },
+): { panX: number; panY: number } {
+  if (viewport.width <= 0 || viewport.height <= 0 || viewport.scale <= 0) {
+    return { panX: viewport.panX, panY: viewport.panY };
+  }
+  return {
+    panX: Math.round(clampPanAxis(viewport.panX, doc.width * viewport.scale, viewport.width)),
+    panY: Math.round(clampPanAxis(viewport.panY, doc.height * viewport.scale, viewport.height)),
+  };
+}
+
 /** Element z-order: array order by default, drawn top-down */
 export function clampBounds(rect: Rect, page: { width: number; height: number }): Rect {
   const width = Math.max(1, Math.min(rect.width, page.width * 4));

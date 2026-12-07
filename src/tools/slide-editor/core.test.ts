@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  clampPan,
   computeSnap,
   computeAlign,
   computeDistribute,
@@ -297,5 +298,47 @@ describe('拖动间距提示', () => {
 
   it('自定义上限生效', () => {
     expect(computeGapHints(box, [{ x: 250, y: 100, width: 50, height: 60 }], 20)).toHaveLength(0);
+  });
+});
+
+describe('画布平移边界', () => {
+  const doc = { width: 1280, height: 720 };
+
+  it('页面放得下的轴锁定居中，不允许把页面移走', () => {
+    expect(clampPan(doc, { width: 1000, height: 700, scale: 0.5, panX: 400, panY: -600 })).toEqual({
+      panX: 0,
+      panY: 0,
+    });
+  });
+
+  it('放大超出视口时只允许滚到页面边缘对齐', () => {
+    // 1280×720 在 100% 下比 1000×700 的视口大，水平差 280、垂直差 20
+    expect(clampPan(doc, { width: 1000, height: 700, scale: 1, panX: -900, panY: -900 })).toEqual({
+      panX: -280,
+      panY: -20,
+    });
+    expect(clampPan(doc, { width: 1000, height: 700, scale: 1, panX: 120, panY: 80 })).toEqual({
+      panX: 0,
+      panY: 0,
+    });
+  });
+
+  it('一轴放得下、另一轴放不下时各算各的', () => {
+    // 横向放得下（1280 × 1.2 = 1536 < 1600），竖向溢出（720 × 1.2 = 864 > 700）
+    expect(clampPan(doc, { width: 1600, height: 700, scale: 1.2, panX: -300, panY: -90 })).toEqual({
+      panX: 0,
+      panY: -90,
+    });
+  });
+
+  it('视口未测量或比例未适配时原样返回，避免初始化阶段误清平移', () => {
+    expect(clampPan(doc, { width: 0, height: 0, scale: 1, panX: 50, panY: -40 })).toEqual({
+      panX: 50,
+      panY: -40,
+    });
+    expect(clampPan(doc, { width: 1000, height: 700, scale: 0, panX: 50, panY: -40 })).toEqual({
+      panX: 50,
+      panY: -40,
+    });
   });
 });
