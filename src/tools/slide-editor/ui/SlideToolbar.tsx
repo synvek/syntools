@@ -290,6 +290,7 @@ export function SlideToolbar({
     zoomOut: () => setScale(Math.max(0.1, Math.round((scale - 0.1) * 100) / 100)),
     // Fit to window also resets panning, otherwise it looks like the click did nothing
     zoomFit: () => setViewport({ scale: 0, panX: 0, panY: 0 }),
+    zoomTo: (value: number) => setScale(value),
     toggleGridSnap,
     toggleRulers,
     toggleSpellcheck,

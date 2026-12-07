@@ -101,6 +101,8 @@ export interface SlideRibbonContext {
   zoomIn: () => void;
   zoomOut: () => void;
   zoomFit: () => void;
+  /** 直接跳到某个比例（视图选项卡的百分比下拉） */
+  zoomTo: (scale: number) => void;
   toggleGridSnap: () => void;
   toggleRulers: () => void;
   toggleSpellcheck: () => void;
@@ -768,15 +770,20 @@ export function buildSlideRibbonTabs(ctx: SlideRibbonContext): RibbonTab[] {
             item('zoom-fit', t('tools.slide.zoomFit'), 'fitScreen', ctx.zoomFit, { size: 'small' }),
             select(
               'zoom-level',
-              t('tools.slide.zoomOut'),
+              t('tools.slide.zoomLevel'),
               String(ctx.scale),
               [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3].map((value) => ({
                 value: String(value),
                 label: `${Math.round(value * 100)}%`,
               })),
-              () => undefined,
+              // 适应窗口后 scale 可能是 83% 这类非预设值，下拉找不到对应项时显示真实百分比
+              (value) => ctx.zoomTo(Number(value)),
               'xs',
-              true,
+              false,
+              {
+                display: `${Math.round((ctx.scale > 0 ? ctx.scale : 1) * 100)}%`,
+                listWidth: 'auto',
+              },
             ),
           ],
         },

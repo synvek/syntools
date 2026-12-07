@@ -57,6 +57,7 @@ import { SlideToolbar } from './ui/SlideToolbar';
 import { TemplateGallery } from './ui/TemplateGallery';
 import { ThemePanel } from './ui/ThemePanel';
 import { ThumbnailRail } from './ui/ThumbnailRail';
+import { ZoomControl } from './ui/ZoomControl';
 import './slide.css';
 
 // Tool copy is registered lazily with this chunk, keeping it out of the first-screen language bundle
@@ -827,7 +828,13 @@ export default function SlideTool() {
             ) : null}
           </>
         }
-        right={<span>{t('common.memoryUsage', { size: memory })}</span>}
+        right={
+          <>
+            <span>{t('common.memoryUsage', { size: memory })}</span>
+            {/* 母版视图没有页面画布，缩放控件只对普通视图有意义 */}
+            {viewMode === 'normal' ? <ZoomControl /> : null}
+          </>
+        }
       />
 
       {findOpen ? <FindReplaceBar onClose={() => setFindOpen(false)} /> : null}
