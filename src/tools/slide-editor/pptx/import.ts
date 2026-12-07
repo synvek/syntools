@@ -38,6 +38,7 @@ import type {
 import type { ImportReport } from '../store';
 import { DEFAULT_SECTION_NAME, hasSections } from '../model/sections';
 import { readSections, sectionsFromStarts } from './sections';
+import { mathRunsOf } from './omml';
 import { importPptxInWorker } from './importClient';
 import { readCommentAuthors, readSlideComments } from './comments';
 import type { CommentThread } from '../../../core/comments/model';
@@ -327,6 +328,9 @@ function parseTextBody(
         runs.push({ text, style: parseRunStyle(childOf(item, 'rPr'), palette, theme, ctx) });
       } else if (kind === 'br') {
         runs.push({ text: '\n' });
+      } else if (kind === 'AlternateContent') {
+        // 公式（a14:m / m:oMath）：不解析就是一整段空白，P08 页面因此什么都没有
+        runs.push(...mathRunsOf(item, (rPr) => parseRunStyle(rPr, palette, theme, ctx)));
       }
     }
     // a:lnSpc/a:spcPct and a:spcBef/a:spcPts sit one level deeper than pPr — reading the
@@ -1058,6 +1062,16 @@ function chartOptionsOf(chart: XmlNode | undefined, palette: Palette): ChartOpti
   const plotNode = childrenOf(plotArea).find((node) => /Chart$/.test(localNameOf(node)));
   const dLbls = childOf(plotNode, 'dLbls') ?? childOf(childrenNamed(plotNode, 'ser')[0], 'dLbls');
   const dataLabels = attr(childOf(dLbls, 'showVal'), 'val') === '1';
+  // c:dLblPos 决定标签在柱子上的位置；缺省时交给渲染层按图表类型取 PowerPoint 的默认值
+  const dLblPos = attr(childOf(dLbls, 'dLblPos'), 'val');
+  const dataLabelPosition =
+    dLblPos === 'outEnd'
+      ? 'outEnd'
+      : dLblPos === 'ctr'
+        ? 'ctr'
+        : dLblPos === 'inEnd' || dLblPos === 'inBase'
+          ? 'inEnd'
+          : undefined;
   const gridLines = childrenNamed(plotArea, 'valAx').some(
     (axis) => childOf(axis, 'majorGridlines') !== undefined,
   );
@@ -1066,7 +1080,13 @@ function chartOptionsOf(chart: XmlNode | undefined, palette: Palette): ChartOpti
   const colors = childrenNamed(plotNode, 'ser')
     .map((ser) => resolveColorNode(childOf(childOf(ser, 'spPr'), 'solidFill'), palette)?.color)
     .filter((color): color is string => Boolean(color));
-  return { legend, dataLabels, gridLines, ...(colors.length > 0 ? { palette: colors } : {}) };
+  return {
+    legend,
+    dataLabels,
+    gridLines,
+    ...(dataLabelPosition ? { dataLabelPosition } : {}),
+    ...(colors.length > 0 ? { palette: colors } : {}),
+  };
 }
 
 /** Read a chart part → the data part of a ChartElement; returns null when no data can be parsed */

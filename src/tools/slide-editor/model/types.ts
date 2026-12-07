@@ -437,6 +437,11 @@ export interface ChartSeries {
 export interface ChartOptions {
   legend?: boolean;
   dataLabels?: boolean;
+  /**
+   * 数据标签位置（DrawingML `c:dLblPos`）：outEnd = 轴外侧（柱子上方）、ctr = 段内居中、
+   * inEnd = 轴内侧顶端。缺省时按 PowerPoint 的默认取簇状 outEnd / 堆叠 ctr。
+   */
+  dataLabelPosition?: 'outEnd' | 'ctr' | 'inEnd';
   gridLines?: boolean;
   /** Custom palette (#RRGGBB); defaults to theme accent colors */
   palette?: string[];

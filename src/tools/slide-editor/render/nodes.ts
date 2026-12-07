@@ -21,6 +21,7 @@ import type {
   VideoElement,
 } from '../model/types';
 import { edgeColorOf, tableStyleOf } from '../model/tableStyle';
+import { tableGridColumns } from '../model/table';
 import { clipPolygonOf } from '../model/imageClip';
 import { commandsToSvg, hasCustomGeometry, scaleCommands } from '../../../core/drawing/custGeom';
 import { createChartNode } from './chartNode';
@@ -612,10 +613,11 @@ function createTableNode(element: TableElement): Konva.Group {
     return total;
   };
 
+  // 每格的网格列号由跨列与 hMerge 共同决定（见 tableGridColumns）：不能直接用数组下标，
+  // 也不能让 hMerge 占位格再占一列
+  const gridStarts = tableGridColumns(rows);
+
   for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
-    // Key: advance the column position by "grid column number", not array index —
-    // otherwise once a row contains gridSpan, every later cell shifts left.
-    let gridCol = 0;
     let y = 0;
     for (let r = 0; r < rowIndex; r += 1) y += rowHeights[r] ?? fallbackHeight;
 
@@ -623,6 +625,7 @@ function createTableNode(element: TableElement): Konva.Group {
       const cell = rows[rowIndex][arrayIndex];
       const colSpan = Math.max(1, cell.colSpan ?? 1);
       const rowSpan = Math.max(1, cell.rowSpan ?? 1);
+      const gridCol = gridStarts[rowIndex]?.[arrayIndex] ?? 0;
       const x = widthBefore(gridCol);
       let width = 0;
       for (let c = gridCol; c < gridCol + colSpan; c += 1) {
@@ -634,9 +637,8 @@ function createTableNode(element: TableElement): Konva.Group {
       }
       // The hit marker uses the "array index": the store's patchTableCell / activeCell operate on array slots
       const colIndex = arrayIndex;
-      gridCol += colSpan;
 
-      // Covered cells are not drawn (but still occupy grid positions)
+      // Covered cells are not drawn
       if (cell.covered) continue;
 
       const isHeader = element.headerRow && rowIndex === 0;

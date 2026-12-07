@@ -175,3 +175,29 @@ export function themePalette(colors: Record<string, string> | undefined): string
     ? picked
     : ['#4472C4', '#ED7D31', '#A5A5A5', '#FFC000', '#5B9BD5', '#70AD47'];
 }
+
+export interface ChartAxisScale {
+  /** 轴的顶端刻度值 */
+  max: number;
+  /** 相邻两条主刻度的步长 */
+  step: number;
+  /** 等分数 */
+  divisions: number;
+}
+
+/**
+ * 数值轴刻度：等分方向取"好看的步长"（1 / 2 / 5 × 10ⁿ）。
+ *
+ * 直接按 `max / 4` 等分时，25 会给出 7.5 / 22.5 这种读数；PowerPoint 的刻度总是落在
+ * 1/2/5×10ⁿ 的步长上，所以这里先按步长的量级取整，再回推出轴顶（可能略高于数据最大值，
+ * 正好给"画在柱子上方"的数据标签留出位置）。
+ */
+export function chartAxisScale(maxValue: number, divisions = 5): ChartAxisScale {
+  if (!(maxValue > 0)) return { max: 1, step: 1 / divisions, divisions };
+  const rough = maxValue / divisions;
+  const magnitude = 10 ** Math.floor(Math.log10(rough));
+  const normalized = rough / magnitude;
+  const factor = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
+  const step = factor * magnitude;
+  return { max: step * divisions, step, divisions };
+}

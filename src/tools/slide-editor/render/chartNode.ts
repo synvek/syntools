@@ -1,4 +1,5 @@
 import Konva from 'konva';
+import { chartAxisScale, type ChartAxisScale } from '../model/chart';
 import type { ChartElement } from '../model/types';
 
 /**
@@ -28,6 +29,15 @@ const LABEL_FONT = 'Arial, Helvetica, sans-serif';
 const AXIS_WIDTH = 46;
 const AXIS_HEIGHT = 26;
 const PADDING = 6;
+/** 字号对齐 PowerPoint 的默认量级：坐标轴/图例 10pt、数据标签 9pt（96dpi 下 1pt ≈ 1.333px） */
+const AXIS_LABEL_SIZE = 13;
+const DATA_LABEL_SIZE = 12;
+const LEGEND_SIZE = 13;
+/** 轴线与刻度线的颜色/长度（PowerPoint 默认 majorTickMark="out"） */
+const AXIS_COLOR = '#CBD5E1';
+const TICK_LENGTH = 4;
+/** 有坐标轴、需要给"标签画在柱子上方"留出顶部余量的图表类型 */
+const CARTESIAN_TYPES = new Set(['bar', 'barStacked', 'barPercent', 'line', 'area', 'scatter']);
 
 function paletteOf(element: ChartElement): string[] {
   const custom = element.options?.palette?.filter(Boolean) ?? [];
@@ -74,53 +84,105 @@ function layout(element: ChartElement): {
   const width = Math.max(1, element.width);
   const height = Math.max(1, element.height);
   const titleHeight = element.title?.trim() ? Math.min(34, Math.round(height * 0.16)) : 0;
+  // PowerPoint 只看 c:legend 在不在：单系列图表同样有图例；饼图/圆环图自己画类别图例
   const showLegend =
     (element.options?.legend ?? true) &&
-    element.series.length > 1 &&
     element.chartType !== 'pie' &&
-    element.chartType !== 'doughnut';
+    element.chartType !== 'doughnut' &&
+    (CARTESIAN_TYPES.has(element.chartType) || element.series.length > 1);
   const legendHeight = showLegend ? Math.min(26, Math.round(height * 0.14)) : 0;
+  // 数据标签画在柱子 / 点的上方，plot 顶部留一行，否则最高的柱子会把标签顶进标题区
+  const labelPad =
+    element.options?.dataLabels && CARTESIAN_TYPES.has(element.chartType) ? DATA_LABEL_SIZE : 0;
   const plot: Plot = {
     x: AXIS_WIDTH,
-    y: titleHeight + PADDING,
+    y: titleHeight + PADDING + labelPad,
     width: Math.max(1, width - AXIS_WIDTH - PADDING * 2),
-    height: Math.max(1, height - titleHeight - legendHeight - AXIS_HEIGHT - PADDING * 2),
+    height: Math.max(1, height - titleHeight - legendHeight - AXIS_HEIGHT - PADDING * 2 - labelPad),
   };
   return { plot, palette: paletteOf(element), titleHeight, showLegend };
 }
 
-/** Value axis ticks (4 divisions) and grid lines */
-function addValueAxis(group: Konva.Group, plot: Plot, max: number, grid: boolean): void {
-  const color = '#94A3B8';
-  for (let i = 0; i <= 4; i += 1) {
-    const ratio = i / 4;
+/** Horizontal grid lines; drawn before the series so the bars / lines stay on top */
+function addGridLines(group: Konva.Group, plot: Plot, show: boolean, divisions = 5): void {
+  if (!show) return;
+  for (let i = 1; i <= divisions; i += 1) {
+    const y = plot.y + plot.height - (plot.height * i) / divisions;
+    group.add(
+      new Konva.Line({
+        points: [plot.x, y, plot.x + plot.width, y],
+        stroke: '#E2E8F0',
+        strokeWidth: 1,
+        listening: false,
+      }),
+    );
+  }
+}
+
+/** Value axis: tick labels plus the outward tick marks PowerPoint draws by default */
+function addValueAxis(group: Konva.Group, plot: Plot, scale: ChartAxisScale): void {
+  for (let i = 0; i <= scale.divisions; i += 1) {
+    const ratio = i / scale.divisions;
     const y = plot.y + plot.height - plot.height * ratio;
-    if (grid && i > 0) {
-      group.add(
-        new Konva.Line({
-          points: [plot.x, y, plot.x + plot.width, y],
-          stroke: '#E2E8F0',
-          strokeWidth: 1,
-          listening: false,
-        }),
-      );
-    }
-    const label = textNode(formatNumber(max * ratio), 11, color);
-    label.position({ x: 0, y: y - 7 });
-    label.width(AXIS_WIDTH - 6);
+    group.add(
+      new Konva.Line({
+        points: [plot.x - TICK_LENGTH, y, plot.x, y],
+        stroke: AXIS_COLOR,
+        strokeWidth: 1,
+        listening: false,
+      }),
+    );
+    const label = textNode(formatNumber(scale.step * i), AXIS_LABEL_SIZE, '#64748B');
+    label.position({ x: 0, y: y - AXIS_LABEL_SIZE / 2 + 1 });
+    label.width(AXIS_WIDTH - 8);
     label.align('right');
     group.add(label);
   }
 }
 
-/** Category axis labels (evenly spread under the plot area) */
-function addCategoryAxis(group: Konva.Group, plot: Plot, categories: string[]): void {
+/**
+ * Both axis lines + category tick marks + category labels.
+ *
+ * `tickXs` are the category tick positions (slot boundaries for bar charts, point positions for
+ * line/scatter): PowerPoint always shows the axis with outward tick marks, even without grid lines.
+ */
+function addCategoryAxis(
+  group: Konva.Group,
+  plot: Plot,
+  categories: string[],
+  tickXs: number[],
+): void {
+  const bottom = plot.y + plot.height;
+  group.add(
+    new Konva.Line({
+      points: [plot.x, plot.y, plot.x, bottom],
+      stroke: AXIS_COLOR,
+      strokeWidth: 1,
+      listening: false,
+    }),
+    new Konva.Line({
+      points: [plot.x, bottom, plot.x + plot.width, bottom],
+      stroke: AXIS_COLOR,
+      strokeWidth: 1,
+      listening: false,
+    }),
+  );
+  for (const x of tickXs) {
+    group.add(
+      new Konva.Line({
+        points: [x, bottom, x, bottom + TICK_LENGTH],
+        stroke: AXIS_COLOR,
+        strokeWidth: 1,
+        listening: false,
+      }),
+    );
+  }
   const count = Math.max(1, categories.length);
   const step = plot.width / count;
   categories.forEach((label, index) => {
     if (!label) return;
-    const node = textNode(label, 11, '#64748B');
-    node.position({ x: plot.x + step * index, y: plot.y + plot.height + 6 });
+    const node = textNode(label, AXIS_LABEL_SIZE, '#64748B');
+    node.position({ x: plot.x + step * index, y: bottom + TICK_LENGTH + 5 });
     node.width(step);
     node.align('center');
     group.add(node);
@@ -147,13 +209,18 @@ function addLegend(
 ): void {
   const swatch = 10;
   const gap = 14;
+  /** 13px 的 Arial 平均字宽约 7.2，用于估算图例总宽 */
+  const charWidth = 7.2;
   const items = element.series.map((series, index) => ({
     name: series.name || `Series ${index + 1}`,
     color: palette[index % palette.length],
   }));
-  const total = items.reduce((sum, item) => sum + swatch + 4 + item.name.length * 6.5 + gap, 0);
+  const total = items.reduce(
+    (sum, item) => sum + swatch + 4 + item.name.length * charWidth + gap,
+    0,
+  );
   let cursor = Math.max(0, (width - total) / 2);
-  const y = height - 18;
+  const y = height - 20;
   for (const item of items) {
     group.add(
       new Konva.Rect({
@@ -165,10 +232,10 @@ function addLegend(
         listening: false,
       }),
     );
-    const label = textNode(item.name, 11, '#475569');
+    const label = textNode(item.name, LEGEND_SIZE, '#475569');
     label.position({ x: cursor + swatch + 4, y: y - 2 });
     group.add(label);
-    cursor += swatch + 4 + item.name.length * 6.5 + gap;
+    cursor += swatch + 4 + item.name.length * charWidth + gap;
   }
 }
 
@@ -186,9 +253,14 @@ function addBars(group: Konva.Group, element: ChartElement, plot: Plot, palette:
   const totals = categories.map((_, index) =>
     element.series.reduce((sum, series) => sum + (series.values[index] ?? 0), 0),
   );
-  const max = percent
-    ? Math.max(1, ...totals.map((value) => Math.abs(value)))
-    : niceMax(element.series.flatMap((series) => series.values));
+  const scale: ChartAxisScale = percent
+    ? { max: 100, step: 20, divisions: 5 }
+    : chartAxisScale(
+        Math.max(0, ...element.series.flatMap((series) => series.values.map(Math.abs))),
+      );
+  const max = scale.max;
+
+  addGridLines(group, plot, element.options?.gridLines !== false, scale.divisions);
 
   categories.forEach((_, categoryIndex) => {
     const baseX = plot.x + slot * categoryIndex + (slot - groupWidth) / 2;
@@ -211,25 +283,41 @@ function addBars(group: Konva.Group, element: ChartElement, plot: Plot, palette:
           listening: false,
         }),
       );
-      if (element.options?.dataLabels && height > 14) {
-        const label = textNode(
-          percent && totals[categoryIndex]
-            ? `${Math.round((raw / totals[categoryIndex]) * 100)}%`
-            : formatNumber(raw),
-          10,
-          '#334155',
-        );
-        label.position({ x: x - 4, y: y + height / 2 - 6 });
-        label.width(barWidth + 8);
-        label.align('center');
-        group.add(label);
+      if (element.options?.dataLabels) {
+        // PowerPoint 的默认位置：簇状柱形/条形是"轴外侧"（柱子上方），堆叠段则是"居中"
+        const position = element.options.dataLabelPosition ?? (stacked ? 'ctr' : 'outEnd');
+        if (position !== 'ctr' || height > DATA_LABEL_SIZE) {
+          const label = textNode(
+            percent && totals[categoryIndex]
+              ? `${Math.round((raw / totals[categoryIndex]) * 100)}%`
+              : formatNumber(raw),
+            DATA_LABEL_SIZE,
+            '#334155',
+          );
+          const labelY =
+            position === 'outEnd'
+              ? y - DATA_LABEL_SIZE - 4
+              : position === 'inEnd'
+                ? y + 3
+                : y + height / 2 - DATA_LABEL_SIZE / 2;
+          label.position({ x: x - 6, y: labelY });
+          label.width(barWidth + 12);
+          label.align('center');
+          group.add(label);
+        }
       }
       if (stacked) stackCursor += height;
     });
   });
 
-  addValueAxis(group, plot, percent ? 100 : max, element.options?.gridLines !== false);
-  addCategoryAxis(group, plot, categories);
+  addValueAxis(group, plot, scale);
+  // 类别轴的刻度落在两个柱子之间的分界上（PowerPoint crossBetween="between" 的表现）
+  addCategoryAxis(
+    group,
+    plot,
+    categories,
+    Array.from({ length: categories.length + 1 }, (_, index) => plot.x + slot * index),
+  );
 }
 
 function addLines(
@@ -240,8 +328,13 @@ function addLines(
   area: boolean,
 ): void {
   const categories = element.categories.length > 0 ? element.categories : [''];
-  const max = niceMax(element.series.flatMap((series) => series.values));
+  const scale = chartAxisScale(
+    Math.max(0, ...element.series.flatMap((series) => series.values.map(Math.abs))),
+  );
+  const max = scale.max;
   const step = categories.length > 1 ? plot.width / (categories.length - 1) : plot.width;
+
+  addGridLines(group, plot, element.options?.gridLines !== false, scale.divisions);
 
   element.series.forEach((series, index) => {
     const color = palette[index % palette.length];
@@ -287,17 +380,28 @@ function addLines(
         new Konva.Circle({ x, y, radius: 3.5, fill: '#FFFFFF', stroke: color, strokeWidth: 2 }),
       );
       if (element.options?.dataLabels) {
-        const label = textNode(formatNumber(value), 10, '#334155');
-        label.position({ x: x - 20, y: y - 16 });
-        label.width(40);
+        // 折线图默认把数值放在标记点上方（PowerPoint 的 outEnd）
+        const centered = element.options.dataLabelPosition === 'ctr';
+        const label = textNode(formatNumber(value), DATA_LABEL_SIZE, '#334155');
+        label.position({
+          // 首尾的标签不要压到坐标轴上
+          x: Math.min(Math.max(x - 24, plot.x), plot.x + plot.width - 48),
+          y: centered ? y - DATA_LABEL_SIZE / 2 : y - DATA_LABEL_SIZE - 5,
+        });
+        label.width(48);
         label.align('center');
         group.add(label);
       }
     });
   });
 
-  addValueAxis(group, plot, max, element.options?.gridLines !== false);
-  addCategoryAxis(group, plot, categories);
+  addValueAxis(group, plot, scale);
+  addCategoryAxis(
+    group,
+    plot,
+    categories,
+    categories.map((_, index) => plot.x + step * index),
+  );
 }
 
 function addPie(
@@ -374,9 +478,13 @@ function addScatter(
   plot: Plot,
   palette: string[],
 ): void {
-  const max = niceMax(element.series.flatMap((series) => series.values));
+  const scale = chartAxisScale(
+    Math.max(0, ...element.series.flatMap((series) => series.values.map(Math.abs))),
+  );
+  const max = scale.max;
   const count = Math.max(1, element.categories.length);
   const step = plot.width / Math.max(1, count - 1 || 1);
+  addGridLines(group, plot, element.options?.gridLines !== false, scale.divisions);
   element.series.forEach((series, index) => {
     const color = palette[index % palette.length];
     series.values.forEach((value, valueIndex) => {
@@ -387,8 +495,13 @@ function addScatter(
       );
     });
   });
-  addValueAxis(group, plot, max, element.options?.gridLines !== false);
-  addCategoryAxis(group, plot, element.categories);
+  addValueAxis(group, plot, scale);
+  addCategoryAxis(
+    group,
+    plot,
+    element.categories,
+    element.categories.map((_, index) => plot.x + step * index),
+  );
 }
 
 function addRadar(group: Konva.Group, element: ChartElement, plot: Plot, palette: string[]): void {

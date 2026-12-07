@@ -1,4 +1,4 @@
-import type { TableElement } from './types';
+import type { TableCell, TableElement } from './types';
 
 /**
  * M2-3（剩余）：拖拽调整行高 / 列宽的计算。
@@ -71,4 +71,25 @@ export function rowOffsets(rowHeights: readonly number[]): number[] {
     sum += height;
   }
   return offsets;
+}
+
+/**
+ * 每格起始的网格列号（与 `TableCell[][]` 同形）。
+ *
+ * `hMerge` 占位格是"左侧合并格已经跨过的列"的占位，本身不再占新列；把它算进去会让后面的
+ * 每一格右移一列，合并区与最右列之间凭空多出一条空列（PowerPoint 的 `a:tblGrid` 只有
+ * `colWidths.length` 列）。`vMerge` 占位格则照常占列，它只是同一列下一行的延续。
+ */
+export function tableGridColumns(rows: readonly (readonly TableCell[])[]): number[][] {
+  return rows.map((row) => {
+    let gridCol = 0;
+    const starts: number[] = [];
+    for (const cell of row) {
+      starts.push(gridCol);
+      if (!(cell.covered && cell.coveredBy === 'h')) {
+        gridCol += Math.max(1, cell.colSpan ?? 1);
+      }
+    }
+    return starts;
+  });
 }

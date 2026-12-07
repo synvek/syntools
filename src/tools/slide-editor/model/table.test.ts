@@ -5,6 +5,7 @@ import {
   resizeTableColumns,
   resizeTableRows,
   rowOffsets,
+  tableGridColumns,
 } from './table';
 
 /** M2-3：拖拽行列边界的计算（Konva 手柄只负责喂 delta） */
@@ -62,5 +63,38 @@ describe('边界偏移', () => {
   it('返回每列/每行的起点，首项为 0', () => {
     expect(columnOffsets([100, 120, 80])).toEqual([0, 100, 220]);
     expect(rowOffsets([40, 60, 50])).toEqual([0, 40, 100]);
+  });
+});
+
+describe('tableGridColumns：合并格的网格列', () => {
+  it('hMerge 占位格不再占新列，右侧列紧贴合并区', () => {
+    // 样本 pptx-04-table-chart 第 1 页：3 列，左上 2x2 合并
+    const rows = [
+      [
+        { text: 'Merged', colSpan: 2, rowSpan: 2 },
+        { text: '', covered: true, coveredBy: 'h' },
+        { text: 'Top right' },
+      ],
+      [
+        { text: '', colSpan: 2, covered: true, coveredBy: 'v' },
+        { text: '', covered: true, coveredBy: 'h' },
+        { text: 'Two rows down' },
+      ],
+    ] as const;
+    expect(tableGridColumns(rows)).toEqual([
+      [0, 2, 2],
+      [0, 2, 2],
+    ]);
+  });
+
+  it('vMerge 占位格照常占列，普通跨列累加', () => {
+    const rows = [
+      [{ text: 'a' }, { text: 'b', colSpan: 2 }],
+      [{ text: 'c' }, { text: '', covered: true, coveredBy: 'v' }, { text: 'd' }],
+    ] as const;
+    expect(tableGridColumns(rows)).toEqual([
+      [0, 1],
+      [0, 1, 2],
+    ]);
   });
 });

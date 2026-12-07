@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   barGroupingOf,
+  chartAxisScale,
   chartNameOf,
   isSingleSeriesChart,
   normalizeChartData,
@@ -113,5 +114,27 @@ describe('主题配色', () => {
     expect(palette.slice(0, 2)).toEqual(['#111111', '#222222']);
     expect(themePalette(undefined).length).toBe(6);
     expect(themePalette({ accent1: 'not-a-color' }).length).toBe(6);
+  });
+});
+
+describe('数值轴刻度（chartAxisScale）', () => {
+  it('刻度落在 1/2/5×10ⁿ 的步长上，不出现 7.5 / 22.5', () => {
+    expect(chartAxisScale(25)).toEqual({ max: 25, step: 5, divisions: 5 });
+    expect(chartAxisScale(40)).toEqual({ max: 50, step: 10, divisions: 5 });
+    expect(chartAxisScale(100)).toEqual({ max: 100, step: 20, divisions: 5 });
+  });
+
+  it('轴顶不小于数据最大值（给柱子上方的标签留位置）', () => {
+    for (const value of [1, 3, 7, 12, 25, 40, 99, 1000]) {
+      const scale = chartAxisScale(value);
+      expect(scale.max).toBeGreaterThanOrEqual(value);
+      expect(scale.max / scale.divisions).toBe(scale.step);
+    }
+  });
+
+  it('没有数据时给出可用的默认刻度', () => {
+    const scale = chartAxisScale(0);
+    expect(scale.max).toBe(1);
+    expect(scale.step * scale.divisions).toBe(scale.max);
   });
 });
