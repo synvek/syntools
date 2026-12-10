@@ -172,11 +172,13 @@ export interface PptxChartOptions {
   showLegend?: boolean;
   legendPos?: 'b' | 'l' | 'r' | 't' | 'tr';
   showValue?: boolean;
+  dataLabelFontSize?: number;
   catGridLine?: PptxGridLine;
   valGridLine?: PptxGridLine;
   catAxisLabelFontSize?: number;
   valAxisLabelFontSize?: number;
   title?: string;
+  titleFontSize?: number;
   /** Without this pptxgenjs silently drops `title` */
   showTitle?: boolean;
 }

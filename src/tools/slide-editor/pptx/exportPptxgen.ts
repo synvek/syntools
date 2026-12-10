@@ -520,6 +520,10 @@ export function addChartElement(slide: PresSlide, element: ChartElement): void {
     options.catAxisLabelFontSize = element.options.axisFontSize;
     options.valAxisLabelFontSize = element.options.axisFontSize;
   }
+  // 源文件的数据标签没有显式字号时交给 PowerPoint 默认（10pt），pptxgenjs 默认会写死 12pt
+  if (element.options?.dataLabelFontSize !== undefined) {
+    options.dataLabelFontSize = element.options.dataLabelFontSize;
+  }
   if (barGrouping) options.barGrouping = barGrouping;
   // 只有自定义配色才写 c:ser/c:spPr；没有时把 pptxgenjs 自带的 Office 2007 默认色（第一色 C0504D
   // 暗红）删掉，让 PowerPoint 按主题 accent 依次取色，和源文件、画布保持一致（M6-2）
@@ -532,6 +536,10 @@ export function addChartElement(slide: PresSlide, element: ChartElement): void {
   if (element.title) {
     options.title = element.title;
     options.showTitle = true;
+    // 源文件写了标题字号就照抄；不写时留给 pptxgenjs/PowerPoint 的默认值
+    if (element.options?.titleFontSize !== undefined) {
+      options.titleFontSize = element.options.titleFontSize;
+    }
   }
   slide.addChart(name, data, options);
 }
@@ -930,7 +938,8 @@ function fixPlotAxisRefs(xml: string): string {
  * - 模型没有自定义配色 → 删掉 pptxgenjs 写死的 `c:ser/c:spPr`（它的默认色是 Office 2007 的暗红，
  *   和主题 accent1 不一致），让 PowerPoint 按主题取色；
  * - 模型没有记录轴字号 → 删掉坐标轴的 `c:txPr`，让 PowerPoint 用主题默认字号，而不是 pptxgenjs
- *   写死的 12pt。
+ *   写死的 12pt；
+ * - 模型没有记录数据标签字号 → 同理删掉 `c:dLbls` 里的 `c:txPr`（源默认 10pt，不能变 12pt）。
  *
  * 手写通道复用同一份修补（`chartParts.ts`），否则并入的图表部件会合不上 `dml-chart.xsd`。
  */
@@ -939,6 +948,7 @@ export function fixChartXml(xml: string, element?: ChartElement): string {
   if (element) {
     if (!element.options?.palette?.length) fixed = stripSeriesColors(fixed);
     if (element.options?.axisFontSize === undefined) fixed = stripAxisTextSize(fixed);
+    if (element.options?.dataLabelFontSize === undefined) fixed = stripDataLabelTextSize(fixed);
   }
   const grouped = fixPlotAxisRefs(
     fixed.replace(MISSING_CHART_GROUPING, (match) => `${match}<c:grouping val="standard"/>`),
@@ -973,6 +983,16 @@ function stripAxisTextSize(xml: string): string {
   return xml.replace(AXIS_BLOCK, (match, tag: string, inner: string) => {
     const stripped = inner.replace(AXIS_TEXT_PROPERTIES, '');
     return stripped === inner ? match : `<c:${tag}>${stripped}</c:${tag}>`;
+  });
+}
+
+const DATA_LABELS_BLOCK = /<c:dLbls>([\s\S]*?)<\/c:dLbls>/g;
+
+/** 数据标签字号同样在 c:dLbls/c:txPr 里；源没有显式字号时整块删掉，别让 12pt 盖掉默认值 */
+function stripDataLabelTextSize(xml: string): string {
+  return xml.replace(DATA_LABELS_BLOCK, (match, inner: string) => {
+    const stripped = inner.replace(AXIS_TEXT_PROPERTIES, '');
+    return stripped === inner ? match : `<c:dLbls>${stripped}</c:dLbls>`;
   });
 }
 

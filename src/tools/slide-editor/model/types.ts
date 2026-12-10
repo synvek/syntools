@@ -472,12 +472,16 @@ export interface ChartOptions {
    * inEnd = 轴内侧顶端。缺省时按 PowerPoint 的默认取簇状 outEnd / 堆叠 ctr。
    */
   dataLabelPosition?: 'outEnd' | 'ctr' | 'inEnd';
+  /** 数据标签字号（pt，取自 `c:dLbls/c:txPr`）；缺省表示沿用主题默认，不写死 */
+  dataLabelFontSize?: number;
   /** 数值轴主网格线（水平线）；`c:valAx/c:majorGridlines` */
   gridLines?: boolean;
   /** 分类轴主网格线（垂直线）；`c:catAx/c:majorGridlines`，PowerPoint 默认不开 */
   catGridLines?: boolean;
   /** 坐标轴标签字号（pt，取自 `c:catAx|c:valAx/c:txPr`）；缺省表示沿用主题默认，不写死 */
   axisFontSize?: number;
+  /** 图表标题字号（pt，取自 `c:title/c:tx/c:rich` 的 `defRPr/@sz`）；缺省表示沿用 PowerPoint 默认 */
+  titleFontSize?: number;
   /** Custom palette (#RRGGBB); defaults to theme accent colors */
   palette?: string[];
 }

@@ -39,6 +39,12 @@ function axisSizeOf(element: ChartElement): number {
   return points && points > 0 ? Math.max(8, Math.round((points * 4) / 3)) : AXIS_LABEL_SIZE;
 }
 
+/** 数据标签字号同理；缺省沿用原来的 12px */
+function dataLabelSizeOf(element: ChartElement): number {
+  const points = element.options?.dataLabelFontSize;
+  return points && points > 0 ? Math.max(8, Math.round((points * 4) / 3)) : DATA_LABEL_SIZE;
+}
+
 function niceMax(values: number[]): number {
   const max = values.reduce((acc, value) => Math.max(acc, Math.abs(value)), 0);
   if (max <= 0) return 1;
@@ -102,7 +108,9 @@ function layout(element: ChartElement): {
   const legendHeight = showLegend && !sideLegend ? Math.min(26, Math.round(height * 0.14)) : 0;
   // 数据标签画在柱子 / 点的上方，plot 顶部留一行，否则最高的柱子会把标签顶进标题区
   const labelPad =
-    element.options?.dataLabels && CARTESIAN_TYPES.has(element.chartType) ? DATA_LABEL_SIZE : 0;
+    element.options?.dataLabels && CARTESIAN_TYPES.has(element.chartType)
+      ? dataLabelSizeOf(element)
+      : 0;
   const plotX = AXIS_WIDTH + (showLegend && position === 'l' ? legendWidth : 0);
   const plot: Plot = {
     x: plotX,
@@ -247,7 +255,10 @@ function addCategoryAxis(
 function addTitle(group: Konva.Group, element: ChartElement, width: number): void {
   const title = element.title?.trim();
   if (!title) return;
-  const node = textNode(title, 15, '#0F172A');
+  // 模型存的是磅（来自源 pptx）；画布按 96dpi 换算成 px，缺省沿用原来的 15px
+  const points = element.options?.titleFontSize;
+  const size = points && points > 0 ? Math.max(10, Math.round((points * 4) / 3)) : 15;
+  const node = textNode(title, size, '#0F172A');
   node.position({ x: 0, y: 2 });
   node.width(width);
   node.align('center');
@@ -325,6 +336,7 @@ function addBars(group: Konva.Group, element: ChartElement, plot: Plot, palette:
   const stacked = element.chartType === 'barStacked' || element.chartType === 'barPercent';
   const percent = element.chartType === 'barPercent';
   const seriesCount = Math.max(1, element.series.length);
+  const labelSize = dataLabelSizeOf(element);
   const slot = plot.width / categories.length;
   const groupWidth = slot * 0.68;
   const barWidth = stacked ? groupWidth : groupWidth / seriesCount;
@@ -368,20 +380,20 @@ function addBars(group: Konva.Group, element: ChartElement, plot: Plot, palette:
       if (element.options?.dataLabels) {
         // PowerPoint 的默认位置：簇状柱形/条形是"轴外侧"（柱子上方），堆叠段则是"居中"
         const position = element.options.dataLabelPosition ?? (stacked ? 'ctr' : 'outEnd');
-        if (position !== 'ctr' || height > DATA_LABEL_SIZE) {
+        if (position !== 'ctr' || height > labelSize) {
           const label = textNode(
             percent && totals[categoryIndex]
               ? `${Math.round((raw / totals[categoryIndex]) * 100)}%`
               : formatNumber(raw),
-            DATA_LABEL_SIZE,
+            labelSize,
             '#334155',
           );
           const labelY =
             position === 'outEnd'
-              ? y - DATA_LABEL_SIZE - 4
+              ? y - labelSize - 4
               : position === 'inEnd'
                 ? y + 3
-                : y + height / 2 - DATA_LABEL_SIZE / 2;
+                : y + height / 2 - labelSize / 2;
           label.position({ x: x - 6, y: labelY });
           label.width(barWidth + 12);
           label.align('center');
@@ -409,6 +421,7 @@ function addLines(
   );
   const max = scale.max;
   const step = categories.length > 1 ? plot.width / (categories.length - 1) : plot.width;
+  const labelSize = dataLabelSizeOf(element);
 
   addGridLines(group, plot, element.options?.gridLines !== false, scale.divisions);
   const tickXs = categories.map((_, index) => plot.x + step * index);
@@ -460,11 +473,11 @@ function addLines(
       if (element.options?.dataLabels) {
         // 折线图默认把数值放在标记点上方（PowerPoint 的 outEnd）
         const centered = element.options.dataLabelPosition === 'ctr';
-        const label = textNode(formatNumber(value), DATA_LABEL_SIZE, '#334155');
+        const label = textNode(formatNumber(value), labelSize, '#334155');
         label.position({
           // 首尾的标签不要压到坐标轴上
           x: Math.min(Math.max(x - 24, plot.x), plot.x + plot.width - 48),
-          y: centered ? y - DATA_LABEL_SIZE / 2 : y - DATA_LABEL_SIZE - 5,
+          y: centered ? y - labelSize / 2 : y - labelSize - 5,
         });
         label.width(48);
         label.align('center');

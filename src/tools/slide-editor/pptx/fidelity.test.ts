@@ -640,16 +640,18 @@ describe('单元格多行文本', () => {
 });
 
 describe('图表标题', () => {
-  it('原生图表标题往返保留', async () => {
+  it('原生图表标题与字号往返保留', async () => {
     const doc = createDoc('chart-title');
     const chart = createChartElement(doc, 'bar') as ChartElement;
     chart.title = '销售趋势';
+    chart.options = { ...chart.options, titleFontSize: 14 };
     doc.slides[0].elements = [chart];
 
     const back = await roundTripDefault(doc);
     const element = back.slides[0].elements[0] as ChartElement;
     expect(element.type).toBe('chart');
     expect(element.title).toBe('销售趋势');
+    expect(element.options?.titleFontSize).toBe(14);
   });
 
   it('图例 / 数据标签 / 网格线开关往返保持', async () => {
@@ -675,7 +677,8 @@ describe('图表标题', () => {
       gridLines: true,
       catGridLines: false,
       axisFontSize: 10,
-      dataLabels: false,
+      dataLabelFontSize: 10,
+      dataLabels: true,
     };
     doc.slides[0].elements = [chart];
 
@@ -684,6 +687,7 @@ describe('图表标题', () => {
     expect(element.options?.legendPosition).toBe('b');
     expect(element.options?.catGridLines).toBe(false);
     expect(element.options?.axisFontSize).toBe(10);
+    expect(element.options?.dataLabelFontSize).toBe(10);
   });
 
   it('系列颜色导入为 options.palette', async () => {

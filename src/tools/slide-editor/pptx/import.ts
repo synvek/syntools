@@ -1361,6 +1361,22 @@ function chartTitleOf(chart: XmlNode | undefined): string {
 }
 
 /**
+ * 标题字号：`c:title/c:tx/c:rich/a:p/a:pPr/a:defRPr/@sz`（百分之一磅），没有就回落到首个 run 的 `a:rPr/@sz`。
+ * 不记录的话导出会退回 pptxgenjs 的 18pt，源文件 14pt 的标题会明显变大（M6-2）。
+ */
+function chartTitleFontSizeOf(chart: XmlNode | undefined): number | undefined {
+  if (!chart || boolAttr(childOf(chart, 'autoTitleDeleted'), 'val')) return undefined;
+  const rich = childOf(childOf(childOf(chart, 'title'), 'tx'), 'rich');
+  const paragraph = childrenNamed(rich, 'p')[0];
+  const raw =
+    attr(childOf(childOf(paragraph, 'pPr'), 'defRPr'), 'sz') ??
+    attr(childOf(childrenNamed(paragraph, 'r')[0], 'rPr'), 'sz');
+  if (!raw) return undefined;
+  const size = Number.parseInt(raw, 10);
+  return Number.isFinite(size) && size > 0 ? size / 100 : undefined;
+}
+
+/**
  * Chart display options: `c:legend` presence, `c:dLbls/c:showVal` and the value axis gridlines.
  *
  * PowerPoint always emits a `c:dLbls` block, so the block alone does not mean "labels on" — the
@@ -1400,8 +1416,10 @@ function chartOptionsOf(chart: XmlNode | undefined, palette: Palette): ChartOpti
   // 坐标轴字号只认显式的 defRPr/@sz（百分之一磅）；没有就保持 undefined，导出时也不写死，
   // 让 PowerPoint 用主题默认值 —— 写死 12pt 曾让导入的 18pt 轴标签变小（M6-1）
   const axisSize = [...childrenNamed(plotArea, 'catAx'), ...childrenNamed(plotArea, 'valAx')]
-    .map((axis) => axisFontSizeOf(axis))
+    .map((axis) => txPrFontSizeOf(axis))
     .find((size): size is number => size !== undefined);
+  const dataLabelFontSize = txPrFontSizeOf(dLbls);
+  const titleFontSize = chartTitleFontSizeOf(chart);
   // Series colours live on c:ser/c:spPr; keeping them makes an imported chart match the source
   // instead of snapping back to the theme palette
   const colors = childrenNamed(plotNode, 'ser')
@@ -1415,13 +1433,16 @@ function chartOptionsOf(chart: XmlNode | undefined, palette: Palette): ChartOpti
     ...(legendPosition ? { legendPosition } : {}),
     ...(dataLabelPosition ? { dataLabelPosition } : {}),
     ...(axisSize !== undefined ? { axisFontSize: axisSize } : {}),
+    ...(dataLabelFontSize !== undefined ? { dataLabelFontSize } : {}),
+    ...(titleFontSize !== undefined ? { titleFontSize } : {}),
     ...(colors.length > 0 ? { palette: colors } : {}),
   };
 }
 
 /** 轴标签字号：c:txPr/a:p/a:pPr/a:defRPr/@sz，单位百分之一磅 → 磅 */
-function axisFontSizeOf(axis: XmlNode): number | undefined {
-  const raw = attr(childOf(childOf(childOf(childOf(axis, 'txPr'), 'p'), 'pPr'), 'defRPr'), 'sz');
+/** `c:txPr/a:p/a:pPr/a:defRPr/@sz`（百分之一磅）→ 磅；坐标轴和 `c:dLbls` 用同一套文本属性 */
+function txPrFontSizeOf(node: XmlNode | undefined): number | undefined {
+  const raw = attr(childOf(childOf(childOf(childOf(node, 'txPr'), 'p'), 'pPr'), 'defRPr'), 'sz');
   if (!raw) return undefined;
   const size = Number.parseInt(raw, 10);
   return Number.isFinite(size) && size > 0 ? size / 100 : undefined;
