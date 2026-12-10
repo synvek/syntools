@@ -24,10 +24,11 @@ import type {
   TextBody,
   TextElement,
 } from '../model/types';
-import { elementDisplayNames, elementMarker, restoreElementNames } from './markers';
+import { elementDisplayNames, elementMarker, restoreElementNames, textBoxMarker } from './markers';
 import { pruneOrphanOverrides, reorderPresentationParts } from './opc';
 import { THEME_TYPE } from './templates';
 import { patchPartBackground, patchSlidePaint, type PptxExportDiagnostics } from './paintPatch';
+import { HYPERLINK_REL_TYPE, setRunHyperlinks } from './write';
 import {
   pictureFillMediaIds,
   planPictureFillMedia,
@@ -285,7 +286,10 @@ function textBaseOptions(
     h: toIn(element.height),
     rotate: element.rotation ?? 0,
     valign: VALIGN_MAP[body?.anchor ?? 'top'],
-    margin: [toPt(margins.top), toPt(margins.right), toPt(margins.bottom), toPt(margins.left)],
+    // pptxgenjs takes margins in points as [left, right, bottom, top] (it maps them onto
+    // lIns/rIns/bIns/tIns). Passing them top-first swapped the horizontal and vertical insets, so a
+    // half-inch left inset arrived as a top inset: the text hugged the left edge and dropped down.
+    margin: [toPt(margins.left), toPt(margins.right), toPt(margins.bottom), toPt(margins.top)],
     wrap: body?.wrap === false ? false : true,
     fit: body?.autoFit === 'autofit' ? 'shrink' : 'none',
   };
@@ -372,6 +376,8 @@ function addShapeElement(slide: PresSlide, element: ShapeElement, ctx: ExportCtx
         ? ALIGN_MAP[element.body.paragraphs[0].align]
         : undefined,
       isTextBox: true,
+      // 叠加文本框带自己的标记，后处理才能按元素重写它的 p:txBody（形状本体也用它自己的标记）
+      objectName: textBoxMarker(element.id),
     });
   }
 }
@@ -655,6 +661,10 @@ function defineMaster(pres: PptxPres, doc: SlideDoc): void {
   for (const element of master?.elements ?? []) {
     if (element.visible === false) continue;
     if (element.type === 'text') {
+      // 占位符里的文字是母版/版式的"提示语"（Title / Body），不是页面内容。把它当作普通文本框写进
+      // 版式，PowerPoint 会在**每一页**左上角画出这两个词（M5-2）。版式占位符的排版由页面元素自带的
+      // 格式决定，这里整块跳过。
+      if (element.placeholder) continue;
       // The master's text object accepts a single TextProps, so paragraphs are joined with newlines
       objects.push({
         text: {
@@ -896,6 +906,35 @@ export function fixChartXml(xml: string): string {
     .replace(MARKER_SERIES_BLOCK, (block) => reorderMarker(block));
 }
 
+/** The five text entities `escapeXml` writes, for values read back out of a rels part */
+function decodeXmlText(value: string): string {
+  return value
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+/**
+ * Run hyperlinks pptxgenjs already wrote into this part: URL → `rId`.
+ *
+ * The post-processor rebuilds every `p:txBody` from the model (`paintPatch`), and `write.ts` only
+ * writes `a:hlinkClick` when it knows the relationship id. pptxgenjs allocated one relationship per
+ * hyperlink URL, so the map is read back from the part's rels instead of adding a second, unreferenced
+ * relationship for the same URL.
+ */
+function runHyperlinksOf(relsXml: string): Map<string, string> | undefined {
+  const links = new Map<string, string>();
+  for (const tag of relsXml.match(/<Relationship\b[^>]*\/>/g) ?? []) {
+    if (!tag.includes(`Type="${HYPERLINK_REL_TYPE}"`)) continue;
+    const id = /\bId="([^"]+)"/.exec(tag)?.[1];
+    const target = /\bTarget="([^"]+)"/.exec(tag)?.[1];
+    if (id && target) links.set(decodeXmlText(target), id);
+  }
+  return links.size > 0 ? links : undefined;
+}
+
 async function postProcess(
   bytes: Uint8Array,
   doc: SlideDoc,
@@ -965,11 +1004,14 @@ async function postProcess(
         injectedMedia.push(...plan.media);
         mediaExtensions.push(...plan.extensions);
 
+        // 文本正文按模型重写时要复用 pptxgenjs 已建的 run 超链接关系（`write.ts` 靠这张表拿 rId）
+        setRunHyperlinks(runHyperlinksOf(relsXml));
         const paint = patchSlidePaint(
           next,
           background === slide.background ? slide : { ...slide, background },
           { relMap: plan.relMap },
         );
+        setRunHyperlinks(undefined);
         if (paint.failures.length > 0) {
           // 失败即保留 pptxgenjs 原样（绝不产出坏包），但要说出来，否则就是静默降级：
           // console 只用于排障，用户可见的提示走 diagnostics → `analyzeExport` 的 paintPatch 损失

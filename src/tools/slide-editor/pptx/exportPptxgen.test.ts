@@ -9,7 +9,7 @@ import {
   createTableElement,
   createTextElement,
 } from '../model/factory';
-import type { SlideDoc, TextElement } from '../model/types';
+import type { ShapeElement, SlideDoc, TextElement } from '../model/types';
 import { exportPptxPptxGen } from './exportPptxgen';
 import { importPptxFile } from './import';
 
@@ -246,6 +246,85 @@ describe('pptxgenjs 导出通道', () => {
       expect(paragraph.startsWith('<a:p><a:pPr') || paragraph.startsWith('<a:p><a:pPr/>')).toBe(
         true,
       );
+    }
+  });
+
+  it('M5-4: 一段多 run 仍是一个 a:p，baseline 写精确值（pptxgenjs 每个 run 写一个 a:pPr）', async () => {
+    const doc = createDoc('runs');
+    const text = createTextElement(doc, 'plain') as TextElement;
+    text.body = {
+      ...text.body,
+      paragraphs: [
+        {
+          align: 'left',
+          runs: [
+            { text: 'plain ' },
+            { text: 'bold', style: { bold: true } },
+            { text: '2', style: { size: 20, baseline: 30000 } },
+          ],
+        },
+      ],
+    };
+    doc.slides[0].elements = [text];
+    const { zip } = await zipped(doc);
+    const xml = (await zip.file('ppt/slides/slide1.xml')?.async('string')) ?? '';
+
+    const paragraphs = xml.match(/<a:p>[\s\S]*?<\/a:p>/g) ?? [];
+    expect(paragraphs).toHaveLength(1);
+    const paragraph = paragraphs[0] ?? '';
+    expect(paragraph.match(/<a:r>/g) ?? []).toHaveLength(3);
+    // 精确 baseline 不能被压成 superscript 预设
+    expect(paragraph).toContain('baseline="30000"');
+  });
+
+  it('M5-4: run 内的硬换行写成 a:br，不拆成多个段落', async () => {
+    const doc = createDoc('soft-break');
+    const text = createTextElement(doc, 'first\nsecond') as TextElement;
+    doc.slides[0].elements = [text];
+    const { zip } = await zipped(doc);
+    const xml = (await zip.file('ppt/slides/slide1.xml')?.async('string')) ?? '';
+
+    expect(xml.match(/<a:p>[\s\S]*?<\/a:p>/g) ?? []).toHaveLength(1);
+    expect(xml).toContain('<a:br>');
+    expect(xml).toContain('second');
+  });
+
+  it('M5-4: 形状文字按模型的 bodyPr 写（autofit 缩放、左 inset、垂直居中）', async () => {
+    const doc = createDoc('shape-text');
+    const shape = createShapeElement(doc, { kind: 'rect', prst: 'rect' }) as ShapeElement;
+    shape.body = {
+      paragraphs: [{ runs: [{ text: 'overflow' }] }],
+      autoFit: 'autofit',
+      fontScale: 0.75,
+      lineSpacingReduction: 0.1,
+      anchor: 'middle',
+      margins: { left: 48, top: 5, right: 10, bottom: 5 },
+    };
+    doc.slides[0].elements = [shape];
+    const { zip } = await zipped(doc);
+    const xml = (await zip.file('ppt/slides/slide1.xml')?.async('string')) ?? '';
+
+    expect(xml).toContain('<a:normAutofit fontScale="75000" lnSpcReduction="10000"/>');
+    // 48px = 457200 EMU 的左内边距；上下 5px
+    expect(xml).toContain('lIns="457200" tIns="47625"');
+    expect(xml).toContain('anchor="ctr"');
+  });
+
+  it('M5-2: 母版占位符的提示文字（Title / Body）不进版式，避免每页都被画出来', async () => {
+    const doc = createDoc('master-prompt');
+    const title = createTextElement(doc, 'Title') as TextElement;
+    title.placeholder = { kind: 'title' };
+    const body = createTextElement(doc, 'Body') as TextElement;
+    body.placeholder = { kind: 'body', index: '1' };
+    doc.masters[0].elements = [title, body];
+    doc.slides[0].elements = [createTextElement(doc, 'slide content') as TextElement];
+
+    const { zip } = await zipped(doc);
+    for (const name of Object.keys(zip.files)) {
+      if (!/^ppt\/(slideMasters|slideLayouts)\/[^/]+\.xml$/.test(name)) continue;
+      const xml = (await zip.file(name)?.async('string')) ?? '';
+      expect(xml).not.toContain('<a:t>Title</a:t>');
+      expect(xml).not.toContain('<a:t>Body</a:t>');
     }
   });
 

@@ -21,10 +21,31 @@ export function elementMarker(id: string): string {
   return `${ELEMENT_MARKER_PREFIX}${id}`;
 }
 
+/**
+ * Marker suffix for the text box the pptxgen channel draws *on top of* a shape.
+ *
+ * pptxgenjs shapes cannot carry rich paragraphs, so a shape with text becomes two objects: the shape
+ * itself (marker `syn:<id>`) and a separate text box. Without its own marker the text box would be
+ * anonymous ("Text 3") and post-processing could not address its `p:txBody`; the suffix keeps the
+ * ownership visible while `elementDisplayNames` maps it back to the same user name.
+ */
+export const TEXT_BOX_MARKER_SUFFIX = '#text';
+
+export function textBoxMarker(id: string): string {
+  return `${elementMarker(id)}${TEXT_BOX_MARKER_SUFFIX}`;
+}
+
 /** `undefined` when `name` is a real name (or missing) instead of a marker */
 export function elementIdFromMarker(name: string | undefined): string | undefined {
   if (!name || !name.startsWith(ELEMENT_MARKER_PREFIX)) return undefined;
   return name.slice(ELEMENT_MARKER_PREFIX.length) || undefined;
+}
+
+/** Marker value → the element id it belongs to (`syn:<id>#text` → `<id>`) */
+export function markerOwnerId(marker: string): string {
+  return marker.endsWith(TEXT_BOX_MARKER_SUFFIX)
+    ? marker.slice(0, -TEXT_BOX_MARKER_SUFFIX.length)
+    : marker;
 }
 
 /**
@@ -36,6 +57,8 @@ export function elementDisplayNames(doc: SlideDoc): Map<string, string> {
   const walk = (elements: SlideElement[]): void => {
     for (const element of elements) {
       names.set(element.id, element.name ?? '');
+      // 形状的叠加文本框是同一元素的两个对象，导出后共用元素名
+      names.set(`${element.id}${TEXT_BOX_MARKER_SUFFIX}`, element.name ?? '');
       if (element.type === 'group') walk(element.children);
     }
   };

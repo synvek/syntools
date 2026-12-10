@@ -21,16 +21,18 @@ import type {
   Slide,
   SlideBackground,
   SlideElement,
+  TextBody,
   TextElement,
   TextVert,
 } from '../model/types';
-import { elementIdFromMarker } from './markers';
+import { elementIdFromMarker, markerOwnerId } from './markers';
 import {
   imageBlipFillXml,
   imageFramePaintXml,
   imageOutlinePaintXml,
   slideBackgroundPaintXml,
   spPrPaintXml,
+  textBodyXml,
 } from './write';
 
 export interface PaintPatchFailure {
@@ -200,6 +202,32 @@ export function setBodyVert(block: string, vert: TextVert): string {
   return block.slice(0, body.index) + patchedBody + block.slice(body.index + txBody.length);
 }
 
+/**
+ * Whether pptxgenjs would write a text body the model cannot survive (M5-4).
+ *
+ * pptxgenjs' text pipeline is per *run*, not per paragraph: `genXmlTextBody` writes a `<a:pPr>` for
+ * every text object inside a line, and the exporter's `splitMergedParagraphs` repair therefore turned
+ * each run of a paragraph into a paragraph of its own ("plain / bold / italic…" one style per line).
+ * It also flattens `baseline` to superscript/subscript presets, drops `fontScale`/`lnSpcReduction`
+ * from `a:normAutofit`, and turns a hard break into an extra paragraph. Every text element with
+ * content is rebuilt from the model with the same serializer the hand-written channel uses.
+ */
+export function needsTextBodyPatch(element: SlideElement): boolean {
+  if (element.type !== 'text' && element.type !== 'shape') return false;
+  return (element.body?.paragraphs.length ?? 0) > 0;
+}
+
+/** Replace a shape's whole `p:txBody` with the model's paragraphs/runs/bodyPr */
+export function replaceTextBody(block: string, body: TextBody): string {
+  const match = TEXT_BODY.exec(block);
+  if (!match) throw new Error('文本框缺少 p:txBody');
+  return (
+    block.slice(0, match.index) +
+    textBodyXml(body, 'p') +
+    block.slice(match.index + match[0].length)
+  );
+}
+
 /** `p:pic` blocks; `p:pic` never nests inside itself either */
 const PICTURE_BLOCK = /<p:pic>[\s\S]*?<\/p:pic>/g;
 const NVPICPR = /<p:nvPicPr>[\s\S]*?<\/p:nvPicPr>/;
@@ -320,11 +348,26 @@ export function patchSlidePaint(
     elementIdFromMarker(/<p:cNvPr[^>]*\bname="([^"]*)"/.exec(block)?.[1]);
 
   const next = xml.replace(SHAPE_BLOCK, (block) => {
-    const id = markedId(block);
-    if (!id) return block;
+    const marker = markedId(block);
+    if (!marker) return block;
 
+    // 形状的叠加文本框（`syn:<id>#text`）：坐标和形状本体都由 pptxgenjs 写好，这里只换文字
+    const id = markerOwnerId(marker);
     const element = byId.get(id);
     if (!element) return block;
+
+    if (marker !== id) {
+      if (element.type !== 'shape' || !element.body) return block;
+      try {
+        return replaceTextBody(block, element.body);
+      } catch (error) {
+        failures.push({
+          elementId: id,
+          reason: error instanceof Error ? error.message : String(error),
+        });
+        return block;
+      }
+    }
 
     let out = block;
     let touched = false;
@@ -343,6 +386,20 @@ export function patchSlidePaint(
       } else {
         try {
           out = repaintShapeBlock(out, element, options.relMap);
+          touched = true;
+        } catch (error) {
+          fail(error);
+        }
+      }
+    }
+
+    // M5-4：pptxgenjs 的文本是"每个 run 一个段落"的写法，整段按模型重写。
+    // 形状的文字在叠加文本框里（`syn:<id>#text`，见上面的分支），形状本体没有 p:txBody。
+    if (element.type === 'text' && needsTextBodyPatch(element)) {
+      const body = element.body;
+      if (body) {
+        try {
+          out = replaceTextBody(out, body);
           touched = true;
         } catch (error) {
           fail(error);

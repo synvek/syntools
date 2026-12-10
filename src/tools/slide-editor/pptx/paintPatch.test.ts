@@ -519,7 +519,7 @@ describe('竖排文本补丁（M3-3）', () => {
     );
   });
 
-  it('patchSlidePaint 按 marker 补 vert，非竖排文本框逐字节不动', () => {
+  it('patchSlidePaint 按 marker 补 vert，横排文本框不会被加上 vert', () => {
     const doc = createDoc('vert-patch');
     const vertical = textWithVert(doc, 'vert270');
     doc.slides[0].elements = [vertical];
@@ -531,10 +531,15 @@ describe('竖排文本补丁（M3-3）', () => {
     const xml = wrapSlide(textBlock(vertical.id) + plainBlock);
     const result = patchSlidePaint(xml, doc.slides[0]);
 
-    expect(result.patched).toBe(1);
+    // 两个文本框的正文都按模型重写（M5-4），所以都算被补过
+    expect(result.patched).toBe(2);
     expect(result.failures).toEqual([]);
-    expect(result.xml).toContain('<a:bodyPr wrap="square" vert="vert270">');
-    expect(result.xml).toContain(plainBlock);
+    expect(result.xml).toContain('vert="vert270"');
+    const plain = new RegExp(
+      `<p:sp>(?:(?!</p:sp>)[\\s\\S])*syn:${horizontal.id}[\\s\\S]*?</p:sp>`,
+    ).exec(result.xml)?.[0];
+    expect(plain).toContain('<a:t>plain</a:t>');
+    expect(plain).not.toContain('vert=');
   });
 
   it('占位符：p:ph 写进 p:nvPr，且与补漆同时命中只计一次', () => {
