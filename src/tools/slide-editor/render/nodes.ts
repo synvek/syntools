@@ -681,7 +681,36 @@ function createTableNode(element: TableElement): Konva.Group {
         );
       }
 
-      if (cell.text) {
+      if (cell.runs && cell.runs.length > 0) {
+        // 混排富文本（M6-1）：单元格级的 color/bold/size 作为缺省值补到没有显式样式的 run 上，
+        // 复用正文本的排版（换行、对齐、垂直居中、高亮、下划线都在那里实现）
+        const pad = 4;
+        const fallbackColor = cell.color ?? (isHeader ? spec.headerColor : spec.bodyColor);
+        // 不拿 cell.bold 兜底：它来自首 run，混排单元格里会把"第一个词加粗"扩散到整格（M6-1）
+        const fallbackBold = isHeader && spec.headerBold ? true : undefined;
+        const body: TextBody = {
+          paragraphs: [
+            {
+              runs: cell.runs.map((run) => ({
+                text: run.text,
+                style: {
+                  ...run.style,
+                  size: run.style?.size ?? cell.size ?? 14,
+                  color: run.style?.color ?? fallbackColor,
+                  bold: run.style?.bold ?? fallbackBold,
+                },
+              })),
+              align: cell.align ?? 'left',
+            },
+          ],
+          anchor: cell.valign ?? 'middle',
+          wrap: true,
+          margins: { left: pad, top: pad, right: pad, bottom: pad },
+        };
+        const nodes = createTextNodes(body, width, height);
+        nodes.position({ x, y });
+        group.add(nodes);
+      } else if (cell.text) {
         const pad = 4;
         const text = new Konva.Text({
           x: x + pad,

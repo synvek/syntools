@@ -165,15 +165,23 @@ export function setChartLabel(
   };
 }
 
+/** Office 主题强调色（accent1..6）：图表没有自定义配色时的默认顺序，画布与导出共用 */
+export const OFFICE_ACCENT_PALETTE = [
+  '#4472C4',
+  '#ED7D31',
+  '#A5A5A5',
+  '#FFC000',
+  '#5B9BD5',
+  '#70AD47',
+];
+
 /** Theme accent colors as the chart's default palette (matching the Office theme colors) */
 export function themePalette(colors: Record<string, string> | undefined): string[] {
   const keys = ['accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6'];
   const picked = keys
     .map((key) => colors?.[key] ?? '')
     .filter((value) => /^#[0-9a-fA-F]{6}$/.test(value));
-  return picked.length > 0
-    ? picked
-    : ['#4472C4', '#ED7D31', '#A5A5A5', '#FFC000', '#5B9BD5', '#70AD47'];
+  return picked.length > 0 ? picked : OFFICE_ACCENT_PALETTE;
 }
 
 export interface ChartAxisScale {

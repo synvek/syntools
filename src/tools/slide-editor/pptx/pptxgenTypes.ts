@@ -170,9 +170,12 @@ export interface PptxChartOptions {
   barGrouping?: string;
   chartColors?: PptxHexColor[];
   showLegend?: boolean;
+  legendPos?: 'b' | 'l' | 'r' | 't' | 'tr';
   showValue?: boolean;
   catGridLine?: PptxGridLine;
   valGridLine?: PptxGridLine;
+  catAxisLabelFontSize?: number;
+  valAxisLabelFontSize?: number;
   title?: string;
   /** Without this pptxgenjs silently drops `title` */
   showTitle?: boolean;

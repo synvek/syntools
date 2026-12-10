@@ -605,7 +605,8 @@ describe('表格表头 / 斑马纹（pptxgen 通道）', () => {
     expect(exported.ok).toBe(true);
     if (!exported.ok) return;
     const xml = await slideXmlOf(exported.value);
-    expect(xml).toContain('firstRow="0"');
+    // 属性缺省即 false：关掉表头时不写 firstRow，避免和 PowerPoint 自己的最小写法不一致
+    expect(xml).not.toContain('firstRow="1"');
     expect(xml).toContain('bandRow="1"');
 
     const back = await roundTripDefault(doc);
@@ -663,6 +664,26 @@ describe('图表标题', () => {
     expect(element.options?.legend).toBe(false);
     expect(element.options?.dataLabels).toBe(true);
     expect(element.options?.gridLines).toBe(false);
+  });
+
+  it('图例位置 / 分类轴网格线 / 坐标轴字号往返保持', async () => {
+    const doc = createDoc('chart-axis-options');
+    const chart = createChartElement(doc, 'line') as ChartElement;
+    chart.options = {
+      legend: true,
+      legendPosition: 'b',
+      gridLines: true,
+      catGridLines: false,
+      axisFontSize: 10,
+      dataLabels: false,
+    };
+    doc.slides[0].elements = [chart];
+
+    const back = await roundTripDefault(doc);
+    const element = back.slides[0].elements[0] as ChartElement;
+    expect(element.options?.legendPosition).toBe('b');
+    expect(element.options?.catGridLines).toBe(false);
+    expect(element.options?.axisFontSize).toBe(10);
   });
 
   it('系列颜色导入为 options.palette', async () => {

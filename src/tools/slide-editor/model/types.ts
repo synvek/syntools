@@ -369,6 +369,13 @@ export type TableCellBorders = Partial<Record<'top' | 'right' | 'bottom' | 'left
 
 export interface TableCell {
   text: string;
+  /**
+   * 富文本 run（导入时保留混排样式，例如"**Bold** then regular"）。
+   *
+   * `text` 是纯文本镜像，画布未识别 `runs` 的路径与文本编辑仍然改它；有 `runs` 时导出与渲染
+   * 以 `runs` 为准，编辑文字/整格样式会把 `runs` 清掉（见 `store.patchTableCell`）。
+   */
+  runs?: TextRun[];
   fill?: string;
   color?: string;
   bold?: boolean;
@@ -407,6 +414,17 @@ export interface TableElement extends ElementBase {
   borderColor?: string;
   /** 配色方案；缺省按 `office` 渲染与导出 */
   style?: TableStyleId;
+  /**
+   * 源文件的 `a:tblPr/a:tableStyleId`（PowerPoint 内置表样式 GUID）。
+   *
+   * - `undefined`：编辑器新建的表，导出时把 `style` 调色板烘焙成显式色值；
+   * - `null`：源文件没有引用表样式（走文档 `tableStyles.xml` 的默认样式）；
+   * - `'…'`：源文件的样式 GUID，原样写回。
+   *
+   * 后两种属于"继承样式"：只写单元格显式声明的填充/边框，字号缺省交给样式表，
+   * 否则烘焙出来的灰边框会盖掉样式自己的边框（M6-1）。
+   */
+  styleId?: string | null;
 }
 
 /**
@@ -443,13 +461,23 @@ export interface ChartSeries {
 /** Chart visual toggles; field names match pptxgenjs chart options so they pass through as-is */
 export interface ChartOptions {
   legend?: boolean;
+  /**
+   * 图例位置（DrawingML `c:legendPos`）。PowerPoint 的默认位置在右侧，画布一直画在下方，
+   * 所以缺省按 `b` 处理：两边必须一致，否则同一个图表在画布和 PowerPoint 里长得不一样。
+   */
+  legendPosition?: 'r' | 'l' | 't' | 'b';
   dataLabels?: boolean;
   /**
    * 数据标签位置（DrawingML `c:dLblPos`）：outEnd = 轴外侧（柱子上方）、ctr = 段内居中、
    * inEnd = 轴内侧顶端。缺省时按 PowerPoint 的默认取簇状 outEnd / 堆叠 ctr。
    */
   dataLabelPosition?: 'outEnd' | 'ctr' | 'inEnd';
+  /** 数值轴主网格线（水平线）；`c:valAx/c:majorGridlines` */
   gridLines?: boolean;
+  /** 分类轴主网格线（垂直线）；`c:catAx/c:majorGridlines`，PowerPoint 默认不开 */
+  catGridLines?: boolean;
+  /** 坐标轴标签字号（pt，取自 `c:catAx|c:valAx/c:txPr`）；缺省表示沿用主题默认，不写死 */
+  axisFontSize?: number;
   /** Custom palette (#RRGGBB); defaults to theme accent colors */
   palette?: string[];
 }

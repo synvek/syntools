@@ -844,6 +844,9 @@ function lineXml(element: LineElement): string {
  *
  * `a:tcPr` 的子元素顺序固定为 lnL → lnR → lnT → lnB，缺一个就少一条边；
  * 写 noFill 而不是省略，是因为省略表示"继承表格样式"，PowerPoint 会自己补一条线。
+ *
+ * 继承样式的表（`styleId` 有值）反过来：只写单元格显式声明的边，其余边整条省略 —— 否则烘焙出来的
+ * 灰边框会盖掉表样式自己的边框（宽度、颜色都不对，见 M6-1）。
  */
 function cellBordersXml(element: TableElement, cell: TableCell): string {
   const sides = [
@@ -852,8 +855,10 @@ function cellBordersXml(element: TableElement, cell: TableCell): string {
     ['a:lnT', 'top'],
     ['a:lnB', 'bottom'],
   ] as const;
+  const inherited = element.styleId !== undefined;
   return sides
     .map(([tag, side]) => {
+      if (inherited && !(side in (cell.borders ?? {}))) return '';
       const color = edgeColorOf(element, cell, side);
       if (!color) return `<${tag}><a:noFill/></${tag}>`;
       return `<${tag} w="12700" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:srgbClr val="${hexOf(color)}"/></a:solidFill><a:prstDash val="solid"/></${tag}>`;
@@ -866,11 +871,48 @@ function cellFillXml(fill: string | undefined): string {
   return fill ? `<a:solidFill><a:srgbClr val="${hexOf(fill)}"/></a:solidFill>` : '';
 }
 
-function tableXml(element: TableElement): string {
-  // Child order of nvGraphicFramePr: p:cNvPr → p:cNvGraphicFramePr → p:nvPr (a missing cNvPr makes parsers fail)
-  const id = shapeIdFor(element.id);
+/**
+ * 单元格正文。
+ *
+ * `runs` 优先（导入的混排富文本，例如一段里只有第一个词加粗）；否则按 `text` 拆行、套单元格级
+ * 样式。继承样式的表不补默认字号/字色/加粗 —— 那些由表样式给（Medium Style 2 的 18pt、表头白字），
+ * 写死反而会让 Page1 的 18pt 变成 12pt（M6-1）。
+ */
+function tableCellBody(element: TableElement, cell: TableCell, rowIndex: number): TextBody {
+  const bake = element.styleId === undefined;
+  const spec = tableStyleOf(element.style);
+  const isHeader = bake && Boolean(element.headerRow) && rowIndex === 0;
+  const base: RunStyle = bake
+    ? {
+        size: cell.size,
+        bold: cell.bold ?? (isHeader ? spec.headerBold : undefined),
+        color: cell.color ?? (isHeader ? spec.headerColor : spec.bodyColor),
+      }
+    : { size: cell.size, bold: cell.bold, color: cell.color };
+  const paragraphs: Paragraph[] =
+    cell.runs && cell.runs.length > 0
+      ? [{ runs: cell.runs, align: cell.align }]
+      : cell.text.split('\n').map((line) => ({
+          runs: [{ text: line, style: base }],
+          align: cell.align,
+        }));
+  return {
+    paragraphs,
+    anchor: cell.valign,
+    wrap: true,
+    autoFit: 'none',
+    margins: { left: 5, top: 3, right: 5, bottom: 3 },
+  };
+}
+
+/**
+ * `<a:tbl>` 本体（两种通道共用：手写通道直接拼进 graphicFrame，pptxgen 通道在后处理里替换
+ * pptxgenjs 写的那一份 —— 它给每格写死 12pt，还不认逐边边框）。
+ */
+export function tableBodyXml(element: TableElement): string {
   const rows = element.rows;
   const tableStyle = tableStyleOf(element.style);
+  const inherited = element.styleId !== undefined;
   // CT_Table order: a:tblPr → a:tblGrid(a:gridCol*) → a:tr*
   const gridCols = `<a:tblGrid>${element.colWidths
     .map((width) => `<a:gridCol w="${pxToEmu(width)}"/>`)
@@ -885,23 +927,6 @@ function tableXml(element: TableElement): string {
             const mergeAttr = cell.coveredBy === 'v' ? 'vMerge="1"' : 'hMerge="1"';
             return `<a:tc ${mergeAttr}><a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody><a:tcPr/></a:tc>`;
           }
-          const style = {
-            size: cell.size,
-            bold: cell.bold,
-            color: cell.color,
-          } as RunStyle;
-          // Multi-line cell text: the importer joins the cell's paragraphs with "\n", so a line break
-          // has to go back out as its own paragraph (it used to be flattened into one run)
-          const body: TextBody = {
-            paragraphs: cell.text.split('\n').map((line) => ({
-              runs: [{ text: line, style }],
-              align: cell.align,
-            })),
-            anchor: cell.valign,
-            wrap: true,
-            autoFit: 'none',
-            margins: { left: 5, top: 3, right: 5, bottom: 3 },
-          };
           // gridSpan / rowSpan are attributes of a:tc itself (not of tcPr) —
           // they used to be written on tcPr, so PowerPoint ignored the merge and it was lost on round-trip
           const tcAttrs = [
@@ -914,34 +939,48 @@ function tableXml(element: TableElement): string {
             `anchor="${cell.valign === 'top' ? 't' : cell.valign === 'bottom' ? 'b' : 'ctr'}"`,
             'marL="68580" marR="68580" marT="34290" marB="34290"',
           ].join(' ');
-          // 样式底色烘焙成显式 fill：pptx 里不引用主题表样式，缺了这一步 PowerPoint 会画成白底
+          // 样式底色只在"自建表"里烘焙；继承样式的表让 PowerPoint 自己按样式着色
           const isHeader = Boolean(element.headerRow) && rowIndex === 0;
           const isBanded = Boolean(element.bandRow) && rowIndex % 2 === 1;
-          const fill =
-            cell.fill ??
-            (isHeader
-              ? tableStyle.headerFill
-              : isBanded
-                ? tableStyle.bandFill
-                : tableStyle.bodyFill);
+          const fill = inherited
+            ? cell.fill
+            : (cell.fill ??
+              (isHeader
+                ? tableStyle.headerFill
+                : isBanded
+                  ? tableStyle.bandFill
+                  : tableStyle.bodyFill));
           // a:tcPr child order is fixed: lnL → lnR → lnT → lnB → fill properties. The cell fill used
           // to be dropped entirely, so every shaded cell turned transparent when exporting
           const tcPr = `<a:tcPr ${tcPrAttrs}>${cellBordersXml(element, cell)}${cellFillXml(fill)}</a:tcPr>`;
-          return `<a:tc${tcAttrs ? ` ${tcAttrs}` : ''}>${textBodyXml(body, 'a')}${tcPr}</a:tc>`;
+          return `<a:tc${tcAttrs ? ` ${tcAttrs}` : ''}>${textBodyXml(tableCellBody(element, cell, rowIndex), 'a')}${tcPr}</a:tc>`;
         })
         .join('');
       return `<a:tr h="${pxToEmu(height)}">${cells}</a:tr>`;
     })
     .join('');
+  // Write header/banding from the element's own settings instead of hardcoding (otherwise imported table styles get overwritten);
+  // a:tableStyleId 原样保留，内置表样式的表头填充/白字/边框宽度只能靠它
+  const tblPrAttrs = `${element.headerRow ? ' firstRow="1"' : ''}${element.bandRow ? ' bandRow="1"' : ''}`;
+  const styleIdXml =
+    typeof element.styleId === 'string' && element.styleId
+      ? `<a:tableStyleId>${escapeXml(element.styleId)}</a:tableStyleId>`
+      : '';
+  const tblPr = styleIdXml
+    ? `<a:tblPr${tblPrAttrs}>${styleIdXml}</a:tblPr>`
+    : `<a:tblPr${tblPrAttrs}/>`;
+  return `<a:tbl>${tblPr}${gridCols}${rowsXml}</a:tbl>`;
+}
+
+function tableXml(element: TableElement): string {
+  // Child order of nvGraphicFramePr: p:cNvPr → p:cNvGraphicFramePr → p:nvPr (a missing cNvPr makes parsers fail)
+  const id = shapeIdFor(element.id);
   const graphicFrame = [
     '<p:graphicFrame>',
     `<p:nvGraphicFramePr>${cNvPrXml(element.id, id, element.name ?? `Table ${id}`)}${cNvHolder('cNvGraphicFramePr', locksXml('graphicFrameLocks', element.locked, 'noGrp="1"'))}<p:nvPr/></p:nvGraphicFramePr>`,
     xfrmXml(element, 'p:xfrm'),
     '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">',
-    // Write header/banding from the element's own settings instead of hardcoding (otherwise imported table styles get overwritten)
-    `<a:tbl><a:tblPr${element.headerRow ? ' firstRow="1"' : ''}${
-      element.bandRow ? ' bandRow="1"' : ''
-    }/>${gridCols}${rowsXml}</a:tbl>`,
+    tableBodyXml(element),
     '</a:graphicData></a:graphic>',
     '</p:graphicFrame>',
   ].join('');

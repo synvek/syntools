@@ -73,8 +73,13 @@ export async function buildChartParts(sources: readonly ChartPartSource[]): Prom
         : undefined;
       // A chart part without its workbook is unusable (PowerPoint reports "chart data missing")
       if (!xml || !workbook) return [];
-      // Same schema repairs the pptxgen channel applies (missing c:grouping, extra c:axId, ser order)
-      parts.push({ id: sources[index].id, xml: fixChartXml(xml), workbook });
+      // Same schema repairs the pptxgen channel applies (missing c:grouping, extra c:axId, ser order),
+      // plus the model-dependent restores (默认配色 / 轴字号) that keep the source look
+      parts.push({
+        id: sources[index].id,
+        xml: fixChartXml(xml, sources[index].element),
+        workbook,
+      });
     }
     return parts;
   } catch {

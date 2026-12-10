@@ -1707,9 +1707,20 @@ export const useSlideStore = create<SlideState>((set, get) => ({
     );
     if (!target || target.type !== 'table') return;
     if (!target.rows[row]?.[col]) return;
+    // 富文本 run 会被新的纯文本/整格样式覆盖：不清掉的话面板里改字号/加粗看起来"没反应"
+    const staleRuns =
+      patch.runs === undefined &&
+      (patch.text !== undefined ||
+        patch.bold !== undefined ||
+        patch.color !== undefined ||
+        patch.size !== undefined);
     const rows = target.rows.map((cells, rowIndex) =>
       rowIndex === row
-        ? cells.map((cell, colIndex) => (colIndex === col ? { ...cell, ...patch } : cell))
+        ? cells.map((cell, colIndex) =>
+            colIndex === col
+              ? { ...cell, ...patch, ...(staleRuns ? { runs: undefined } : {}) }
+              : cell,
+          )
         : cells,
     );
     const patches = new Map<string, Partial<SlideElement>>();
@@ -1732,6 +1743,8 @@ export const useSlideStore = create<SlideState>((set, get) => ({
         target.id,
         {
           style: next.style,
+          // 换了画布调色板就不再"继承源文件表样式"：否则导出仍按 GUID 写，面板里选的颜色看起来没生效
+          styleId: undefined,
           headerRow: next.headerRow,
           bandRow: next.bandRow,
           borderColor: next.borderColor,

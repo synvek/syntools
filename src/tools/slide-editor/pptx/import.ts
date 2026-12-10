@@ -35,6 +35,7 @@ import type {
   TextAlign,
   TextBody,
   TextElement,
+  TextRun,
   TextVert,
   VAlign,
 } from '../model/types';
@@ -1056,6 +1057,62 @@ function cellBordersOf(tcPr: XmlNode | undefined, palette: Palette): TableCellBo
   return found ? borders : undefined;
 }
 
+/** RunStyle 只比较模型认识的键，属性顺序不影响结果 */
+const RUN_STYLE_KEYS = [
+  'bold',
+  'italic',
+  'underline',
+  'strike',
+  'size',
+  'font',
+  'color',
+  'spacing',
+  'baseline',
+  'highlight',
+  'hyperlink',
+] as const;
+
+function sameRunStyle(a: RunStyle | undefined, b: RunStyle | undefined): boolean {
+  return RUN_STYLE_KEYS.every((key) => (a?.[key] ?? undefined) === (b?.[key] ?? undefined));
+}
+
+/** 单元格标量字段（text/color/bold/size）表达不了的字符样式 */
+function needsCellRuns(style: RunStyle | undefined): boolean {
+  return Boolean(
+    style &&
+    (style.italic ||
+      style.underline ||
+      style.strike ||
+      style.font ||
+      style.baseline ||
+      style.highlight ||
+      style.spacing ||
+      style.hyperlink),
+  );
+}
+
+/**
+ * 表格单元格的富文本 run（M6-1）。
+ *
+ * 只有"一个单元格里混排"或"带单元格级字段表达不了的样式（斜体/下划线/字体/上下标/高亮…）"才写
+ * `runs`；普通单元格继续只存 `text` + `size/color/bold`，避免每张导入表都多一份重复数据。
+ */
+function richCellRuns(body: TextBody | undefined): TextRun[] | undefined {
+  if (!body || body.paragraphs.length === 0) return undefined;
+  const runs: TextRun[] = [];
+  body.paragraphs.forEach((paragraph, index) => {
+    if (index > 0) runs.push({ text: '\n' });
+    for (const run of paragraph.runs) {
+      runs.push(run.style ? { text: run.text, style: { ...run.style } } : { text: run.text });
+    }
+  });
+  if (runs.length === 0) return undefined;
+  const first = runs.find((run) => run.text !== '\n')?.style;
+  const uniform = runs.every((run) => run.text === '\n' || sameRunStyle(run.style, first));
+  const representable = runs.every((run) => !needsCellRuns(run.style));
+  return uniform && representable ? undefined : runs;
+}
+
 function parseTableCells(
   node: XmlNode,
   palette: Palette,
@@ -1071,8 +1128,11 @@ function parseTableCells(
       const text = body?.paragraphs.map((p) => p.runs.map((r) => r.text).join('')).join('\n') ?? '';
       const fill = fillFromParsed(parseShapeFill(tcPr, palette));
       const style = body?.paragraphs[0]?.runs[0]?.style;
+      // 混排样式（M6-1）：pptxgenjs/手写通道都按 runs 写回，画布也逐 run 排布
+      const runs = richCellRuns(body);
       row.push({
         text,
+        ...(runs ? { runs } : {}),
         fill: fill && fill.type === 'solid' ? fill.color : undefined,
         color: style?.color,
         bold: style?.bold,
@@ -1125,6 +1185,11 @@ function parseTable(
   const rowHeights = childrenNamed(node, 'tr').map(
     (tr) => emuPx(numAttr(tr, 'h')) || Math.round(rectHeight / Math.max(1, rows.length)),
   );
+  // a:tblPr/a:tableStyleId 决定内置表样式（表头填充/白字/边框宽度都由它给）。
+  // 之前整块丢掉，导出就退回灰边框+黑字；现在原样保留，写回时按"继承样式"处理（M6-1）
+  const styleIdNode = childOf(tblPr, 'tableStyleId');
+  const sourceStyleId = styleIdNode ? textOf(styleIdNode).trim() : '';
+  const borderColor = tableBorderColorOf(node, palette);
   const element: TableElement = {
     id: nextId(ctx, 'el'),
     type: 'table',
@@ -1137,8 +1202,10 @@ function parseTable(
     // firstRow / bandRow on a:tblPr decide header and banding; they used to be dropped, changing the look after import
     headerRow: tblPr ? boolAttr(tblPr, 'firstRow') : true,
     bandRow: tblPr ? boolAttr(tblPr, 'bandRow') : false,
-    // Previously hardcoded: an imported table lost its border colour and re-exported gray
-    borderColor: tableBorderColorOf(node, palette) ?? '#BFBFBF',
+    // 只有源文件真的写了边框色才记下来；`undefined` 表示"没有显式边框"，交给表样式
+    ...(borderColor ? { borderColor } : {}),
+    // null = 源文件没引用样式（沿用 ppt/tableStyles.xml 的默认样式），导出时也按继承写
+    styleId: sourceStyleId || null,
   };
   return element;
 }
@@ -1318,6 +1385,23 @@ function chartOptionsOf(chart: XmlNode | undefined, palette: Palette): ChartOpti
   const gridLines = childrenNamed(plotArea, 'valAx').some(
     (axis) => childOf(axis, 'majorGridlines') !== undefined,
   );
+  // 分类轴的竖线是独立开关：PowerPoint 默认不画，但它是显式的 c:catAx/c:majorGridlines
+  const catGridLines = childrenNamed(plotArea, 'catAx').some(
+    (axis) => childOf(axis, 'majorGridlines') !== undefined,
+  );
+  // c:legendPos：缺省时 PowerPoint 用右侧，画布用下方，所以只有源里写明才记录，导出时再显式写回
+  const legendPos = attr(childOf(childOf(chart, 'legend'), 'legendPos'), 'val');
+  const legendPosition =
+    legendPos === 'b' || legendPos === 'l' || legendPos === 't' || legendPos === 'r'
+      ? legendPos
+      : legendPos === 'tr'
+        ? 'r'
+        : undefined;
+  // 坐标轴字号只认显式的 defRPr/@sz（百分之一磅）；没有就保持 undefined，导出时也不写死，
+  // 让 PowerPoint 用主题默认值 —— 写死 12pt 曾让导入的 18pt 轴标签变小（M6-1）
+  const axisSize = [...childrenNamed(plotArea, 'catAx'), ...childrenNamed(plotArea, 'valAx')]
+    .map((axis) => axisFontSizeOf(axis))
+    .find((size): size is number => size !== undefined);
   // Series colours live on c:ser/c:spPr; keeping them makes an imported chart match the source
   // instead of snapping back to the theme palette
   const colors = childrenNamed(plotNode, 'ser')
@@ -1327,9 +1411,20 @@ function chartOptionsOf(chart: XmlNode | undefined, palette: Palette): ChartOpti
     legend,
     dataLabels,
     gridLines,
+    catGridLines,
+    ...(legendPosition ? { legendPosition } : {}),
     ...(dataLabelPosition ? { dataLabelPosition } : {}),
+    ...(axisSize !== undefined ? { axisFontSize: axisSize } : {}),
     ...(colors.length > 0 ? { palette: colors } : {}),
   };
+}
+
+/** 轴标签字号：c:txPr/a:p/a:pPr/a:defRPr/@sz，单位百分之一磅 → 磅 */
+function axisFontSizeOf(axis: XmlNode): number | undefined {
+  const raw = attr(childOf(childOf(childOf(childOf(axis, 'txPr'), 'p'), 'pPr'), 'defRPr'), 'sz');
+  if (!raw) return undefined;
+  const size = Number.parseInt(raw, 10);
+  return Number.isFinite(size) && size > 0 ? size / 100 : undefined;
 }
 
 /** Read a chart part → the data part of a ChartElement; returns null when no data can be parsed */

@@ -476,6 +476,8 @@ function addTableElement(slide: PresSlide, element: TableElement): void {
     rowH: element.rowHeights.map(toIn),
     border: { type: 'solid', color: hex(element.borderColor) ?? 'BFBFBF', pt: 1 },
     autoPage: false,
+    // 后处理按这个 marker 找到 graphicFrame，用模型重写 <a:tbl>（字号/逐边边框/富文本）
+    objectName: elementMarker(element.id),
   };
   if (rows.length > 0) slide.addTable(rows, options);
 }
@@ -507,11 +509,20 @@ export function addChartElement(slide: PresSlide, element: ChartElement): void {
     w: toIn(element.width),
     h: toIn(element.height),
     showLegend: element.options?.legend ?? true,
+    // pptxgenjs 默认把图例写在右侧，画布写在下侧；两边必须一致，所以总是显式给出位置
+    legendPos: element.options?.legendPosition ?? 'b',
     showValue: element.options?.dataLabels ?? false,
-    catGridLine: element.options?.gridLines === false ? { style: 'none' } : {},
+    // 画布只画水平网格线（数值轴），分类轴竖线默认关闭；pptxgenjs 两个轴都开
+    catGridLine: element.options?.catGridLines ? {} : { style: 'none' },
     valGridLine: element.options?.gridLines === false ? { style: 'none' } : {},
   };
+  if (element.options?.axisFontSize !== undefined) {
+    options.catAxisLabelFontSize = element.options.axisFontSize;
+    options.valAxisLabelFontSize = element.options.axisFontSize;
+  }
   if (barGrouping) options.barGrouping = barGrouping;
+  // 只有自定义配色才写 c:ser/c:spPr；没有时把 pptxgenjs 自带的 Office 2007 默认色（第一色 C0504D
+  // 暗红）删掉，让 PowerPoint 按主题 accent 依次取色，和源文件、画布保持一致（M6-2）
   if (element.options?.palette?.length) {
     options.chartColors = element.options.palette
       .map((color) => hex(color))
@@ -798,6 +809,29 @@ function tableFlagsBySlide(doc: SlideDoc): { header: boolean; band: boolean }[][
 }
 
 /**
+ * 图表元素，按 `addChart` 的真实调用顺序（每页先版式元素、再页内元素，组内展开）。
+ * 没有序列的图表不会生成 chart 部件，必须排除，否则后面的图表会错位拿到前一个的模型。
+ */
+function chartsInOrder(doc: SlideDoc): ChartElement[] {
+  const charts: ChartElement[] = [];
+  const walk = (elements: SlideElement[]): void => {
+    for (const element of elements) {
+      if (element.visible === false) continue;
+      if (element.type === 'chart' && element.series.length > 0) {
+        charts.push(element);
+      } else if (element.type === 'group') {
+        walk(element.children);
+      }
+    }
+  };
+  for (const slide of doc.slides) {
+    walk(doc.layouts.find((layout) => layout.id === slide.layoutId)?.elements ?? []);
+    walk(slide.elements);
+  }
+  return charts;
+}
+
+/**
  * 折线图 / 面积图补 `<c:grouping>`。
  *
  * pptxgenjs 3.12 只在 bar/area-stacked 分支里写 grouping，`CT_LineChart` / `CT_AreaChart` 中它是
@@ -892,11 +926,22 @@ function fixPlotAxisRefs(xml: string): string {
  * pptxgenjs 3.12 的图表部件修补：补 `c:grouping`、删多余 `c:axId`、清掉 `c:valAx` 里的分类轴元素、
  * 修 line/area/radar 的序列结构。
  *
+ * 传了模型元素时再做两件"还原源文件"的事：
+ * - 模型没有自定义配色 → 删掉 pptxgenjs 写死的 `c:ser/c:spPr`（它的默认色是 Office 2007 的暗红，
+ *   和主题 accent1 不一致），让 PowerPoint 按主题取色；
+ * - 模型没有记录轴字号 → 删掉坐标轴的 `c:txPr`，让 PowerPoint 用主题默认字号，而不是 pptxgenjs
+ *   写死的 12pt。
+ *
  * 手写通道复用同一份修补（`chartParts.ts`），否则并入的图表部件会合不上 `dml-chart.xsd`。
  */
-export function fixChartXml(xml: string): string {
+export function fixChartXml(xml: string, element?: ChartElement): string {
+  let fixed = xml;
+  if (element) {
+    if (!element.options?.palette?.length) fixed = stripSeriesColors(fixed);
+    if (element.options?.axisFontSize === undefined) fixed = stripAxisTextSize(fixed);
+  }
   const grouped = fixPlotAxisRefs(
-    xml.replace(MISSING_CHART_GROUPING, (match) => `${match}<c:grouping val="standard"/>`),
+    fixed.replace(MISSING_CHART_GROUPING, (match) => `${match}<c:grouping val="standard"/>`),
   );
   const axes = grouped.replace(VALUE_AXIS_BLOCK, (block) =>
     block.replace(CATEGORY_ONLY_AXIS_ELEMENTS, ''),
@@ -904,6 +949,31 @@ export function fixChartXml(xml: string): string {
   return axes
     .replace(INVERT_SERIES_BLOCK, (block) => stripInvertIfNegative(block))
     .replace(MARKER_SERIES_BLOCK, (block) => reorderMarker(block));
+}
+
+/**
+ * 序列自带的 `<c:spPr>`（以及 c:marker 里的同名节点，折线图把线色和标记色都写在这里）。
+ * 模型没有记录配色时整块删掉，PowerPoint 才会按主题 accent 取色。
+ */
+const SERIES_CAPTURE = /<c:ser>([\s\S]*?)<\/c:ser>/g;
+const SHAPE_PROPERTIES = /<c:spPr>[\s\S]*?<\/c:spPr>/g;
+
+function stripSeriesColors(xml: string): string {
+  return xml.replace(SERIES_CAPTURE, (_match, inner: string) => {
+    const stripped = inner.replace(SHAPE_PROPERTIES, '');
+    return stripped === inner ? _match : `<c:ser>${stripped}</c:ser>`;
+  });
+}
+
+const AXIS_BLOCK = /<c:(catAx|valAx)>([\s\S]*?)<\/c:\1>/g;
+const AXIS_TEXT_PROPERTIES = /<c:txPr>[\s\S]*?<\/c:txPr>/;
+
+/** 坐标轴字号来自 c:txPr/a:p/a:pPr/a:defRPr/@sz；整块删掉即恢复主题默认 */
+function stripAxisTextSize(xml: string): string {
+  return xml.replace(AXIS_BLOCK, (match, tag: string, inner: string) => {
+    const stripped = inner.replace(AXIS_TEXT_PROPERTIES, '');
+    return stripped === inner ? match : `<c:${tag}>${stripped}</c:${tag}>`;
+  });
 }
 
 /** The five text entities `escapeXml` writes, for values read back out of a rels part */
@@ -1064,12 +1134,20 @@ async function postProcess(
       changed = true;
     }
   }
-  for (const name of Object.keys(zip.files)) {
-    if (!/^ppt\/charts\/[^/]+\.xml$/.test(name)) continue;
+  // pptxgenjs 给图表部件按 addChart 调用顺序编号，跨演示文稿还会接着上一个计数器；
+  // 按编号排序后与文档里的图表元素一一对应，图表修补才能拿到各自模型（配色 / 轴字号）
+  const chartNames = Object.keys(zip.files)
+    .filter((name) => /^ppt\/charts\/chart\d+\.xml$/.test(name))
+    .sort(
+      (left, right) =>
+        Number(/(\d+)\.xml$/.exec(left)?.[1]) - Number(/(\d+)\.xml$/.exec(right)?.[1]),
+    );
+  const chartElements = chartsInOrder(doc);
+  for (const [index, name] of chartNames.entries()) {
     const entry = zip.file(name);
     if (!entry) continue;
     const xml = await entry.async('string');
-    const next = fixChartXml(xml);
+    const next = fixChartXml(xml, chartElements[index]);
     if (next === xml) continue;
     zip.file(name, next);
     changed = true;

@@ -21,6 +21,7 @@ import type {
   Slide,
   SlideBackground,
   SlideElement,
+  TableElement,
   TextBody,
   TextElement,
   TextVert,
@@ -32,6 +33,7 @@ import {
   imageOutlinePaintXml,
   slideBackgroundPaintXml,
   spPrPaintXml,
+  tableBodyXml,
   textBodyXml,
 } from './write';
 
@@ -231,6 +233,26 @@ export function replaceTextBody(block: string, body: TextBody): string {
 /** `p:pic` blocks; `p:pic` never nests inside itself either */
 const PICTURE_BLOCK = /<p:pic>[\s\S]*?<\/p:pic>/g;
 const NVPICPR = /<p:nvPicPr>[\s\S]*?<\/p:nvPicPr>/;
+
+/** `p:graphicFrame` blocks (tables and charts); they never nest */
+const GRAPHIC_FRAME_BLOCK = /<p:graphicFrame>[\s\S]*?<\/p:graphicFrame>/g;
+const TABLE_BLOCK = /<a:tbl>[\s\S]*?<\/a:tbl>/;
+
+/**
+ * 用模型重写表格内容（M6-1）。
+ *
+ * pptxgenjs 的 `addTable` 给每个单元格写死 `sz="1200"`（源文件的 18pt 变 12pt）、只认整表一个边框色
+ * （逐边 noFill 丢失）、单元格文字只能是一条字符串（一段里混排的加粗会整格变粗）。表格骨架
+ * （graphicFrame 的位置/尺寸/名称）仍由 pptxgenjs 生成，只把 `<a:tbl>` 换成 `write.ts` 的序列化结果，
+ * 与手写通道共用同一份实现。
+ */
+export function replaceTableBody(block: string, element: TableElement): string {
+  const match = TABLE_BLOCK.exec(block);
+  if (!match) throw new Error('graphicFrame 缺少 a:tbl');
+  return (
+    block.slice(0, match.index) + tableBodyXml(element) + block.slice(match.index + match[0].length)
+  );
+}
 
 /** `p:sp` needs `p:cNvSpPr` where `p:pic` has `p:cNvPicPr`; the `p:cNvPr` (id/name/descr/hlink) is kept */
 function nvSpPrFromPicture(nvPicPr: string): string {
@@ -453,8 +475,26 @@ export function patchSlidePaint(
     }
   });
 
+  const withTables = withPictures.replace(GRAPHIC_FRAME_BLOCK, (block) => {
+    const marker = markedId(block);
+    if (!marker) return block;
+    const id = markerOwnerId(marker);
+    const element = byId.get(id);
+    if (!element || element.type !== 'table') return block;
+    try {
+      patched += 1;
+      return replaceTableBody(block, element);
+    } catch (error) {
+      failures.push({
+        elementId: id,
+        reason: error instanceof Error ? error.message : String(error),
+      });
+      return block;
+    }
+  });
+
   return {
-    xml: patchBackground(withPictures, slide.background, options, failures),
+    xml: patchBackground(withTables, slide.background, options, failures),
     patched,
     failures,
   };
