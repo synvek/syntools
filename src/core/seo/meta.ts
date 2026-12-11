@@ -12,7 +12,15 @@ import {
   withLangPrefix,
   type Lang,
 } from '@/core/i18n';
-import { pageTitle, seoLangOf, staticPageSeo, toolDescriptionSuffix } from '@/core/seo/copy';
+import {
+  pageTitle,
+  seoLangOf,
+  SITE_DESCRIPTION,
+  SITE_TITLE,
+  toolDescriptionSuffix,
+  type PageSeo,
+  type SeoLang,
+} from '@/core/seo/copy';
 import { toolMap } from '@/core/registry';
 
 /**
@@ -71,11 +79,17 @@ function absoluteUrl(path: string): string {
   return new URL(path.replace(/^\//, ''), new URL(base, window.location.origin)).href;
 }
 
-/** Resolve title and description for the current path; null means the path is unknown */
+/**
+ * Resolve title and description for the current path; null means the path is unknown.
+ *
+ * `staticSeo` is optional so the static-page copy table can live in a lazy chunk: callers that have not
+ * loaded it simply get `null` for those paths and keep the prerendered head.
+ */
 export function resolvePageSeo(
   pathname: string,
   lang: Lang,
   t: (key: string) => string,
+  staticSeo?: StaticSeoLookup,
 ): { title: string; description: string } | null {
   const bare = stripLangPrefix(pathname);
   const seoLang = seoLangOf(lang);
@@ -97,10 +111,21 @@ export function resolvePageSeo(
     };
   }
 
-  const seo = staticPageSeo(bare, seoLang);
+  // 首页的标题/描述只有一句话，留在首屏包里；静态页的整张文案表由调用方动态提供（见 useDocumentMeta）
+  if (bare === '/') {
+    return { title: SITE_TITLE[seoLang], description: SITE_DESCRIPTION[seoLang] };
+  }
+
+  const seo = staticSeo?.(bare, seoLang);
   if (!seo) return null;
   return { title: pageTitle(seo.title, seoLang), description: seo.description };
 }
+
+/** 静态页路径（下载/定价/安全/隐私/关于）；只有这些路径才值得为 SEO 文案单独拉一个 chunk */
+const STATIC_PAGE_PATH = /^\/(?:download|pricing|security|privacy|about)\/?$/;
+
+/** 静态页文案表的查找函数；不传表示"调用方没有加载这张表" */
+type StaticSeoLookup = (path: string, lang: SeoLang) => PageSeo | null;
 
 export function useDocumentMeta(): void {
   const { t, i18n } = useTranslation();
@@ -108,18 +133,34 @@ export function useDocumentMeta(): void {
   const lang = normalizeLang(i18n.resolvedLanguage ?? 'en') ?? 'en';
 
   useEffect(() => {
+    let cancelled = false;
     // 1) Document language: drives a11y, font choice and the browser translate prompt
     document.documentElement.lang = LANG_TAG[lang];
 
     // 2) Page-level title and description
-    const seo = resolvePageSeo(pathname, lang, t);
-    if (seo) {
+    const applySeo = (seo: { title: string; description: string }): void => {
       document.title = seo.title;
       upsertMeta('name', 'description', seo.description);
       upsertMeta('property', 'og:description', seo.description);
       upsertMeta('name', 'twitter:description', seo.description);
       upsertMeta('property', 'og:title', seo.title);
       upsertMeta('name', 'twitter:title', seo.title);
+    };
+    const bare = stripLangPrefix(pathname);
+    const seo = resolvePageSeo(pathname, lang, t);
+    if (seo) {
+      applySeo(seo);
+    } else {
+      // 静态页文案表在独立 chunk 里：只有真的走到这五个路径才拉取，首屏不为它付体积
+      if (STATIC_PAGE_PATH.test(bare)) {
+        const seoLang = seoLangOf(lang);
+        void import('@/core/seo/staticPages').then(({ staticPageSeo }) => {
+          if (cancelled) return;
+          const page = staticPageSeo(bare, seoLang);
+          if (page)
+            applySeo({ title: pageTitle(page.title, seoLang), description: page.description });
+        });
+      }
     }
 
     // 3) Locale declaration: og:locale must match the UI language or share cards label the wrong one
@@ -134,7 +175,6 @@ export function useDocumentMeta(): void {
     // 4) canonical points at **the tree of the current address**, not the UI language:
     //    `/pricing` is the English page; even with a Japanese UI, search engines still see English.
     //    Deriving it from the UI language would move the whole tree to `/zh/`, creating duplicate content.
-    const bare = stripLangPrefix(pathname);
     const canonicalPath = withLangPrefix(bare, routedLangFromPath(pathname));
     upsertLink('canonical', absoluteUrl(canonicalPath));
     upsertMeta('property', 'og:url', absoluteUrl(canonicalPath));
@@ -147,5 +187,8 @@ export function useDocumentMeta(): void {
       upsertAlternate(LANG_TAG[alt], absoluteUrl(withLangPrefix(bare, alt)));
     }
     upsertAlternate('x-default', absoluteUrl(withLangPrefix(bare, DEFAULT_ROUTED_LANG)));
+    return () => {
+      cancelled = true;
+    };
   }, [pathname, lang, t]);
 }

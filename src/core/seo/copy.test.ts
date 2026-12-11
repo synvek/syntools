@@ -4,13 +4,12 @@ import {
   SERVER_TOOL_DESCRIPTION_SUFFIX,
   SITE_DESCRIPTION,
   SITE_TITLE,
-  STATIC_PAGE_SEO,
   TOOL_DESCRIPTION_SUFFIX,
   pageTitle,
   seoLangOf,
-  staticPageSeo,
   toolDescriptionSuffix,
 } from '@/core/seo/copy';
+import { STATIC_PAGE_SEO, staticPageSeo } from '@/core/seo/staticPages';
 import { SHELL_TEXT, STATIC_PAGE_SECTIONS } from '@/core/seo/sections';
 
 const PATHS = ['/download/', '/pricing/', '/security/', '/privacy/', '/about/'] as const;

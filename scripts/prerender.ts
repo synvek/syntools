@@ -284,10 +284,14 @@ interface LocaleShell {
 interface SeoCopyModule {
   SITE_TITLE: Record<LocaleCode, string>;
   SITE_DESCRIPTION: Record<LocaleCode, string>;
-  STATIC_PAGE_SEO: Record<LocaleCode, Record<string, { title: string; description: string }>>;
   pageTitle: (title: string | null | undefined, lang: LocaleCode) => string;
   /** Client-only vs server-backed description suffix (shared with the runtime head sync) */
   toolDescriptionSuffix: (mode: PrerenderTool['mode'], lang: LocaleCode) => string;
+}
+
+/** Static-page SEO copy, split out of the runtime entry chunk (matches src/core/seo/staticPages.ts) */
+interface StaticSeoModule {
+  STATIC_PAGE_SEO: Record<LocaleCode, Record<string, { title: string; description: string }>>;
 }
 
 /** Body material used only for prerendering (matches src/core/seo/sections.ts) */
@@ -316,7 +320,7 @@ interface SsrBundle {
   tools: PrerenderTool[];
   /** Category table with the canonical `order` (labels come from the locale shell) */
   categories: { id: string; order: number }[];
-  seo: SeoCopyModule;
+  seo: SeoCopyModule & StaticSeoModule;
   sections: SeoSectionsModule;
   shells: Record<LocaleCode, LocaleShell>;
   /** `llms.txt` builder (pure string assembly, unit-tested in `src/core/seo/llms.test.ts`) */
@@ -340,6 +344,8 @@ async function loadSsr(root: string): Promise<SsrBundle> {
   try {
     const registry = (await server.ssrLoadModule('@/core/registry')) as { tools: PrerenderTool[] };
     const seo = (await server.ssrLoadModule('@/core/seo/copy')) as SeoCopyModule;
+    // Static-page copy lives in its own runtime chunk; prerendering still needs it for the baked head
+    const staticSeo = (await server.ssrLoadModule('@/core/seo/staticPages')) as StaticSeoModule;
     const sections = (await server.ssrLoadModule('@/core/seo/sections')) as SeoSectionsModule;
     const en = (await server.ssrLoadModule('@/core/i18n/locales/en')) as { default: LocaleShell };
     const zh = (await server.ssrLoadModule('@/core/i18n/locales/zh')) as { default: LocaleShell };
@@ -350,7 +356,7 @@ async function loadSsr(root: string): Promise<SsrBundle> {
     return {
       tools: registry.tools,
       categories: cats.categories,
-      seo,
+      seo: { ...seo, STATIC_PAGE_SEO: staticSeo.STATIC_PAGE_SEO },
       sections,
       llms,
       shells: { en: en.default, zh: zh.default },
@@ -710,7 +716,7 @@ interface LocaleCtx {
   shell: LocaleShell;
   /** Fixed sentences used in the shell */
   text: SeoShellText;
-  seo: SeoCopyModule;
+  seo: SeoCopyModule & StaticSeoModule;
   /** Adds the language prefix to an in-site link */
   href: (path: string) => string;
   /** Gets static page copy plus that language's sections */

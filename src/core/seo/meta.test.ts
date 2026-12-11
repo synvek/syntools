@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { resolvePageSeo } from '@/core/seo/meta';
-import { SITE_DESCRIPTION, SITE_TITLE, STATIC_PAGE_SEO } from '@/core/seo/copy';
+import { SITE_DESCRIPTION, SITE_TITLE } from '@/core/seo/copy';
+import { STATIC_PAGE_SEO, staticPageSeo } from '@/core/seo/staticPages';
 
 /** A fixed table stands in for i18next: this only checks the path → title/description lookup */
 function fakeT(dict: Record<string, string>) {
@@ -45,9 +46,13 @@ describe('resolvePageSeo', () => {
   });
 
   it('静态页取共享文案表', () => {
-    const seo = resolvePageSeo('/pricing/', 'zh', fakeT({}));
+    const seo = resolvePageSeo('/pricing/', 'zh', fakeT({}), staticPageSeo);
     expect(seo?.title).toBe(`${STATIC_PAGE_SEO.zh['/pricing/'].title} - SynTools`);
     expect(seo?.description).toBe(STATIC_PAGE_SEO.zh['/pricing/'].description);
+  });
+
+  it('没加载静态页文案表时返回 null（调用方保留预渲染 head）', () => {
+    expect(resolvePageSeo('/pricing/', 'zh', fakeT({}))).toBeNull();
   });
 
   it('首页回落到站点标题与站点描述', () => {
