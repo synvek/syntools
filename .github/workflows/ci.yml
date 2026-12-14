@@ -248,8 +248,93 @@ jobs:
       - name: Sync build version (Cargo / tauri.conf)
         run: pnpm version:sync
 
+      # ---- macOS code signing / notarization ----
+      # Required repository secrets (both macos-x64 and macos-arm64 runners):
+      #   APPLE_CERTIFICATE            base64 of the exported "Developer ID Application" .p12
+      #   APPLE_CERTIFICATE_PASSWORD   password chosen when exporting that .p12
+      #   KEYCHAIN_PASSWORD            any random password for the throwaway CI keychain
+      # Optional notarization secrets (all three together; without them the app is signed but
+      # Gatekeeper still warns on first open):
+      #   APPLE_ID / APPLE_PASSWORD (app-specific password) / APPLE_TEAM_ID
+      # Alternative notarization: APPLE_API_ISSUER + APPLE_API_KEY + APPLE_API_KEY_PATH.
+      - name: Import Apple Developer certificate
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${APPLE_CERTIFICATE:?missing secret APPLE_CERTIFICATE}"
+          : "${APPLE_CERTIFICATE_PASSWORD:?missing secret APPLE_CERTIFICATE_PASSWORD}"
+          : "${KEYCHAIN_PASSWORD:?missing secret KEYCHAIN_PASSWORD}"
+
+          CERT_PATH="$RUNNER_TEMP/apple-certificate.p12"
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$CERT_PATH"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          # 6h: enough for a full Tauri build, short enough that a leaked runner never keeps it
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$CERT_PATH" -k "$KEYCHAIN" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          # Without this list, codesign cannot read the private key non-interactively
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN"
+          security default-keychain -s "$KEYCHAIN"
+          rm -f "$CERT_PATH"
+
+          # Export the exact identity for tauri-bundler; deriving it avoids a separate secret and
+          # any mismatch between the certificate name and APPLE_SIGNING_IDENTITY
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" \
+            | sed -n 's/.*"\(Developer ID Application[^"]*\)".*/\1/p' | head -n 1)"
+          if [ -z "$IDENTITY" ]; then
+            echo "::error::No 'Developer ID Application' identity found in the imported certificate"
+            security find-identity -v -p codesigning "$KEYCHAIN"
+            exit 1
+          fi
+          echo "APPLE_SIGNING_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          echo "Signing identity: $IDENTITY"
+
+      - name: Check notarization credentials
+        if: runner.os == 'macOS'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "$APPLE_ID" ] && [ -z "$APPLE_PASSWORD" ] && [ -z "$APPLE_TEAM_ID" ]; then
+            echo "::warning::APPLE_ID / APPLE_PASSWORD / APPLE_TEAM_ID are not set: the app will be signed but not notarized."
+          elif [ -z "$APPLE_ID" ] || [ -z "$APPLE_PASSWORD" ] || [ -z "$APPLE_TEAM_ID" ]; then
+            echo "::error::Notarization needs all three of APPLE_ID, APPLE_PASSWORD and APPLE_TEAM_ID."
+            exit 1
+          fi
+
       - name: Tauri build
+        env:
+          # Consumed by tauri-bundler on macOS; harmless/ignored on Linux and Windows
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: pnpm tauri:build
+
+      # Fail the release if signing silently degraded (e.g. wrong certificate imported)
+      - name: Verify macOS code signature
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          APP="src-tauri/target/release/bundle/macos/SynTools.app"
+          test -d "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dv --verbose=4 "$APP" 2>&1 | grep -E "Authority=|TeamIdentifier="
+          if ! codesign -dv --verbose=4 "$APP" 2>&1 | grep -q "Authority=Developer ID Application"; then
+            echo "::error::App is not signed with a Developer ID Application certificate"
+            exit 1
+          fi
+          if ! spctl --assess --type execute --verbose=2 "$APP"; then
+            echo "::warning::Gatekeeper did not accept the app; notarization ticket is likely missing."
+          fi
 
       # Keep installers only; drop .app bundles, helper scripts and the like
       - name: Stage installers
