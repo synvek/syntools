@@ -142,6 +142,53 @@ describe('RibbonComboBox', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
   });
 
+  it('renders option visuals in the trigger and list rows without changing the accessible name', () => {
+    render(
+      <RibbonComboBox
+        item={item({
+          options: [
+            {
+              value: 'arial',
+              label: 'Arial',
+              visual: <span data-testid="vis-arial" />,
+            },
+            {
+              value: 'georgia',
+              label: 'Georgia',
+              visual: <span data-testid="vis-georgia" />,
+            },
+          ],
+        })}
+        accent="blue"
+        testId="ribbon-font-font-family"
+      />,
+    );
+    expect(screen.getByTestId('vis-arial')).toBeTruthy();
+    expect(screen.queryByTestId('vis-georgia')).toBeNull();
+
+    fireEvent.click(screen.getByRole('combobox', { name: '字体' }));
+    expect(screen.getByTestId('vis-georgia')).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Georgia' })).toBeTruthy();
+  });
+
+  it('falls back to the leading visual when the value matches no option', () => {
+    render(
+      <RibbonComboBox
+        item={item({
+          value: '',
+          display: '关系预设',
+          leading: <span data-testid="leading-visual" />,
+          options: [{ value: 'association', label: '关联' }],
+        })}
+        accent="blue"
+        testId="ribbon-font-font-family"
+      />,
+    );
+    const trigger = screen.getByRole('combobox', { name: '字体' });
+    expect(screen.getByTestId('leading-visual')).toBeTruthy();
+    expect(trigger.textContent).toContain('关系预设');
+  });
+
   it('paints section headings without letting them be selected', () => {
     const onChange = vi.fn();
     render(

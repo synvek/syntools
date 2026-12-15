@@ -11,6 +11,22 @@ import type {
 import { LAYOUT_DIRECTIONS, type LayoutDensity, type LayoutDirection } from './layout';
 import type { AlignMode, LayerOp } from './ops';
 import {
+  alignToleranceVisual,
+  canvasBackgroundVisual,
+  edgeArrowVisual,
+  edgeDashVisual,
+  edgeJumpVisual,
+  edgeTypeVisual,
+  gridSizeVisual,
+  gridStyleVisual,
+  layoutDensityVisual,
+  layoutDirectionVisual,
+  paperVisual,
+  relationPresetVisual,
+  strokeWidthVisual,
+  wheelModeVisual,
+} from './ribbonVisuals';
+import {
   CANVAS_BACKGROUND_OPTIONS,
   EDGE_ARROW_LABEL_KEY,
   EDGE_ARROW_OPTIONS,
@@ -152,58 +168,72 @@ export function buildFlowchartRibbonTabs(input: FlowchartRibbonInput): RibbonTab
   const dirOptions = LAYOUT_DIRECTIONS.map((value) => ({
     value,
     label: t(`tools.flowchart.dir${value}`),
+    visual: layoutDirectionVisual(value),
   }));
   const densityOptions = (['compact', 'normal', 'loose'] as const).map((value) => ({
     value,
     label: t(`tools.flowchart.density${value[0].toUpperCase()}${value.slice(1)}`),
+    visual: layoutDensityVisual(value),
   }));
   const gridSizeOptions = GRID_SIZE_OPTIONS.map((value) => ({
     value: String(value),
     label: String(value),
+    visual: gridSizeVisual(String(value)),
   }));
   const toleranceOptions = ['4', '6', '8', '10'].map((value) => ({
     value,
     label: `${value}px`,
+    visual: alignToleranceVisual(value),
   }));
   const gridStyleOptions = GRID_STYLE_OPTIONS.map((value) => ({
     value,
     label: t(`tools.flowchart.grid_${value}`),
+    visual: gridStyleVisual(value),
   }));
   const paperOptions: RibbonSelectOption[] = [
-    { value: 'none', label: t('tools.flowchart.paper_none') },
+    { value: 'none', label: t('tools.flowchart.paper_none'), visual: paperVisual('none') },
     ...PAPER_PRESETS.map((preset) => ({
       value: preset.id,
       label: t(`tools.flowchart.paper_${preset.id}`),
+      visual: paperVisual(preset.id),
     })),
-    { value: 'custom', label: t('tools.flowchart.paper_custom') },
+    { value: 'custom', label: t('tools.flowchart.paper_custom'), visual: paperVisual('custom') },
   ];
   const backgroundOptions = CANVAS_BACKGROUND_OPTIONS.map((value) => ({
     value,
     label: value === 'transparent' ? t('tools.flowchart.bgTransparent') : value,
+    visual: canvasBackgroundVisual(value),
   }));
   const wheelOptions = (['pan', 'zoom'] as const).map((value) => ({
     value,
     label: t(`tools.flowchart.wheel_${value}`),
+    visual: wheelModeVisual(value),
   }));
   const edgeTypeOptions = EDGE_TYPE_OPTIONS.map((value) => ({
     value,
     label: t(`tools.flowchart.${value}`),
+    visual: edgeTypeVisual(value),
   }));
   const edgeDashOptions = EDGE_DASH_OPTIONS.map((value) => ({
     value,
     label: t(`tools.flowchart.${value}`),
+    visual: edgeDashVisual(value),
   }));
-  const arrowOptions = EDGE_ARROW_OPTIONS.map((value) => ({
-    value,
-    label: t(`tools.flowchart.${EDGE_ARROW_LABEL_KEY[value]}`),
-  }));
+  const arrowOptions = (side: 'start' | 'end'): RibbonSelectOption[] =>
+    EDGE_ARROW_OPTIONS.map((value) => ({
+      value,
+      label: t(`tools.flowchart.${EDGE_ARROW_LABEL_KEY[value]}`),
+      visual: edgeArrowVisual(value, side),
+    }));
   const jumpOptions = EDGE_JUMP_OPTIONS.map((value) => ({
     value,
     label: t(`tools.flowchart.jump_${value}`),
+    visual: edgeJumpVisual(value),
   }));
   const relationOptions = EDGE_RELATION_PRESETS.map((preset) => ({
     value: preset.id,
     label: t(`tools.flowchart.${preset.labelKey}`),
+    visual: relationPresetVisual(preset.id),
   }));
 
   const selected = state.selectedNodeCount > 0;
@@ -216,8 +246,10 @@ export function buildFlowchartRibbonTabs(input: FlowchartRibbonInput): RibbonTab
       items: [
         item('cut', t('tools.flowchart.cut'), 'scissors', actions.onCut, { size: 'small' }),
         item('paste', t('tools.flowchart.paste'), 'paste', actions.onPaste, { size: 'small' }),
-        item('duplicate', t('tools.flowchart.duplicate'), 'copy', actions.onDuplicate),
-        item('delete', t('tools.flowchart.delete'), 'trash', actions.onDelete),
+        item('duplicate', t('tools.flowchart.duplicate'), 'copy', actions.onDuplicate, {
+          size: 'small',
+        }),
+        item('delete', t('tools.flowchart.delete'), 'trash', actions.onDelete, { size: 'small' }),
       ],
     },
     {
@@ -480,9 +512,13 @@ export function buildFlowchartRibbonTabs(input: FlowchartRibbonInput): RibbonTab
             'stroke-width',
             t('tools.flowchart.strokeWidth'),
             String(state.edge.strokeWidth),
-            EDGE_WIDTH_OPTIONS.map((value) => ({ value, label: value })),
+            EDGE_WIDTH_OPTIONS.map((value) => ({
+              value,
+              label: value,
+              visual: strokeWidthVisual(value),
+            })),
             (value) => actions.applyEdge({ strokeWidth: Number(value) }),
-            'xs',
+            'sm',
           ),
         ],
         [
@@ -516,7 +552,7 @@ export function buildFlowchartRibbonTabs(input: FlowchartRibbonInput): RibbonTab
           'start-arrow',
           t('tools.flowchart.startArrowLabel'),
           state.edge.startArrow,
-          arrowOptions,
+          arrowOptions('start'),
           (value) => actions.applyEdge({ startArrow: value as FlowEdgeStyle['startArrow'] }),
           'sm',
           { listWidth: 'wide' },
@@ -525,7 +561,7 @@ export function buildFlowchartRibbonTabs(input: FlowchartRibbonInput): RibbonTab
           'end-arrow',
           t('tools.flowchart.endArrowLabel'),
           state.edge.endArrow,
-          arrowOptions,
+          arrowOptions('end'),
           (value) => actions.applyEdge({ endArrow: value as FlowEdgeStyle['endArrow'] }),
           'sm',
           { listWidth: 'wide' },
@@ -546,6 +582,7 @@ export function buildFlowchartRibbonTabs(input: FlowchartRibbonInput): RibbonTab
           'sm',
           {
             display: t('tools.flowchart.relationPreset'),
+            leading: relationPresetVisual('aggregation'),
             listWidth: 'wide',
             testId: 'flowchart-relation-preset',
           },
@@ -575,7 +612,7 @@ export function buildFlowchartRibbonTabs(input: FlowchartRibbonInput): RibbonTab
             String(state.gridSize),
             gridSizeOptions,
             (value) => actions.setGridSize(Number(value)),
-            'xs',
+            'sm',
             { testId: 'flowchart-grid-size' },
           ),
           select(
@@ -584,7 +621,7 @@ export function buildFlowchartRibbonTabs(input: FlowchartRibbonInput): RibbonTab
             String(state.alignTolerance),
             toleranceOptions,
             (value) => actions.setAlignTolerance(Number(value)),
-            'xs',
+            'sm',
             { testId: 'flowchart-align-tolerance' },
           ),
         ],

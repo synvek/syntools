@@ -129,11 +129,28 @@ describe('buildFlowchartRibbonTabs — 结构', () => {
     ]);
   });
 
-  it('开始选项卡的编辑分组包含剪切与粘贴按钮', () => {
+  it('开始选项卡的编辑分组包含剪切与粘贴按钮，四个按钮都只显示图标', () => {
     const edit = tabs[0]!.groups.find((group) => group.id === 'edit');
     expect(edit?.items.map((entry) => entry.id)).toEqual(['cut', 'paste', 'duplicate', 'delete']);
     expect(findItem(tabs, 'edit', 'cut').label).toBe('cut');
     expect(findItem(tabs, 'edit', 'paste').label).toBe('paste');
+    for (const id of ['cut', 'paste', 'duplicate', 'delete']) {
+      expect(findItem(tabs, 'edit', id).size).toBe('small');
+    }
+  });
+
+  it('开始时 / 视图里的下拉框每个选项都有图形预览，关系预设带占位图标', () => {
+    const selects = allItems(tabs).filter(
+      (entry): entry is RibbonSelectItem => entry.kind === 'select',
+    );
+    expect(selects.length).toBeGreaterThan(0);
+    for (const entry of selects) {
+      expect(entry.options.length).toBeGreaterThan(0);
+      for (const option of entry.options) {
+        expect(option.visual).toBeTruthy();
+      }
+    }
+    expect(findSelect(tabs, 'edge-relation', 'relation-preset').leading).toBeTruthy();
   });
 
   it('标签、分组、命令的 id 都唯一', () => {

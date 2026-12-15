@@ -78,6 +78,7 @@ export function RibbonComboBox({
     [options, value],
   );
   const display = item.display ?? selected?.label ?? value;
+  const triggerVisual = selected?.visual ?? item.leading;
 
   // Editable boxes may need to display a friendlier form of the stored value ('15px' → '15')
   const toDraft = item.toDraft;
@@ -224,6 +225,14 @@ export function RibbonComboBox({
             onClick={() => commit(option.value)}
             className={rowClass(index)}
           >
+            {option.visual ? (
+              <span
+                className="flex shrink-0 items-center text-gray-600 dark:text-[#c8c8c8]"
+                aria-hidden="true"
+              >
+                {option.visual}
+              </span>
+            ) : null}
             <span className="min-w-0 flex-1 truncate" style={previewStyle(option.preview)}>
               {option.label}
             </span>
@@ -305,7 +314,15 @@ export function RibbonComboBox({
         onKeyDown={onListKey}
         className={`flex h-6 w-full items-center justify-between gap-0.5 rounded border border-gray-300 bg-white px-1 text-[11px] text-gray-800 outline-none transition-colors focus-visible:ring-1 disabled:cursor-not-allowed disabled:opacity-40 dark:border-[#4a4a4a] dark:bg-[#252525] dark:text-[#e8e8e8] ${RIBBON_ACCENT[accent].ring}`}
       >
-        <span className="truncate" style={previewStyle(selected?.preview)}>
+        {triggerVisual ? (
+          <span
+            className="flex shrink-0 items-center text-gray-600 dark:text-[#c8c8c8]"
+            aria-hidden="true"
+          >
+            {triggerVisual}
+          </span>
+        ) : null}
+        <span className="min-w-0 flex-1 truncate text-left" style={previewStyle(selected?.preview)}>
           {display}
         </span>
         <span className="text-gray-500 dark:text-[#a8a8a8]">{CHEVRON}</span>

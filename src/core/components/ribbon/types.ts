@@ -92,6 +92,11 @@ export interface RibbonSelectOption {
   value: string;
   label: string;
   preview?: RibbonSelectPreview;
+  /**
+   * Optional leading visual (mini diagram, pattern swatch, colour chip…) shown in the trigger and the
+   * option row. Decorative only: the accessible name still comes from `label`.
+   */
+  visual?: ReactNode;
   /** Renders as a non-selectable section title inside the list */
   heading?: boolean;
 }
@@ -115,6 +120,11 @@ export interface RibbonSelectItem extends RibbonItemBase {
    * Editable boxes also use it as the placeholder when nothing is set yet (e.g. the default 11pt).
    */
   display?: string;
+  /**
+   * Trigger visual used when the current value does not match any option (one-shot action pickers
+   * such as relation presets, where the box always shows its placeholder).
+   */
+  leading?: ReactNode;
   /** Editable only: stored value → the text in the input (`'15px'` → `'15'`) */
   toDraft?: (value: string) => string;
   /** Editable only: typed text → the stored value (`'18'` → `'18px'`) */
