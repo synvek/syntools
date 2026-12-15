@@ -113,7 +113,7 @@ export function RibbonComboBox({
   );
 
   const openList = (): void => {
-    if (disabled) return;
+    if (disabled || rows.length === 0) return;
     const hit = rows.find(({ option }) => option.value === value);
     setActive(hit?.index ?? rows[0]?.index ?? 0);
     const rect = rootRef.current?.getBoundingClientRect();
@@ -283,16 +283,18 @@ export function RibbonComboBox({
             }}
             className="h-full w-full min-w-0 bg-transparent px-1 text-[11px] text-gray-800 outline-none dark:text-[#e8e8e8]"
           />
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-label={label}
-            aria-haspopup="listbox"
-            onClick={() => (open ? setOpen(false) : openList())}
-            className="flex h-5 w-3.5 items-center justify-center rounded-sm text-gray-500 hover:bg-black/[0.06] dark:text-[#a8a8a8] dark:hover:bg-white/10"
-          >
-            {CHEVRON}
-          </button>
+          {rows.length > 0 ? (
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label={label}
+              aria-haspopup="listbox"
+              onClick={() => (open ? setOpen(false) : openList())}
+              className="flex h-5 w-3.5 items-center justify-center rounded-sm text-gray-500 hover:bg-black/[0.06] dark:text-[#a8a8a8] dark:hover:bg-white/10"
+            >
+              {CHEVRON}
+            </button>
+          ) : null}
         </div>
         {popup}
       </div>

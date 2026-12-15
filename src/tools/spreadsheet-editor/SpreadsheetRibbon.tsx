@@ -16,6 +16,9 @@ import {
   type SheetRibbonContext,
   type SheetRibbonHost,
 } from './commands';
+import type { SheetShapeConfig } from './shapes';
+
+const NOOP = () => undefined;
 
 /** Everything the ribbon needs except the two pieces of live state it owns (`host` / `format`) */
 export type RibbonBaseContext = Omit<SheetCommandContext, 'host' | 'format'>;
@@ -29,6 +32,12 @@ export interface SpreadsheetRibbonProps {
   menu?: EditorMenu;
   /** Save state, protection badges, clear, title, new doc, present */
   headerRight?: ReactNode;
+  /** Selected floating shape + its actions: drives the contextual 形状格式 tab */
+  selectedShape?: SheetShapeConfig | null;
+  onUpdateShape?: (patch: Partial<SheetShapeConfig>) => void;
+  onRemoveShape?: () => void;
+  onBringShapeFront?: () => void;
+  onSendShapeBack?: () => void;
   /** Feeds the viewport height calculation: the ribbon changes the space above the canvas */
   onCollapsedChange?: (collapsed: boolean) => void;
 }
@@ -45,6 +54,11 @@ export function SpreadsheetRibbon({
   host,
   menu,
   headerRight,
+  selectedShape = null,
+  onUpdateShape,
+  onRemoveShape,
+  onBringShapeFront,
+  onSendShapeBack,
   onCollapsedChange,
 }: SpreadsheetRibbonProps) {
   const [format, setFormat] = useState<SheetFormatState | null>(null);
@@ -56,6 +70,10 @@ export function SpreadsheetRibbon({
   const painterRef = useRef<SheetFormatPatch | null>(null);
   /** Mirrors `painterSticky` for the selection callback, which closes over its first render */
   const painterStickyRef = useRef(false);
+  /** Contextual 形状格式 tab activation mirrors Word: enter it on selection, leave to the last tab */
+  const [activeTabId, setActiveTabId] = useState<string | undefined>(undefined);
+  const lastBaseTabRef = useRef('home');
+  const shapeSelected = Boolean(selectedShape);
 
   const readFormat = useCallback(() => {
     setFormat(host ? host.getFormatState() : null);
@@ -142,6 +160,18 @@ export function SpreadsheetRibbon({
     }
   }, [armPainter, painting, stopPainter]);
 
+  const handleActiveTabChange = useCallback((tabId: string): void => {
+    setActiveTabId(tabId);
+    if (tabId !== 'shape-format') lastBaseTabRef.current = tabId;
+  }, []);
+
+  useEffect(() => {
+    setActiveTabId((current) => {
+      if (shapeSelected) return 'shape-format';
+      return current === 'shape-format' ? lastBaseTabRef.current : current;
+    });
+  }, [shapeSelected]);
+
   const fullCtx = useMemo<SheetRibbonContext>(
     () => ({
       ...ctx,
@@ -155,6 +185,11 @@ export function SpreadsheetRibbon({
       borderColor,
       setBorderStyle,
       setBorderColor,
+      selectedShape,
+      updateShape: onUpdateShape ?? NOOP,
+      removeShape: onRemoveShape ?? NOOP,
+      bringShapeFront: onBringShapeFront ?? NOOP,
+      sendShapeBack: onSendShapeBack ?? NOOP,
     }),
     [
       ctx,
@@ -166,6 +201,11 @@ export function SpreadsheetRibbon({
       lockPainter,
       borderStyle,
       borderColor,
+      selectedShape,
+      onUpdateShape,
+      onRemoveShape,
+      onBringShapeFront,
+      onSendShapeBack,
     ],
   );
   const tabs = useMemo(() => buildSheetRibbonTabs(fullCtx), [fullCtx]);
@@ -224,6 +264,8 @@ export function SpreadsheetRibbon({
     <Ribbon
       ariaLabel={t('tools.sheet.r.ribbonLabel')}
       tabs={tabs}
+      activeTabId={activeTabId}
+      onActiveTabChange={handleActiveTabChange}
       accent="green"
       menu={menu}
       quickAccess={quickAccess}

@@ -10,6 +10,7 @@ import {
   type SheetRibbonHost,
 } from './commands';
 import { EMPTY_SHEET_FORMAT, type SheetFormatState } from './sheetFormat';
+import type { SheetShapeConfig } from './shapes';
 import type { RibbonGroup, RibbonItem, RibbonTab } from '@/core/components/ribbon/types';
 
 /**
@@ -120,6 +121,11 @@ function makeCtx(overrides: Partial<SheetRibbonContext> = {}): SheetRibbonContex
     borderColor: '#000000',
     setBorderStyle: () => undefined,
     setBorderColor: () => undefined,
+    selectedShape: null,
+    updateShape: () => undefined,
+    removeShape: () => undefined,
+    bringShapeFront: () => undefined,
+    sendShapeBack: () => undefined,
     ...overrides,
   };
 }
@@ -379,5 +385,122 @@ describe('spreadsheet ribbon tabs', () => {
   it('keeps the command table free of duplicate ids', () => {
     const ids = Object.keys(SHEET_COMMANDS);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe('contextual shape format tab', () => {
+  const shape: SheetShapeConfig = {
+    id: 'shape-1',
+    prst: 'rect',
+    from: { col: 0, row: 0, colOff: 0, rowOff: 0 },
+    width: 120,
+    height: 80,
+    rotation: 0,
+    fill: '#4472C4',
+    stroke: '#2F5597',
+    strokeWidth: 1,
+    text: '',
+    z: 1,
+  };
+
+  const shapeItems = (ctx: SheetRibbonContext): RibbonItem[] =>
+    allItems(buildSheetRibbonTabs(ctx).filter((tab) => tab.id === 'shape-format'));
+
+  it('is absent without a selection and appended after the seven base tabs when selected', () => {
+    expect(buildSheetRibbonTabs(makeCtx()).some((tab) => tab.id === 'shape-format')).toBe(false);
+
+    const tabs = buildSheetRibbonTabs(makeCtx({ selectedShape: shape }));
+    expect(tabs.map((tab) => tab.id)).toEqual([
+      'home',
+      'insert',
+      'layout',
+      'formulas',
+      'data',
+      'review',
+      'view',
+      'shape-format',
+    ]);
+    expect(tabs[tabs.length - 1]?.label).toBe('tools.sheet.shapeFormat');
+  });
+
+  it('changes the preset geometry and clears stale adjustment values', () => {
+    const updateShape = vi.fn();
+    const item = shapeItems(makeCtx({ selectedShape: shape, updateShape })).find(
+      (entry) => entry.id === 'shape-prst',
+    );
+    if (item?.kind !== 'select') throw new Error('shape-prst must be a select');
+    expect(
+      item.options.some((option) => option.heading && option.value.startsWith('__group_')),
+    ).toBe(true);
+    expect(item.options.some((option) => option.value === 'rect')).toBe(true);
+
+    item.onChange('ellipse');
+    expect(updateShape).toHaveBeenCalledWith({ prst: 'ellipse', adj: undefined });
+  });
+
+  it('edits fill, stroke, stroke width, rotation and text with clamping and normalization', () => {
+    const updateShape = vi.fn();
+    const items = shapeItems(makeCtx({ selectedShape: shape, updateShape }));
+    const byId = (id: string) => {
+      const item = items.find((entry) => entry.id === id);
+      if (!item) throw new Error(`${id} missing`);
+      return item;
+    };
+
+    const fill = byId('shape-fill');
+    if (fill.kind !== 'color') throw new Error('shape-fill must be a color');
+    fill.onPick('#FF0000');
+    expect(updateShape).toHaveBeenLastCalledWith({ fill: '#FF0000' });
+
+    const stroke = byId('shape-stroke');
+    if (stroke.kind !== 'color') throw new Error('shape-stroke must be a color');
+    stroke.onPick('#00FF00');
+    expect(updateShape).toHaveBeenLastCalledWith({ stroke: '#00FF00' });
+
+    const width = byId('shape-stroke-width');
+    if (width.kind !== 'select') throw new Error('shape-stroke-width must be a select');
+    width.onChange('12.34');
+    expect(updateShape).toHaveBeenLastCalledWith({ strokeWidth: 12.3 });
+    width.onChange('-5');
+    expect(updateShape).toHaveBeenLastCalledWith({ strokeWidth: 0 });
+    width.onChange('99');
+    expect(updateShape).toHaveBeenLastCalledWith({ strokeWidth: 24 });
+    expect(width.fromDraft?.('abc')).toBe('1');
+
+    const rotate = byId('shape-rotate');
+    if (rotate.kind !== 'select') throw new Error('shape-rotate must be a select');
+    rotate.onChange('370');
+    expect(updateShape).toHaveBeenLastCalledWith({ rotation: 10 });
+    rotate.onChange('-45');
+    expect(updateShape).toHaveBeenLastCalledWith({ rotation: 315 });
+    expect(rotate.fromDraft?.('abc')).toBe('0');
+
+    const text = byId('shape-text');
+    if (text.kind !== 'select') throw new Error('shape-text must be a select');
+    expect(text.options).toEqual([]);
+    expect(text.editable).toBe(true);
+    text.onChange('标签');
+    expect(updateShape).toHaveBeenLastCalledWith({ text: '标签' });
+  });
+
+  it('wires bring-front, send-back and delete to the shape actions', () => {
+    const bringShapeFront = vi.fn();
+    const sendShapeBack = vi.fn();
+    const removeShape = vi.fn();
+    const items = shapeItems(
+      makeCtx({ selectedShape: shape, bringShapeFront, sendShapeBack, removeShape }),
+    );
+    const press = (id: string) => {
+      const item = items.find((entry) => entry.id === id);
+      if (item?.kind !== 'button') throw new Error(`${id} must be a button`);
+      item.onSelect();
+    };
+
+    press('shape-bring-front');
+    press('shape-send-back');
+    press('shape-remove');
+    expect(bringShapeFront).toHaveBeenCalledTimes(1);
+    expect(sendShapeBack).toHaveBeenCalledTimes(1);
+    expect(removeShape).toHaveBeenCalledTimes(1);
   });
 });

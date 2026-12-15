@@ -34,7 +34,6 @@ import { svgToPngDataUrl, latexToPngDataUrl } from '@/core/components/insert/ras
 import { findIcon, iconSvg } from '@/core/drawing/icons';
 import { CHART_TYPES, type ChartType } from './charts';
 import { ShapeDrawLayer } from './ui/ShapeDrawLayer';
-import { ShapeFormatBar } from './ui/ShapeFormatBar';
 import { ImageLayer } from './ui/ImageLayer';
 import { registerStoreStrings } from './storeStrings';
 import { useSheetDocLibrary } from './hooks/useSheetDocLibrary';
@@ -276,7 +275,6 @@ export default function SpreadsheetTool() {
     dataMap: chartDataMap,
     selectedId: selectedChartId,
     notice: chartNotice,
-    importReport: chartImport,
     select: selectChart,
     insert: insertChart,
     update: updateChart,
@@ -577,7 +575,7 @@ export default function SpreadsheetTool() {
         rawPartsRef.current = adopted.rawParts;
       }
       // 重建拿到的是原始 Univer 快照：已经有图表（来自草稿）时不覆盖
-      adoptChartsIfEmpty(adopted.charts, rawPartsRef.current);
+      adoptChartsIfEmpty(adopted.charts);
       // 形状与图片同样"空才采纳"，两族互不影响
       adoptObjectsIfEmpty({ shapes: adopted.shapes, images: adopted.images });
       // 实例重建（StrictMode / 换主题）拿到的是原始快照：只采纳第一次，别抹掉用户刚写的批注
@@ -680,6 +678,10 @@ export default function SpreadsheetTool() {
         .sort((a, b) => a.z - b.z),
     [shapes, activeSheetId],
   );
+  const selectedShape = useMemo(
+    () => visibleShapes.find((shape) => shape.id === selectedShapeId) ?? null,
+    [visibleShapes, selectedShapeId],
+  );
 
   /** Pictures visible on the active sheet, painted in z order (below the shapes) */
   const visibleImages = useMemo(
@@ -743,7 +745,7 @@ export default function SpreadsheetTool() {
       extrasRef.current = objects.extras;
       rawPartsRef.current = objects.rawParts;
       // 换文档：图表必须无条件替换（同时清掉上一份的提示与选中态）
-      resetCharts(objects.charts, objects.rawParts);
+      resetCharts(objects.charts);
       // 换文档：必须无条件替换，上一份的批注不能挂在新文档上
       resetComments(objects.comments);
       // 换文档：配置无条件替换，并清掉活动实例 / 关掉面板（上一份的源区域不能挂在新文档上）
@@ -1202,6 +1204,19 @@ export default function SpreadsheetTool() {
         ctx={ribbonBase}
         host={ribbonHost}
         menu={menu}
+        selectedShape={selectedShape}
+        onUpdateShape={(patch) => {
+          if (selectedShapeId) updateShape(selectedShapeId, patch);
+        }}
+        onRemoveShape={() => {
+          if (selectedShapeId) removeShape(selectedShapeId);
+        }}
+        onBringShapeFront={() => {
+          if (selectedShapeId) reorderShape(selectedShapeId, 'front');
+        }}
+        onSendShapeBack={() => {
+          if (selectedShapeId) reorderShape(selectedShapeId, 'back');
+        }}
         onCollapsedChange={setRibbonCollapsed}
         headerRight={
           <SheetHeaderStrip
@@ -1254,7 +1269,6 @@ export default function SpreadsheetTool() {
         chartEmpty={chartNotice}
         tableNotice={tableNotice}
         imageNotice={imageNotice}
-        chartImport={chartImport}
         runtimeError={runtimeError}
         storeStatus={storeStatus}
         onRetryStore={retryStore}
@@ -1276,25 +1290,7 @@ export default function SpreadsheetTool() {
         />
       ) : null}
 
-      {/* 选中形状时的上下文格式栏（对应 Excel 的「形状格式」选项卡）。窄屏不显示对象浮层，
-          这条栏也就没有可编辑的对象，留着只会白占一行（P2-8） */}
-      {narrow ? null : (
-        <ShapeFormatBar
-          shape={visibleShapes.find((item) => item.id === selectedShapeId) ?? null}
-          onChange={(patch) => {
-            if (selectedShapeId) updateShape(selectedShapeId, patch);
-          }}
-          onRemove={() => {
-            if (selectedShapeId) removeShape(selectedShapeId);
-          }}
-          onBringFront={() => {
-            if (selectedShapeId) reorderShape(selectedShapeId, 'front');
-          }}
-          onSendBack={() => {
-            if (selectedShapeId) reorderShape(selectedShapeId, 'back');
-          }}
-        />
-      )}
+      {/* 形状属性在 Ribbon 的上下文「形状格式」选项卡里编辑，工作表上不再插入额外工具条 */}
 
       {/* 工作表区域：图表以浮层形式贴在同一区域内，可拖动 / 缩放 / 改数据 */}
       <div
@@ -1342,9 +1338,6 @@ export default function SpreadsheetTool() {
               selectedId={selectedShapeId}
               onSelect={handleSelectShape}
               onChange={updateShape}
-              onRemove={removeShape}
-              onBringFront={(id) => reorderShape(id, 'front')}
-              onSendBack={(id) => reorderShape(id, 'back')}
               bounds={chartBounds}
               viewport={shapeViewport}
             />

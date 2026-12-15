@@ -59,9 +59,6 @@ export interface ShapeLayerProps {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onChange: (id: string, patch: Partial<SheetShapeConfig>) => void;
-  onRemove: (id: string) => void;
-  onBringFront: (id: string) => void;
-  onSendBack: (id: string) => void;
   /** Size of the container the overlay covers (CSS px); drags clamp inside it */
   bounds: { width: number; height: number };
   /** Grid → container projection: origin / scroll / zoom of the active sheet */
@@ -75,9 +72,6 @@ export function ShapeLayer({
   selectedId,
   onSelect,
   onChange,
-  onRemove,
-  onBringFront,
-  onSendBack,
   bounds,
   viewport,
 }: ShapeLayerProps) {
@@ -112,11 +106,7 @@ export function ShapeLayer({
             viewport={viewport}
             onSelect={() => onSelect(shape.id)}
             onChange={(patch) => onChange(shape.id, patch)}
-            onRemove={() => onRemove(shape.id)}
-            onBringFront={() => onBringFront(shape.id)}
-            onSendBack={() => onSendBack(shape.id)}
             label={t('tools.sheet.shapeDragHint')}
-            textLabel={t('tools.sheet.shapeText')}
           />
         );
       })}
@@ -136,11 +126,7 @@ interface ShapeNodeProps {
   viewport: SheetViewport;
   onSelect: () => void;
   onChange: (patch: Partial<SheetShapeConfig>) => void;
-  onRemove: () => void;
-  onBringFront: () => void;
-  onSendBack: () => void;
   label: string;
-  textLabel: string;
 }
 
 function ShapeNode({
@@ -155,11 +141,7 @@ function ShapeNode({
   viewport,
   onSelect,
   onChange,
-  onRemove,
-  onBringFront,
-  onSendBack,
   label,
-  textLabel,
 }: ShapeNodeProps) {
   const { t } = useTranslation();
   const latest = useRef({ shape, layout, viewport, bounds, onChange });
@@ -373,57 +355,6 @@ function ShapeNode({
             className="absolute -top-7 left-1/2 h-5 w-5 -translate-x-1/2 cursor-grab rounded-full border border-blue-600 bg-white text-center text-[10px] leading-5 text-blue-600"
           >
             ↻
-          </div>
-          {/* Floating inspector: kept inside the shape's own box so it follows rotation */}
-          <div
-            className="absolute -bottom-9 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-md border border-gray-300 bg-white px-1 py-0.5 shadow dark:border-gray-600 dark:bg-gray-900"
-            onPointerDown={(event) => event.stopPropagation()}
-          >
-            <input
-              type="text"
-              aria-label={textLabel}
-              value={shape.text ?? ''}
-              onChange={(event) => onChange({ text: event.target.value })}
-              className="h-6 w-24 rounded border border-gray-300 px-1 text-xs dark:border-gray-600 dark:bg-gray-800"
-            />
-            <input
-              type="color"
-              aria-label={t('tools.sheet.shapeFill')}
-              value={shape.fill || '#4472c4'}
-              onChange={(event) => onChange({ fill: event.target.value })}
-              className="h-6 w-6 rounded border border-gray-300 bg-transparent dark:border-gray-600"
-            />
-            <input
-              type="color"
-              aria-label={t('tools.sheet.shapeStroke')}
-              value={shape.stroke || '#2f5597'}
-              onChange={(event) => onChange({ stroke: event.target.value })}
-              className="h-6 w-6 rounded border border-gray-300 bg-transparent dark:border-gray-600"
-            />
-            <button
-              type="button"
-              aria-label={t('tools.sheet.shapeBringFront')}
-              onClick={onBringFront}
-              className="h-6 w-6 rounded text-xs hover:bg-gray-100 dark:hover:bg-gray-800"
-            >
-              ⤒
-            </button>
-            <button
-              type="button"
-              aria-label={t('tools.sheet.shapeSendBack')}
-              onClick={onSendBack}
-              className="h-6 w-6 rounded text-xs hover:bg-gray-100 dark:hover:bg-gray-800"
-            >
-              ⤓
-            </button>
-            <button
-              type="button"
-              aria-label={t('tools.sheet.shapeRemove')}
-              onClick={onRemove}
-              className="h-6 w-6 rounded text-xs text-red-600 hover:bg-red-50 dark:hover:bg-red-950"
-            >
-              ✕
-            </button>
           </div>
         </>
       ) : null}

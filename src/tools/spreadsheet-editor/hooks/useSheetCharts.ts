@@ -6,8 +6,6 @@ import {
   type ChartData,
   type ChartType,
 } from '../charts';
-import { summarizeImport, type ChartImportReport } from '../chartImport';
-import type { RawChartParts } from '../rawChartParts';
 import type { WorkbookSnapshotLite } from '../core';
 
 /**
@@ -53,8 +51,6 @@ export interface SheetChartsApi {
   selectedId: string | null;
   /** 选区为空 / 数据不足时的提示（"请先选中包含数据的区域"） */
   notice: boolean;
-  /** 导入文件里的图表统计（可编辑 / 原样保留） */
-  importReport: ChartImportReport | null;
   select: (id: string | null) => void;
   insert: (type?: ChartType) => void;
   update: (id: string, patch: Partial<ChartConfig>) => void;
@@ -64,9 +60,9 @@ export interface SheetChartsApi {
   /** 单元格改动后重算全部图表的派生数据 */
   applyData: (snapshot: WorkbookSnapshotLite, sheetId: string | null) => void;
   /** 实例重建：列表为空才采纳，别把用户刚插的图抹掉 */
-  adoptIfEmpty: (configs: ChartConfig[], rawParts?: RawChartParts | null) => boolean;
+  adoptIfEmpty: (configs: ChartConfig[]) => boolean;
   /** 换文档：无条件替换 */
-  reset: (configs: ChartConfig[], rawParts?: RawChartParts | null) => void;
+  reset: (configs: ChartConfig[]) => void;
 }
 
 export function useSheetCharts({
@@ -79,7 +75,6 @@ export function useSheetCharts({
   const [dataMap, setDataMap] = useState<Record<string, ChartData | null>>({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [notice, setNotice] = useState(false);
-  const [importReport, setImportReport] = useState<ChartImportReport | null>(null);
   const seqRef = useRef(0);
 
   const latest = useRef({ bounds, onCommit });
@@ -194,28 +189,26 @@ export function useSheetCharts({
 
   const select = useCallback((id: string | null) => setSelectedId(id), []);
 
-  const adopt = useCallback((configs: ChartConfig[], rawParts?: RawChartParts | null) => {
+  const adopt = useCallback((configs: ChartConfig[]) => {
     chartsRef.current = configs;
     setCharts(configs);
     setSelectedId(configs[0]?.id ?? null);
-    // 导入提示：能转成可编辑配置的 + 只能原样保留的（两者都为 0 时为 null，不显示）
-    setImportReport(summarizeImport(configs, rawParts?.parts));
   }, []);
 
   const adoptIfEmpty = useCallback(
-    (configs: ChartConfig[], rawParts?: RawChartParts | null): boolean => {
+    (configs: ChartConfig[]): boolean => {
       // 已经有图表 = 来自草稿（用户的东西）：重建拿到的原始快照不能覆盖它
       if (chartsRef.current.length > 0) return false;
-      adopt(configs, rawParts);
+      adopt(configs);
       return true;
     },
     [adopt],
   );
 
   const reset = useCallback(
-    (configs: ChartConfig[], rawParts?: RawChartParts | null) => {
+    (configs: ChartConfig[]): void => {
       setNotice(false);
-      adopt(configs, rawParts);
+      adopt(configs);
     },
     [adopt],
   );
@@ -226,7 +219,6 @@ export function useSheetCharts({
     dataMap,
     selectedId,
     notice,
-    importReport,
     select,
     insert,
     update,

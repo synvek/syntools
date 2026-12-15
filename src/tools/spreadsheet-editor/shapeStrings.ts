@@ -403,46 +403,92 @@ export const shapeStrings: Record<string, ResourceTree> = Object.fromEntries(
  * 没有并进上面的行式表：那张表是 34 键 × 9 语言的固定矩阵，加列会让 diff 变噪音；
  * 这里按语言对象补两条，注册时一起合并进 `tools.sheet.*`。
  */
-const EXTRA_COPY: Record<string, { shapeFormat: string; shapeDrawHint: string }> = {
+const EXTRA_COPY: Record<
+  string,
+  {
+    shapeFormat: string;
+    shapeChange: string;
+    shapeStyle: string;
+    shapeArrange: string;
+    shapeStrokeWidth: string;
+    shapeDrawHint: string;
+  }
+> = {
   zh: {
     shapeFormat: '形状格式',
+    shapeChange: '更改形状',
+    shapeStyle: '形状样式',
+    shapeArrange: '排列',
+    shapeStrokeWidth: '线宽',
     shapeDrawHint: '在表格中拖拽绘制形状；单击插入默认大小；Esc 取消',
   },
   en: {
     shapeFormat: 'Shape format',
+    shapeChange: 'Change Shape',
+    shapeStyle: 'Shape Styles',
+    shapeArrange: 'Arrange',
+    shapeStrokeWidth: 'Line Width',
     shapeDrawHint:
       'Drag on the sheet to draw the shape; click to insert at default size; Esc to cancel',
   },
   'zh-TW': {
     shapeFormat: '圖形格式',
+    shapeChange: '變更圖形',
+    shapeStyle: '圖形樣式',
+    shapeArrange: '排列',
+    shapeStrokeWidth: '線寬',
     shapeDrawHint: '在工作表中拖曳繪製圖形；按一下插入預設大小；Esc 取消',
   },
   ja: {
     shapeFormat: '図形の書式',
+    shapeChange: '図形の変更',
+    shapeStyle: '図形のスタイル',
+    shapeArrange: '配置',
+    shapeStrokeWidth: '線の太さ',
     shapeDrawHint: 'シート上でドラッグして図形を描画します。クリックで既定サイズ、Esc でキャンセル',
   },
   fr: {
     shapeFormat: 'Format de la forme',
+    shapeChange: 'Modifier la forme',
+    shapeStyle: 'Styles de forme',
+    shapeArrange: 'Disposition',
+    shapeStrokeWidth: 'Épaisseur du trait',
     shapeDrawHint:
       'Faites glisser sur la feuille pour dessiner la forme ; cliquez pour la taille par défaut ; Échap pour annuler',
   },
   de: {
     shapeFormat: 'Formformat',
+    shapeChange: 'Form ändern',
+    shapeStyle: 'Formstile',
+    shapeArrange: 'Anordnen',
+    shapeStrokeWidth: 'Linienstärke',
     shapeDrawHint:
       'Auf dem Blatt ziehen, um die Form zu zeichnen; Klicken für Standardgröße; Esc zum Abbrechen',
   },
   it: {
     shapeFormat: 'Formato forma',
+    shapeChange: 'Cambia forma',
+    shapeStyle: 'Stili forma',
+    shapeArrange: 'Disponi',
+    shapeStrokeWidth: 'Spessore linea',
     shapeDrawHint:
       'Trascina sul foglio per disegnare la forma; clic per la dimensione predefinita; Esc per annullare',
   },
   es: {
     shapeFormat: 'Formato de forma',
+    shapeChange: 'Cambiar forma',
+    shapeStyle: 'Estilos de forma',
+    shapeArrange: 'Organizar',
+    shapeStrokeWidth: 'Grosor de línea',
     shapeDrawHint:
       'Arrastra en la hoja para dibujar la forma; haz clic para el tamaño predeterminado; Esc para cancelar',
   },
   pt: {
     shapeFormat: 'Formato da forma',
+    shapeChange: 'Alterar forma',
+    shapeStyle: 'Estilos de forma',
+    shapeArrange: 'Organizar',
+    shapeStrokeWidth: 'Espessura da linha',
     shapeDrawHint:
       'Arraste na planilha para desenhar a forma; clique para o tamanho padrão; Esc para cancelar',
   },

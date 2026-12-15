@@ -1,6 +1,8 @@
 import { editorMenuItem, type EditorMenu } from '@/core/components/editorChrome';
 import { fontPreviewOptions } from '@/core/components/ribbon/ribbonPreviewOptions';
 import type { RibbonMenuItem, RibbonTab } from '@/core/components/ribbon/types';
+import { SHAPE_GROUPS, SHAPE_PRESETS } from '@/core/drawing/shapeCatalog';
+import type { SheetShapeConfig } from './shapes';
 import {
   BORDER_PRESETS,
   BORDER_STYLES,
@@ -164,6 +166,12 @@ export interface SheetRibbonContext extends SheetCommandContext {
   borderColor: string;
   setBorderStyle: (style: BorderStyleId) => void;
   setBorderColor: (color: string) => void;
+  /** Selected floating shape: drives the contextual 形状格式 tab (absent when nothing is selected) */
+  selectedShape: SheetShapeConfig | null;
+  updateShape: (patch: Partial<SheetShapeConfig>) => void;
+  removeShape: () => void;
+  bringShapeFront: () => void;
+  sendShapeBack: () => void;
 }
 
 /** One command, described once and reused by the menu bar and the ribbon */
@@ -966,6 +974,173 @@ function menuItems(ctx: SheetCommandContext, ids: SheetCommandId[]): RibbonMenuI
   });
 }
 
+const SHAPE_STROKE_WIDTHS = [0, 0.5, 1, 1.5, 2, 3, 4, 6, 8] as const;
+const SHAPE_ROTATION_PRESETS = [0, 45, 90, 135, 180, 225, 270, 315] as const;
+
+const clampShapeStrokeWidth = (value: number): number =>
+  Math.min(24, Math.max(0, Math.round(value * 10) / 10));
+const normalizeShapeRotation = (value: number): number => ((Math.round(value) % 360) + 360) % 360;
+
+/** Contextual 形状格式 tab: appears only while a floating shape is selected (Excel behaviour) */
+function shapeFormatTab(ctx: SheetRibbonContext, shape: SheetShapeConfig): RibbonTab {
+  const update = (patch: Partial<SheetShapeConfig>) => ctx.updateShape(patch);
+  const strokeWidth = String(shape.strokeWidth);
+  const rotation = String(Math.round(shape.rotation ?? 0));
+
+  return {
+    id: 'shape-format',
+    label: ctx.t('tools.sheet.shapeFormat'),
+    groups: [
+      {
+        id: 'shape',
+        label: ctx.t('tools.sheet.shapeChange'),
+        priority: 9,
+        items: [
+          {
+            kind: 'select',
+            id: 'shape-prst',
+            label: ctx.t('tools.sheet.shapeChange'),
+            value: shape.prst,
+            width: 'md',
+            listWidth: 'wide',
+            options: SHAPE_GROUPS.flatMap((group) => [
+              {
+                value: `__group_${group.id}`,
+                label: ctx.t(`tools.sheet.${group.labelKey}`),
+                heading: true,
+              },
+              ...SHAPE_PRESETS.filter((preset) => preset.group === group.id).map((preset) => ({
+                value: preset.prst,
+                label: ctx.t(`tools.sheet.${preset.labelKey}`),
+              })),
+            ]),
+            onChange: (value) => update({ prst: value, adj: undefined }),
+          },
+        ],
+      },
+      {
+        id: 'shape-style',
+        label: ctx.t('tools.sheet.shapeStyle'),
+        priority: 8,
+        items: [],
+        rows: [
+          [
+            {
+              kind: 'color',
+              id: 'shape-fill',
+              label: ctx.t('tools.sheet.shapeFill'),
+              icon: 'fillColor',
+              value: shape.fill,
+              onPick: (color) => update({ fill: color }),
+            },
+            {
+              kind: 'color',
+              id: 'shape-stroke',
+              label: ctx.t('tools.sheet.shapeStroke'),
+              icon: 'borders',
+              value: shape.stroke,
+              onPick: (color) => update({ stroke: color }),
+            },
+            {
+              kind: 'select',
+              id: 'shape-stroke-width',
+              label: ctx.t('tools.sheet.shapeStrokeWidth'),
+              value: strokeWidth,
+              width: 'xs',
+              editable: true,
+              display: '1',
+              options: SHAPE_STROKE_WIDTHS.map((width) => ({
+                value: String(width),
+                label: String(width),
+              })),
+              fromDraft: (draft) => {
+                const parsed = Number(draft);
+                return Number.isFinite(parsed)
+                  ? String(clampShapeStrokeWidth(parsed))
+                  : strokeWidth;
+              },
+              onChange: (value) => {
+                const parsed = Number(value);
+                if (Number.isFinite(parsed)) update({ strokeWidth: clampShapeStrokeWidth(parsed) });
+              },
+            },
+            {
+              kind: 'select',
+              id: 'shape-rotate',
+              label: ctx.t('tools.sheet.shapeRotate'),
+              value: rotation,
+              width: 'xs',
+              editable: true,
+              display: '0',
+              options: SHAPE_ROTATION_PRESETS.map((angle) => ({
+                value: String(angle),
+                label: `${angle}°`,
+              })),
+              fromDraft: (draft) => {
+                const parsed = Number(draft);
+                return Number.isFinite(parsed) ? String(normalizeShapeRotation(parsed)) : rotation;
+              },
+              onChange: (value) => {
+                const parsed = Number(value);
+                if (Number.isFinite(parsed)) update({ rotation: normalizeShapeRotation(parsed) });
+              },
+            },
+          ],
+        ],
+      },
+      {
+        id: 'shape-text',
+        label: ctx.t('tools.sheet.shapeText'),
+        priority: 7,
+        items: [
+          {
+            kind: 'select',
+            id: 'shape-text',
+            label: ctx.t('tools.sheet.shapeText'),
+            value: shape.text ?? '',
+            width: 'md',
+            editable: true,
+            display: ctx.t('tools.sheet.shapeText'),
+            options: [],
+            onChange: (value) => update({ text: value }),
+          },
+        ],
+      },
+      {
+        id: 'shape-arrange',
+        label: ctx.t('tools.sheet.shapeArrange'),
+        priority: 6,
+        items: [
+          {
+            kind: 'button',
+            id: 'shape-bring-front',
+            label: ctx.t('tools.sheet.shapeBringFront'),
+            icon: 'layerFront',
+            size: 'large',
+            onSelect: () => ctx.bringShapeFront(),
+          },
+          {
+            kind: 'button',
+            id: 'shape-send-back',
+            label: ctx.t('tools.sheet.shapeSendBack'),
+            icon: 'layerBack',
+            size: 'large',
+            onSelect: () => ctx.sendShapeBack(),
+          },
+          {
+            kind: 'button',
+            id: 'shape-remove',
+            label: ctx.t('tools.sheet.shapeRemove'),
+            icon: 'trash',
+            size: 'large',
+            onSelect: () => ctx.removeShape(),
+          },
+        ],
+      },
+    ],
+  };
+}
+
 /**
  * The seven Excel tabs. Group ids are stable so `data-testid="ribbon-<group>-<item>"` selectors and
  * the low-priority groups of the overflow logic stay predictable.
@@ -1039,7 +1214,7 @@ export function buildSheetRibbonTabs(ctx: SheetRibbonContext): RibbonTab[] {
     },
   ];
 
-  return [
+  const tabs: RibbonTab[] = [
     {
       id: 'home',
       label: ctx.t('tools.sheet.tab.home'),
@@ -1484,4 +1659,6 @@ export function buildSheetRibbonTabs(ctx: SheetRibbonContext): RibbonTab[] {
       ],
     },
   ];
+  if (ctx.selectedShape) tabs.push(shapeFormatTab(ctx, ctx.selectedShape));
+  return tabs;
 }

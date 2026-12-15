@@ -108,6 +108,62 @@ test('spreadsheet: shape follows the sheet when it scrolls', async ({ page }) =>
   expect(Math.round(restored.shape!.top)).toBe(Math.round(before.shape!.top));
 });
 
+test('spreadsheet: selecting a shape opens the contextual 形状格式 tab, not a second toolbar', async ({
+  page,
+}) => {
+  await openEditor(page);
+  await insertShape(page);
+
+  // Both old surfaces are gone: no bar above the grid, no floating inspector inside the shape
+  await expect(page.getByTestId('sheet-shape-format-bar')).toHaveCount(0);
+  await expect(page.getByTestId('sheet-shape').locator('button')).toHaveCount(0);
+  await expect(page.getByTestId('sheet-shape').locator('[data-shape-handle]')).toHaveCount(9);
+  await expect(page.getByRole('tab', { name: '形状格式', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+
+  const shape = page.getByTestId('sheet-shape');
+  const strokeWidth = page.getByTestId('ribbon-shape-style-shape-stroke-width').locator('input');
+  await strokeWidth.fill('4');
+  await strokeWidth.press('Enter');
+  await expect(shape.locator('svg path')).toHaveAttribute('stroke-width', '4');
+
+  const rotate = page.getByTestId('ribbon-shape-style-shape-rotate').locator('input');
+  await rotate.fill('90');
+  await rotate.press('Enter');
+  await expect(shape).toHaveAttribute('style', /rotate\(90deg\)/);
+
+  const text = page.getByTestId('ribbon-shape-text-shape-text').locator('input');
+  await text.fill('季度汇总');
+  await text.press('Enter');
+  await expect(shape).toContainText('季度汇总');
+
+  await page.getByTestId('ribbon-shape-style-shape-fill').click();
+  await page.getByRole('button', { name: '#C00000' }).click();
+  await expect(shape.locator('svg path')).toHaveAttribute('fill', /#c00000/i);
+
+  // Deleting from the ribbon drops the selection, the contextual tab, and restores 插入
+  await page.getByTestId('ribbon-shape-arrange-shape-remove').click();
+  await expect(page.getByTestId('sheet-shape')).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: '形状格式', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: '插入', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+});
+
+test('spreadsheet: imported charts do not show the old import notice', async ({ page }) => {
+  await page.goto('/tools/spreadsheet-editor?template=sales');
+  await expect(page.locator('canvas').first()).toBeVisible();
+  await page.waitForTimeout(1500);
+  await page.getByTestId('sheet-tabs').getByRole('tab', { name: 'Summary' }).click();
+  await page.waitForTimeout(500);
+
+  await expect(page.getByTestId('sheet-chart-overlay')).toHaveCount(1);
+  await expect(page.getByText(/已导入.*图表/)).toHaveCount(0);
+});
+
 test('spreadsheet: shapes export as native xdr:sp anchors', async ({ page }) => {
   await openEditor(page);
   await insertShape(page, 'ellipse');

@@ -208,4 +208,32 @@ describe('RibbonComboBox', () => {
     expect(screen.getByText('常用')).toBeTruthy();
     expect(screen.getAllByRole('option')).toHaveLength(1);
   });
+
+  it('keeps an editable box with no presets type-only: no list, no chevron, Enter commits', () => {
+    const onChange = vi.fn();
+    render(
+      <RibbonComboBox
+        item={item({
+          label: '形状文字',
+          value: '',
+          options: [],
+          editable: true,
+          display: '形状文字',
+          onChange,
+        })}
+        accent="blue"
+        testId="ribbon-shape-text-shape-text"
+      />,
+    );
+    const input = screen.getByRole('combobox', { name: '形状文字' });
+    expect(screen.queryByRole('button', { name: '形状文字' })).toBeNull();
+
+    fireEvent.click(input);
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(screen.queryByRole('listbox')).toBeNull();
+
+    fireEvent.change(input, { target: { value: '销售汇总' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onChange).toHaveBeenCalledWith('销售汇总');
+  });
 });

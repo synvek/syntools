@@ -1,7 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChartConfig } from '../charts';
-import type { RawChartParts } from '../rawChartParts';
 import type { WorkbookSnapshotLite } from '../core';
 import { useSheetCharts, type ChartEngine, type UseSheetChartsOptions } from './useSheetCharts';
 
@@ -10,17 +9,12 @@ const deps = vi.hoisted(() => ({
   chartDataSheetId: vi.fn((config: { dataSheetId?: string }, sheetId: string | null) => {
     return config.dataSheetId ?? sheetId;
   }),
-  summarizeImport: vi.fn((charts: unknown[], parts?: unknown[]) => ({
-    editable: { total: charts.length, byType: {} },
-    kept: { total: parts?.length ?? 0, byType: {} },
-  })),
 }));
 
 vi.mock('../charts', () => ({
   buildChartData: deps.buildChartData,
   chartDataSheetId: deps.chartDataSheetId,
 }));
-vi.mock('../chartImport', () => ({ summarizeImport: deps.summarizeImport }));
 
 const SNAPSHOT = { sheetOrder: ['s1'], sheets: { s1: {} } } as unknown as WorkbookSnapshotLite;
 const DATA = { categories: ['A', 'B'], series: [{ name: 's', values: [1, 2] }] } as never;
@@ -213,19 +207,5 @@ describe('useSheetCharts', () => {
     act(() => view.result.current.reset([chartFixture('next')]));
     expect(view.result.current.charts[0].id).toBe('next');
     expect(view.result.current.notice).toBe(false);
-  });
-
-  it('采纳时统计"可编辑 / 原样保留"的图表（保留份数来自 rawParts）', () => {
-    const rawParts = { parts: [{ kind: 'chart' }] } as unknown as RawChartParts;
-    const { view } = setup();
-    act(() => view.result.current.adoptIfEmpty([chartFixture('c1')], rawParts));
-    expect(deps.summarizeImport).toHaveBeenCalledWith(
-      [expect.objectContaining({ id: 'c1' })],
-      [{ kind: 'chart' }],
-    );
-    expect(view.result.current.importReport).toEqual({
-      editable: { total: 1, byType: {} },
-      kept: { total: 1, byType: {} },
-    });
   });
 });

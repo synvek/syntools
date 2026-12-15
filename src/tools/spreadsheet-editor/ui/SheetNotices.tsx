@@ -1,8 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { translateToolError } from '@/core/i18n/helpers';
 import type { ToolResult } from '@/core/types';
-import { chartTypeBreakdown, type ChartImportReport } from '../chartImport';
-import { CHART_TYPE_LABEL_KEY } from '../charts';
 import type { DocStoreStatus } from '../docStore';
 import type { SheetIssue } from '../issues';
 import { StorageNotice } from '../DocLibraryPanel';
@@ -10,8 +8,7 @@ import { StorageNotice } from '../DocLibraryPanel';
 /**
  * 表格工具的行内提示区（P2-4 第十四片）。
  *
- * 这里收的都是"**必须说一句、但不该打断操作**"的话：图表选区为空、图片超限读坏、导入时保留了
- * 多少原生图表、运行时崩了、文档库不可用、草稿降级、某次点击为什么没反应、以及最后一次失败。
+ * 这里收的都是"**必须说一句、但不该打断操作**"的话：图表选区为空、图片超限读坏、运行时崩了、文档库不可用、草稿降级、某次点击为什么没反应、以及最后一次失败。
  *
  * 三条规则写进组件，而不是散在九处 `{x ? <p/> : null}`：
  *
@@ -29,8 +26,6 @@ export interface SheetNoticesProps {
   /** 表格 / 图片的临时提示（成败都可能是这里，文案已翻译） */
   tableNotice: string | null;
   imageNotice: string | null;
-  /** 导入保真：可编辑 / 原样保留的原生图表数量 */
-  chartImport: ChartImportReport | null;
   /** 引擎初始化失败：整个编辑器不可用 */
   runtimeError: boolean;
   storeStatus: DocStoreStatus;
@@ -45,7 +40,7 @@ export interface SheetNoticesProps {
 
 export function SheetNotices(props: SheetNoticesProps) {
   const { t } = useTranslation();
-  const { chartImport, draftNotice, issueNotice, failure } = props;
+  const { draftNotice, issueNotice, failure } = props;
 
   return (
     <>
@@ -64,28 +59,6 @@ export function SheetNotices(props: SheetNoticesProps) {
       {props.imageNotice ? (
         <p role="status" className="px-4 pb-1 text-[12px] text-amber-700 dark:text-amber-400">
           {props.imageNotice}
-        </p>
-      ) : null}
-
-      {/* 导入报告：可编辑的图表数 + 类型明细 + 原样保留的数量，一行说完 */}
-      {chartImport ? (
-        <p role="status" className="text-[11px] text-gray-500 dark:text-gray-400">
-          {chartImport.editable.total > 0
-            ? `${t('tools.sheet.chartImported', { count: chartImport.editable.total })}${
-                chartTypeBreakdown(chartImport.editable).length > 0
-                  ? ` · ${chartTypeBreakdown(chartImport.editable)
-                      .map(
-                        (item) =>
-                          `${t(`tools.sheet.${CHART_TYPE_LABEL_KEY[item.type]}`)} ${item.count}`,
-                      )
-                      .join(' / ')}`
-                  : ''
-              }`
-            : ''}
-          {chartImport.editable.total > 0 && chartImport.kept.total > 0 ? ' · ' : ''}
-          {chartImport.kept.total > 0
-            ? t('tools.sheet.chartKept', { count: chartImport.kept.total })
-            : ''}
         </p>
       ) : null}
 
