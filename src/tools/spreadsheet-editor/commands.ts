@@ -98,6 +98,8 @@ export interface SheetActions {
   redo: () => void;
   insertChart: () => void;
   insertShape: () => void;
+  insertIcon: () => void;
+  insertFormula: () => void;
   insertImage: () => void;
   insertPivot: () => void;
   openNames: () => void;
@@ -692,16 +694,30 @@ const SHEET_COMMAND_DEFS = {
   },
   insertChart: {
     id: 'insertChart',
-    labelKey: 'tools.sheet.insertChart',
+    labelKey: 'tools.sheet.insertChartButton',
     icon: 'chart',
     run: (ctx: SheetCommandContext) => ctx.actions.insertChart(),
     disabled: (ctx: SheetCommandContext) => ctx.busy,
   },
   insertShape: {
     id: 'insertShape',
-    labelKey: 'tools.sheet.insertShape',
+    labelKey: 'tools.sheet.insertShapeButton',
     icon: 'shapes',
     run: (ctx: SheetCommandContext) => ctx.actions.insertShape(),
+    disabled: (ctx: SheetCommandContext) => ctx.busy,
+  },
+  insertIcon: {
+    id: 'insertIcon',
+    labelKey: 'tools.sheet.insertIconButton',
+    icon: 'star',
+    run: (ctx: SheetCommandContext) => ctx.actions.insertIcon(),
+    disabled: (ctx: SheetCommandContext) => ctx.busy,
+  },
+  insertFormula: {
+    id: 'insertFormula',
+    labelKey: 'tools.sheet.insertFormulaButton',
+    icon: 'math',
+    run: (ctx: SheetCommandContext) => ctx.actions.insertFormula(),
     disabled: (ctx: SheetCommandContext) => ctx.busy,
   },
   insertImage: {
@@ -1324,9 +1340,11 @@ export function buildSheetRibbonTabs(ctx: SheetRibbonContext): RibbonTab[] {
           id: 'illustrations',
           label: ctx.t('tools.sheet.grp.illustrations'),
           items: [
-            asItem('insertChart', 'large'),
-            asItem('insertShape', 'large'),
             asItem('insertImage', 'large'),
+            asItem('insertShape', 'large'),
+            asItem('insertChart', 'large'),
+            asItem('insertFormula', 'large'),
+            asItem('insertIcon', 'large'),
           ],
         },
         {

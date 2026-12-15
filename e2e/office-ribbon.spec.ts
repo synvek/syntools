@@ -73,17 +73,15 @@ test.describe('word processor ribbon', () => {
     await page.goto('/tools/rich-text-editor');
     await expect(page.locator('.tiptap')).toBeVisible();
 
-    // Preset → drag on the page (the gallery only arms the draw layer). Both halves are retried
-    // together: a drag whose mouse steps land while the menu is still closing consumes the preset
-    // without inserting anything, and re-arming needs the whole sequence again.
+    // Preset in the shared insert panel → drag on the page (the panel only arms the draw layer).
     const shape = page.locator('.tiptap .rte-shape-node');
     const armShape = async () => {
       await page.getByRole('tab', { name: '插入', exact: true }).click();
-      await page.getByRole('button', { name: '插入形状' }).click();
-      await page
-        .getByTestId('rich-text-shape-menu')
-        .locator('[data-shape-preset="roundRect"]')
-        .click();
+      await page.getByRole('button', { name: '形状', exact: true }).click();
+      const panel = page.getByTestId('insert-panel');
+      await expect(panel).toBeVisible();
+      await panel.locator('[data-shape-preset="roundRect"]').click();
+      await expect(panel).toHaveCount(0);
     };
     const drawShape = async () => {
       const surface = await page.locator('.tiptap').boundingBox();

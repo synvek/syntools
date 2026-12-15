@@ -126,13 +126,17 @@ test.describe('slide editor (zh-CN)', () => {
   });
 
   /**
-   * Shapes live in the ribbon's "形状" dropdown on the 插入 tab. Picking a preset only arms the draw
-   * tool (PowerPoint behaviour), so the shape is created by dragging a box on the canvas.
+   * Shapes live behind the ribbon's "形状" button on the 插入 tab (shared insert panel). Picking a
+   * preset only arms the draw tool (PowerPoint behaviour), so the shape is created by dragging a
+   * box on the canvas.
    */
   async function insertShape(page: Page, name: string) {
     await ribbonTab(page, '插入');
     await page.getByRole('button', { name: '形状', exact: true }).click();
-    await page.getByRole('menuitem', { name, exact: true }).click();
+    const panel = page.getByTestId('insert-panel');
+    await expect(panel).toBeVisible();
+    await panel.getByRole('button', { name, exact: true }).click();
+    await expect(panel).toHaveCount(0);
 
     const canvas = page.getByLabel('slide canvas');
     const box = await canvas.boundingBox();
@@ -3505,7 +3509,7 @@ test.describe('word processor: overlay stack and keyboard (implementation plan P
     await expect(dialog).toHaveCount(0);
   });
 
-  test('style gallery and shape menu support arrow keys, Esc and outside clicks', async ({
+  test('style gallery and insert panel support keyboard focus, Esc and outside clicks', async ({
     page,
   }) => {
     await page.goto('/tools/rich-text-editor');
@@ -3523,10 +3527,13 @@ test.describe('word processor: overlay stack and keyboard (implementation plan P
 
     await page.getByRole('tab', { name: '插入', exact: true }).click();
     await page.getByTestId('ribbon-illustrations-insert-shape').click();
-    const shapes = page.getByTestId('rich-text-shape-menu');
+    const shapes = page.getByTestId('insert-panel');
     await expect(shapes).toBeVisible();
-    await page.keyboard.press('End');
-    await expect(shapes.getByRole('menuitem').last()).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(shapes).toHaveCount(0);
+
+    await page.getByTestId('ribbon-illustrations-insert-shape').click();
+    await expect(shapes).toBeVisible();
     await page.mouse.click(5, 5);
     await expect(shapes).toHaveCount(0);
   });
@@ -3609,10 +3616,10 @@ test.describe('word processor: critical paths (implementation plan P0-5)', () =>
 
     await page.getByRole('tab', { name: '插入', exact: true }).click();
     await page.getByTestId('ribbon-illustrations-insert-shape').click();
-    await page
-      .getByTestId('rich-text-shape-menu')
-      .locator('[data-shape-preset="roundRect"]')
-      .click();
+    const insertPanel = page.getByTestId('insert-panel');
+    await expect(insertPanel).toBeVisible();
+    await insertPanel.locator('[data-shape-preset="roundRect"]').click();
+    await expect(insertPanel).toHaveCount(0);
 
     const surface = await editor.boundingBox();
     if (!surface) throw new Error('editor is not laid out');

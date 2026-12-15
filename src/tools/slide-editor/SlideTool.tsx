@@ -42,6 +42,7 @@ import { checkImportFile, importPptxFile } from './pptx/import';
 import { exportPptxWithDiagnostics } from './pptx/export';
 import { analyzeExport, toFidelityIssues } from './pptx/capabilities';
 import { registerSlideStrings } from './strings';
+import { registerInsertPanelStrings } from '../../core/components/insert/insertStrings';
 import { containerElements, useSlideStore } from './store';
 import { countUnresolved } from '../../core/comments/model';
 import { FindReplaceBar } from './ui/FindReplaceBar';
@@ -62,6 +63,7 @@ import './slide.css';
 
 // Tool copy is registered lazily with this chunk, keeping it out of the first-screen language bundle
 registerSlideStrings(i18n);
+registerInsertPanelStrings(i18n, 'slide');
 
 type BusyKind = 'import' | 'export' | null;
 type Failure = { error: string; params?: Record<string, string | number> };

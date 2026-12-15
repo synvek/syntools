@@ -218,7 +218,7 @@ function ImageNode({
         event.stopPropagation();
         onSelect();
       }}
-      onPointerDownCapture={(event) => event.stopPropagation()}
+      onFocus={onSelect}
       className={`pointer-events-auto absolute select-none ${
         selected ? 'outline outline-2 outline-blue-500' : ''
       }`}

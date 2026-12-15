@@ -166,18 +166,15 @@ export interface RichTextRibbonActions {
   bookmarksOpen: boolean;
   onOpenXrefs: () => void;
   xrefsOpen: boolean;
-  onMath: () => void;
+  /** Open the shared insert panel on the chosen tab (shape / chart / icon / formula) */
+  onOpenInsertPanel: (tab: 'shape' | 'chart' | 'icon' | 'formula') => void;
   stylesOpen: boolean;
   onToggleStyles: () => void;
   /** Named style set of the document (P1-1): the gallery applies and edits it */
   namedStyles: NamedStyle[];
   onNamedStylesChange: (styles: NamedStyle[]) => void;
   shapesOpen: boolean;
-  shapeMenuOpen: boolean;
-  onToggleShapeMenu: () => void;
-  onPickShape: (prst: string) => void;
   onOpenShapePanel: () => void;
-  activeShapePrst: string | null;
   templatesOpen: boolean;
   onToggleTemplates: () => void;
   spellcheckOpen: boolean;
@@ -1219,39 +1216,28 @@ export function buildRichTextRibbonTabs(input: RichTextRibbonInput): RibbonTab[]
         item('insert-image', t('tools.richText.image'), 'image', input.onPickImage),
         item(
           'insert-shape',
-          t('tools.richText.shapeInsert'),
+          t('tools.richText.insertShapeButton'),
           'shapeInsert',
-          actions.onToggleShapeMenu,
-          { active: actions.shapeMenuOpen || actions.shapesOpen || state.shapeSelected },
+          () => actions.onOpenInsertPanel('shape'),
+          { active: actions.shapesOpen || state.shapeSelected },
+        ),
+        item('insert-chart', t('tools.richText.insertChartButton'), 'chart', () =>
+          actions.onOpenInsertPanel('chart'),
+        ),
+        item('insert-icon', t('tools.richText.insertIconButton'), 'star', () =>
+          actions.onOpenInsertPanel('icon'),
         ),
         item(
-          'insert-math',
-          state.mathSelected ? t('tools.richText.mathEdit') : t('tools.richText.mathInsert'),
+          'insert-formula',
+          t('tools.richText.insertFormulaButton'),
           'math',
-          actions.onMath,
-          { size: 'small', active: state.mathSelected },
+          () => actions.onOpenInsertPanel('formula'),
+          { active: state.mathSelected },
         ),
-        item(
-          'divider',
-          t('tools.richText.divider'),
-          'horizontalRule',
-          () => chain().setHorizontalRule().run(),
-          {
-            size: 'small',
-          },
+        item('divider', t('tools.richText.divider'), 'horizontalRule', () =>
+          chain().setHorizontalRule().run(),
         ),
       ],
-      // Gallery instead of a menu: picking a preset arms the draw layer, so the grid is the point.
-      // `createElement` instead of JSX so this module can stay a `.ts` data table (no Fast Refresh noise).
-      overlay: actions.shapeMenuOpen
-        ? createElement(ShapeMenu, {
-            open: true,
-            activePrst: actions.activeShapePrst,
-            onPick: actions.onPickShape,
-            onOpenPanel: actions.onOpenShapePanel,
-            onClose: actions.onToggleShapeMenu,
-          })
-        : null,
     },
     {
       id: 'links',

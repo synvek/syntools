@@ -9,7 +9,6 @@ import {
   shapePath,
   shapeScreenRect,
   viewportZoom,
-  SHEET_SHAPE_PRESETS,
   type SheetLayout,
   type SheetShapeConfig,
   type SheetViewport,
@@ -315,6 +314,7 @@ function ShapeNode({
         event.stopPropagation();
         onSelect();
       }}
+      onFocus={onSelect}
       className={`pointer-events-auto absolute ${selected ? 'outline outline-2 outline-blue-500' : ''}`}
       style={{
         left,
@@ -427,64 +427,6 @@ function ShapeNode({
           </div>
         </>
       ) : null}
-    </div>
-  );
-}
-
-/** Insert palette: 23 presets in four groups, rendered as SVG previews */
-export function ShapePalette({
-  onPick,
-  onClose,
-}: {
-  onPick: (prst: string) => void;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div
-      data-testid="sheet-shape-palette"
-      className="absolute right-3 top-3 z-50 w-[264px] rounded-lg border border-gray-300 bg-white p-2 shadow-xl dark:border-gray-600 dark:bg-gray-900"
-    >
-      <div className="mb-1 flex items-center justify-between">
-        <span className="text-xs font-medium text-gray-600 dark:text-gray-300">
-          {t('tools.sheet.insertShape')}
-        </span>
-        <button
-          type="button"
-          aria-label={t('tools.sheet.shapeClose')}
-          onClick={onClose}
-          className="h-5 w-5 rounded text-xs text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
-        >
-          ✕
-        </button>
-      </div>
-      <div className="space-y-1">
-        {SHEET_SHAPE_PRESETS.map((group, index) => (
-          <div key={index} className="flex flex-wrap gap-1">
-            {group.map((preset) => (
-              <button
-                key={preset.prst}
-                type="button"
-                data-shape-preset={preset.prst}
-                title={t(`tools.sheet.${preset.labelKey}`)}
-                aria-label={t(`tools.sheet.${preset.labelKey}`)}
-                onClick={() => onPick(preset.prst)}
-                className="flex h-7 w-7 items-center justify-center rounded border border-gray-200 hover:border-blue-500 hover:bg-blue-50 dark:border-gray-700 dark:hover:bg-blue-950"
-              >
-                <svg width={20} height={16} viewBox="0 0 20 16" aria-hidden="true">
-                  <path
-                    d={shapePath({ prst: preset.prst, width: 20, height: 16 })}
-                    fill="#4472c4"
-                    stroke="#2f5597"
-                    strokeWidth={1}
-                    vectorEffect="non-scaling-stroke"
-                  />
-                </svg>
-              </button>
-            ))}
-          </div>
-        ))}
-      </div>
     </div>
   );
 }

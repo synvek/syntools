@@ -8,7 +8,6 @@ import type {
   RibbonSelectOption,
   RibbonTab,
 } from '@/core/components/ribbon/types';
-import { SHAPE_PRESETS } from '../model/factory';
 import type { RunStyle, ShapeGeometry, TextAlign } from '../model/types';
 
 /**
@@ -186,18 +185,6 @@ const numericOptions = (values: readonly number[]) =>
 export function buildSlideRibbonTabs(ctx: SlideRibbonContext): RibbonTab[] {
   const { t } = ctx;
   const selectionDisabled = !ctx.hasSelection;
-
-  const shapeMenu: RibbonMenuItem[] = SHAPE_PRESETS.map((preset) => ({
-    id: preset.key,
-    label: t(`tools.slide.${preset.key}`),
-    icon:
-      preset.geom.kind === 'ellipse'
-        ? 'shapeEllipse'
-        : preset.geom.kind === 'star' || preset.geom.kind === 'polygon'
-          ? 'shapeStar'
-          : 'shapeRect',
-    onSelect: () => ctx.insertShape(preset.geom),
-  }));
 
   const alignMenu: RibbonMenuItem[] = (
     [
@@ -606,49 +593,24 @@ export function buildSlideRibbonTabs(ctx: SlideRibbonContext): RibbonTab[] {
           items: [item('text-box', t('tools.slide.insertText'), 'text', ctx.insertText)],
         },
         {
-          id: 'shapes',
-          label: t('tools.slide.grpShapes'),
-          priority: 8,
-          items: [
-            {
-              kind: 'menu',
-              id: 'shape',
-              label: t('tools.slide.insertShape'),
-              icon: 'shapes',
-              menu: shapeMenu,
-            },
-            item('line', t('tools.slide.insertLine'), 'shapeLine', ctx.insertLine, {
-              size: 'small',
-            }),
-          ],
-        },
-        {
           id: 'illustrations',
           label: t('tools.slide.grpIllustrations'),
           priority: 7,
           items: [
             item('image', t('tools.slide.insertImage'), 'image', ctx.pickImage),
-            item('media', t('tools.slide.insertMedia'), 'film', ctx.pickMedia, { size: 'small' }),
+            item('media', t('tools.slide.insertMedia'), 'film', ctx.pickMedia),
             item('table', t('tools.slide.insertTable'), 'table', ctx.insertTable),
+            item('shape', t('tools.slide.insertShape'), 'shapes', () =>
+              ctx.openInsertPanel('shape'),
+            ),
             item('chart', t('tools.slide.insertChart'), 'chart', () =>
               ctx.openInsertPanel('chart'),
             ),
-            item(
-              'formula',
-              t('tools.slide.insertFormula'),
-              'math',
-              () => ctx.openInsertPanel('formula'),
-              {
-                size: 'small',
-              },
+            item('formula', t('tools.slide.insertFormula'), 'math', () =>
+              ctx.openInsertPanel('formula'),
             ),
-            item('icon', t('tools.slide.insertIcon'), 'star', () => ctx.openInsertPanel('icon'), {
-              size: 'small',
-            }),
-            // Large: as a small button it was the only item in the last column
-            item('shape-library', t('tools.slide.insertShapeLib'), 'grid', () =>
-              ctx.openInsertPanel('shape'),
-            ),
+            item('icon', t('tools.slide.insertIcon'), 'star', () => ctx.openInsertPanel('icon')),
+            item('line', t('tools.slide.insertLine'), 'shapeLine', ctx.insertLine),
           ],
         },
       ],

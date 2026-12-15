@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { clearDraft } from './draft';
 import { formatBytes } from '@/core/components/editorChrome';
@@ -19,7 +26,13 @@ import {
   type SheetLayout,
   type SheetViewport,
 } from './shapes';
-import { ShapeLayer, ShapePalette } from './ui/ShapeOverlay';
+import { ShapeLayer } from './ui/ShapeOverlay';
+import { InsertPanel } from '@/core/components/insert/InsertPanel';
+import { buildInsertPanelData } from '@/core/components/insert/insertConfig';
+import { registerInsertPanelStrings } from '@/core/components/insert/insertStrings';
+import { svgToPngDataUrl, latexToPngDataUrl } from '@/core/components/insert/raster';
+import { findIcon, iconSvg } from '@/core/drawing/icons';
+import { CHART_TYPES, type ChartType } from './charts';
 import { ShapeDrawLayer } from './ui/ShapeDrawLayer';
 import { ShapeFormatBar } from './ui/ShapeFormatBar';
 import { ImageLayer } from './ui/ImageLayer';
@@ -98,6 +111,7 @@ registerShapeStrings(i18n);
 registerImageStrings(i18n);
 registerMetaStrings(i18n);
 registerRibbonStrings(i18n);
+registerInsertPanelStrings(i18n, 'sheet');
 
 type Failure = Extract<ToolResult<unknown>, { ok: false }>;
 // 图片的读取与测量在 `imageSource.ts`（随 `useSheetObjects` 一起搬走）
@@ -123,6 +137,10 @@ export default function SpreadsheetTool() {
   const [ribbonHost, setRibbonHost] = useState<UniverHandle | null>(null);
   /** 快捷键速查（P1-1）：只有这一处状态留在编排层，因为它要用完整命令上下文渲染 */
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  /** Shared insert panel (shape / chart / icon / formula); null = closed */
+  const [insertPanel, setInsertPanel] = useState<'shape' | 'chart' | 'icon' | 'formula' | null>(
+    null,
+  );
   /** 手机端"改值"浮层：拿到的是打开那一刻的原值，取消即丢弃（P2-8） */
   const [cellEdit, setCellEdit] = useState<{ address: string; value: string } | null>(null);
   /** Sheet height = whatever remains in the first viewport (sheet tabs / status bar stay visible, "related tools" is pushed below the fold) */
@@ -345,9 +363,6 @@ export default function SpreadsheetTool() {
     updateShape,
     removeShape,
     reorderShape,
-    paletteOpen: shapePaletteOpen,
-    openPalette: openShapePalette,
-    closePalette: closeShapePalette,
     drawPrst: shapeDrawPrst,
     choosePreset: chooseShapePreset,
     cancelDraw: cancelShapeDraw,
@@ -357,6 +372,7 @@ export default function SpreadsheetTool() {
     selectImage,
     imageAccept,
     addImageFile,
+    addImageData,
     updateImage,
     removeImage,
     reorderImage,
@@ -1005,6 +1021,102 @@ export default function SpreadsheetTool() {
    * 命令表面（P2-4 第十二片）：命令表 → 真实动作 / 真实事实的接线全部在 hook 里。
    * 组件只交出"能力"（谁打开哪个框、哪个句柄、哪些事实），不再自己维护 90 行 if/then。
    */
+  const insertPanelData = useMemo(
+    () => buildInsertPanelData(t, 'sheet', { chartIds: CHART_TYPES }),
+    [t],
+  );
+
+  /** 一次只能选中一个浮动对象：切换对象或点回网格时，其余对象的选中态一起清掉 */
+  const clearObjectSelection = useCallback(() => {
+    selectShape(null);
+    selectImage(null);
+    selectChart(null);
+  }, [selectShape, selectImage, selectChart]);
+
+  const handleSelectShape = useCallback(
+    (id: string | null) => {
+      selectShape(id);
+      if (!id) return;
+      selectImage(null);
+      selectChart(null);
+    },
+    [selectShape, selectImage, selectChart],
+  );
+
+  const handleSelectImage = useCallback(
+    (id: string | null) => {
+      selectImage(id);
+      if (!id) return;
+      selectShape(null);
+      selectChart(null);
+    },
+    [selectShape, selectImage, selectChart],
+  );
+
+  const handleSelectChart = useCallback(
+    (id: string | null) => {
+      selectChart(id);
+      if (!id) return;
+      selectShape(null);
+      selectImage(null);
+    },
+    [selectShape, selectImage, selectChart],
+  );
+
+  /** 点击网格 / 空白处（对象浮层以外）时取消选中，避免对象一直保持焦点 */
+  const handleSurfacePointerDownCapture = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const target = event.target;
+    if (
+      target instanceof Element &&
+      target.closest(
+        '[data-testid="sheet-shape"], [data-testid="sheet-image"], [data-testid="sheet-chart-overlay"]',
+      )
+    ) {
+      return;
+    }
+    clearObjectSelection();
+  };
+
+  const handleInsertShape = (prst: string) => {
+    setInsertPanel(null);
+    clearObjectSelection();
+    chooseShapePreset(prst);
+  };
+
+  const handleInsertChart = (chartId: string) => {
+    setInsertPanel(null);
+    clearObjectSelection();
+    insertChart(chartId as ChartType);
+  };
+
+  const handleInsertIcon = async (iconId: string) => {
+    setInsertPanel(null);
+    const icon = findIcon(iconId);
+    if (!icon) return;
+    try {
+      const dataUrl = await svgToPngDataUrl(iconSvg(icon), 64, 64);
+      clearObjectSelection();
+      addImageData(dataUrl, `icon-${icon.id}.png`, 64, 64);
+    } catch (error) {
+      console.warn('[sheet] icon rasterization failed:', error);
+    }
+  };
+
+  const handleInsertFormula = async (latex: string) => {
+    setInsertPanel(null);
+    try {
+      const result = await latexToPngDataUrl(latex, true);
+      clearObjectSelection();
+      addImageData(result.dataUrl, 'formula.png', result.width, result.height);
+    } catch (error) {
+      console.warn('[sheet] formula rasterization failed:', error);
+    }
+  };
+
+  /**
+   * 命令表面（P2-4 第十二片）：命令表 → 真实动作 / 真实事实的接线全部在 hook 里。
+   * 组件只交出"能力"（谁打开哪个框、哪个句柄、哪些事实），不再自己维护 90 行 if/then。
+   */
   const { ribbonBase, menu, commandCtx } = useSheetCommandSurface({
     t,
     handleRef,
@@ -1019,8 +1131,10 @@ export default function SpreadsheetTool() {
     openLibrary,
     openVersions,
     openPresent,
-    insertChart,
-    insertShape: openShapePalette,
+    insertChart: () => setInsertPanel('chart'),
+    insertShape: () => setInsertPanel('shape'),
+    insertIcon: () => setInsertPanel('icon'),
+    insertFormula: () => setInsertPanel('formula'),
     insertPivot: openPivot,
     openNames,
     insertTable,
@@ -1150,6 +1264,18 @@ export default function SpreadsheetTool() {
         failure={failure}
       />
 
+      {insertPanel ? (
+        <InsertPanel
+          {...insertPanelData}
+          initialTab={insertPanel}
+          onInsertShape={handleInsertShape}
+          onInsertChart={handleInsertChart}
+          onInsertIcon={(iconId) => void handleInsertIcon(iconId)}
+          onInsertFormula={(latex) => void handleInsertFormula(latex)}
+          onClose={() => setInsertPanel(null)}
+        />
+      ) : null}
+
       {/* 选中形状时的上下文格式栏（对应 Excel 的「形状格式」选项卡）。窄屏不显示对象浮层，
           这条栏也就没有可编辑的对象，留着只会白占一行（P2-8） */}
       {narrow ? null : (
@@ -1174,6 +1300,7 @@ export default function SpreadsheetTool() {
       <div
         ref={surfaceRef}
         className="relative overflow-hidden rounded-lg border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900"
+        onPointerDownCapture={handleSurfacePointerDownCapture}
       >
         <div
           ref={containerRef}
@@ -1200,7 +1327,7 @@ export default function SpreadsheetTool() {
               images={visibleImages}
               layout={shapeLayout}
               selectedId={selectedImageId}
-              onSelect={selectImage}
+              onSelect={handleSelectImage}
               onChange={updateImage}
               onRemove={removeImage}
               onBringFront={(id) => reorderImage(id, 'front')}
@@ -1213,7 +1340,7 @@ export default function SpreadsheetTool() {
               shapes={visibleShapes}
               layout={shapeLayout}
               selectedId={selectedShapeId}
-              onSelect={selectShape}
+              onSelect={handleSelectShape}
               onChange={updateShape}
               onRemove={removeShape}
               onBringFront={(id) => reorderShape(id, 'front')}
@@ -1221,15 +1348,6 @@ export default function SpreadsheetTool() {
               bounds={chartBounds}
               viewport={shapeViewport}
             />
-            {shapePaletteOpen ? (
-              <ShapePalette
-                onPick={(prst) => {
-                  // Excel 的顺序：选形状 → 在工作表上拖出来；单击则用默认大小
-                  chooseShapePreset(prst);
-                }}
-                onClose={closeShapePalette}
-              />
-            ) : null}
             <ShapeDrawLayer
               prst={shapeDrawPrst}
               layout={shapeLayout}
@@ -1237,9 +1355,10 @@ export default function SpreadsheetTool() {
               surfaceRef={surfaceRef}
               hint={t('tools.sheet.shapeDrawHint')}
               onCancel={cancelShapeDraw}
-              onCreate={(from, width, height) =>
-                insertShape(shapeDrawPrst ?? 'rect', from, width, height)
-              }
+              onCreate={(from, width, height) => {
+                clearObjectSelection();
+                insertShape(shapeDrawPrst ?? 'rect', from, width, height);
+              }}
             />
             {visibleCharts.map((config) => (
               <ChartOverlay
@@ -1248,7 +1367,7 @@ export default function SpreadsheetTool() {
                 data={chartDataMap[config.id] ?? null}
                 selected={config.id === selectedChartId}
                 bounds={chartBounds}
-                onSelect={() => selectChart(config.id)}
+                onSelect={() => handleSelectChart(config.id)}
                 onChange={(patch) => updateChart(config.id, patch)}
                 onPickRange={() => pickRangeForChart(config.id)}
                 onClose={() => removeChart(config.id)}

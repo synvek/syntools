@@ -49,6 +49,8 @@ export interface SheetCommandSurfaceDeps {
   /* ------------------------------- 对象 / 元数据 ------------------------------ */
   insertChart: () => void;
   insertShape: () => void;
+  insertIcon: () => void;
+  insertFormula: () => void;
   insertPivot: () => void;
   openNames: () => void;
   insertTable: () => void;
@@ -113,6 +115,8 @@ export function useSheetCommandSurface(deps: SheetCommandSurfaceDeps): SheetComm
     redo: () => handleRef.current?.redo(),
     insertChart: deps.insertChart,
     insertShape: deps.insertShape,
+    insertIcon: deps.insertIcon,
+    insertFormula: deps.insertFormula,
     insertImage: () => imageInputRef.current?.click(),
     insertPivot: deps.insertPivot,
     openNames: deps.openNames,

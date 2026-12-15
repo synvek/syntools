@@ -54,11 +54,7 @@ export interface SheetObjectsApi {
   updateShape: (id: string, patch: Partial<SheetShapeConfig>) => void;
   removeShape: (id: string) => void;
   reorderShape: (id: string, direction: 'front' | 'back') => void;
-  /** 形状库面板 */
-  paletteOpen: boolean;
-  openPalette: () => void;
-  closePalette: () => void;
-  /** 已选中形状库里的样式：下一次在表格上拖拽即按它建形状 */
+  /** 已从共享插入面板选中形状：下一次在表格上拖拽即按它建形状 */
   drawPrst: string | null;
   choosePreset: (prst: string) => void;
   cancelDraw: () => void;
@@ -70,6 +66,8 @@ export interface SheetObjectsApi {
   /** 图片文件对话框的 accept（提示用，真正的上限在 addImageFile 里） */
   imageAccept: string;
   addImageFile: (file: File) => Promise<void>;
+  /** Insert a generated PNG data URL (shared insert panel: icon / formula) */
+  addImageData: (src: string, name: string, width: number, height: number) => void;
   updateImage: (id: string, patch: Partial<SheetImageConfig>) => void;
   removeImage: (id: string) => void;
   reorderImage: (id: string, direction: 'front' | 'back') => void;
@@ -91,7 +89,6 @@ export function useSheetObjects({
   const [shapes, setShapes] = useState<SheetShapeConfig[]>([]);
   const shapesRef = useRef<SheetShapeConfig[]>([]);
   const [selectedShapeId, setSelectedShapeId] = useState<string | null>(null);
-  const [paletteOpen, setPaletteOpen] = useState(false);
   const [drawPrst, setDrawPrst] = useState<string | null>(null);
 
   const [images, setImages] = useState<SheetImageConfig[]>([]);
@@ -130,7 +127,7 @@ export function useSheetObjects({
       });
       setShapeList([...shapesRef.current, shape]);
       setSelectedShapeId(shape.id);
-      setPaletteOpen(false);
+      setSelectedImageId(null);
       setDrawPrst(null);
       latest.current.onCommit();
     },
@@ -170,10 +167,7 @@ export function useSheetObjects({
   );
 
   const selectShape = useCallback((id: string | null) => setSelectedShapeId(id), []);
-  const openPalette = useCallback(() => setPaletteOpen(true), []);
-  const closePalette = useCallback(() => setPaletteOpen(false), []);
   const choosePreset = useCallback((prst: string) => {
-    setPaletteOpen(false);
     setDrawPrst(prst);
   }, []);
   const cancelDraw = useCallback(() => setDrawPrst(null), []);
@@ -219,6 +213,38 @@ export function useSheetObjects({
       setImageNotice(null);
       setImageList([...imagesRef.current, image]);
       setSelectedImageId(image.id);
+      setSelectedShapeId(null);
+      latest.current.onCommit();
+    },
+    [handleRef, setImageList],
+  );
+
+  const addImageData = useCallback(
+    (src: string, name: string, width: number, height: number) => {
+      const { messages: text, layoutRef: layout } = latest.current;
+      if (!parseImageDataUrl(src)) {
+        setImageNotice(text.imageReadFailed);
+        return;
+      }
+      const handle = handleRef.current;
+      const range = handle?.getActiveRange();
+      const from = range
+        ? { col: range.startColumn, row: range.startRow, colOff: 8, rowOff: 8 }
+        : pxToAnchor(24, 24, layout.current);
+      const fit = fitImageSize(width, height);
+      const image = createSheetImage({
+        src,
+        name,
+        from,
+        sheetId: handle?.getActiveSheetId() ?? undefined,
+        width: fit.width,
+        height: fit.height,
+        z: imagesRef.current.reduce((max, item) => Math.max(max, item.z), 0) + 1,
+      });
+      setImageNotice(null);
+      setImageList([...imagesRef.current, image]);
+      setSelectedImageId(image.id);
+      setSelectedShapeId(null);
       latest.current.onCommit();
     },
     [handleRef, setImageList],
@@ -277,7 +303,6 @@ export function useSheetObjects({
     setShapes(next.shapes);
     setSelectedShapeId(null);
     setDrawPrst(null);
-    setPaletteOpen(false);
     imagesRef.current = next.images;
     setImages(next.images);
     setSelectedImageId(null);
@@ -293,9 +318,6 @@ export function useSheetObjects({
     updateShape,
     removeShape,
     reorderShape,
-    paletteOpen,
-    openPalette,
-    closePalette,
     drawPrst,
     choosePreset,
     cancelDraw,
@@ -305,6 +327,7 @@ export function useSheetObjects({
     selectImage,
     imageAccept: IMAGE_ACCEPT,
     addImageFile,
+    addImageData,
     updateImage,
     removeImage,
     reorderImage,

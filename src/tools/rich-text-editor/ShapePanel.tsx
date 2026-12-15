@@ -1,9 +1,10 @@
 import { useTranslation } from 'react-i18next';
 import type { Editor } from '@tiptap/react';
 import { resolvePresetGeometry } from '../../core/drawing/shapeDefs';
+import { SHAPE_GROUPS, SHAPE_PRESETS } from '../../core/drawing/shapeCatalog';
 import type { ImageLayer } from './imageLayer';
 import { IMAGE_LAYERS } from './imageLayer';
-import { SHAPE_PRESETS, findSelectedShape, type DocShapeAttrs, type ShapeDash } from './shapeNode';
+import { findSelectedShape, type DocShapeAttrs, type ShapeDash } from './shapeNode';
 import { shapePathD } from './shapeSvg';
 import { applyShapeAttrs, useSelectedShape } from './useSelectedShape';
 
@@ -18,13 +19,6 @@ interface ShapePanelProps {
   editor: Editor | null;
   onClose: () => void;
 }
-
-const GROUP_LABELS: Record<string, string> = {
-  basic: 'tools.richText.shapeGroupBasic',
-  arrow: 'tools.richText.shapeGroupArrow',
-  star: 'tools.richText.shapeGroupStar',
-  flowchart: 'tools.richText.shapeGroupFlowchart',
-};
 
 const LAYER_LABELS: Record<ImageLayer, string> = {
   inline: 'tools.richText.imageLayerInline',
@@ -134,17 +128,17 @@ export function ShapePanel({ editor, onClose }: ShapePanelProps) {
       </div>
 
       <div className="space-y-1.5">
-        {(['basic', 'arrow', 'star', 'flowchart'] as const).map((group) => (
-          <div key={group} className="flex items-start gap-1.5">
+        {SHAPE_GROUPS.map((group) => (
+          <div key={group.id} className="flex items-start gap-1.5">
             <span className="w-14 shrink-0 pt-1 text-xs text-gray-500 dark:text-gray-400">
-              {t(GROUP_LABELS[group])}
+              {t(`tools.richText.${group.labelKey}`)}
             </span>
             <div className="flex flex-wrap gap-1">
-              {SHAPE_PRESETS.filter((preset) => preset.group === group).map((preset) => (
+              {SHAPE_PRESETS.filter((preset) => preset.group === group.id).map((preset) => (
                 <PresetButton
                   key={preset.prst}
                   prst={preset.prst}
-                  label={preset.prst}
+                  label={t(`tools.richText.${preset.labelKey}`)}
                   active={attrs?.prst === preset.prst}
                   onClick={() => {
                     if (attrs) update({ prst: preset.prst, adj: null });

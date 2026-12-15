@@ -9,7 +9,12 @@ import {
 import type { DOMOutputSpec, Node as PmNode } from '@tiptap/pm/model';
 import type { EditorView } from '@tiptap/pm/view';
 import type { ShapeGeometry } from '../../core/drawing/geometry';
-import { resolvePresetGeometry, shapeAdjustments } from '../../core/drawing/shapeDefs';
+import {
+  resolvePresetGeometry,
+  shapeAdjustments,
+  type ShapeGroup,
+} from '../../core/drawing/shapeDefs';
+import { SHAPE_PRESETS as SHARED_SHAPE_PRESETS } from '../../core/drawing/shapeCatalog';
 import { normalizeImageLayer, type ImageLayer } from './imageLayer';
 import { shapePathD } from './shapeSvg';
 
@@ -69,33 +74,13 @@ export const DEFAULT_SHAPE_SIZE = { width: 170, height: 100 } as const;
 export const DEFAULT_SHAPE_FILL = '#4472C4';
 export const DEFAULT_SHAPE_STROKE = '#2F5597';
 
-/** Palette offered in the insert panel: 24 presets across four groups (acceptance: ≥ 20) */
-export const SHAPE_PRESETS: { group: 'basic' | 'arrow' | 'star' | 'flowchart'; prst: string }[] = [
-  { group: 'basic', prst: 'rect' },
-  { group: 'basic', prst: 'roundRect' },
-  { group: 'basic', prst: 'ellipse' },
-  { group: 'basic', prst: 'triangle' },
-  { group: 'basic', prst: 'rtTriangle' },
-  { group: 'basic', prst: 'diamond' },
-  { group: 'basic', prst: 'trapezoid' },
-  { group: 'basic', prst: 'pentagon' },
-  { group: 'basic', prst: 'hexagon' },
-  { group: 'basic', prst: 'octagon' },
-  { group: 'basic', prst: 'parallelogram' },
-  { group: 'basic', prst: 'cross' },
-  { group: 'arrow', prst: 'rightArrow' },
-  { group: 'arrow', prst: 'leftArrow' },
-  { group: 'arrow', prst: 'upArrow' },
-  { group: 'arrow', prst: 'downArrow' },
-  { group: 'arrow', prst: 'leftRightArrow' },
-  { group: 'arrow', prst: 'chevron' },
-  { group: 'star', prst: 'star' },
-  { group: 'star', prst: 'star4' },
-  { group: 'star', prst: 'star6' },
-  { group: 'star', prst: 'star8' },
-  { group: 'flowchart', prst: 'flowChartProcess' },
-  { group: 'flowchart', prst: 'flowChartDecision' },
-];
+/** Palette offered in the insert panel: the shared shape library (same presets as the slide editor) */
+export const SHAPE_PRESETS: { group: ShapeGroup; prst: string; labelKey: string }[] =
+  SHARED_SHAPE_PRESETS.map((preset) => ({
+    group: preset.group,
+    prst: preset.prst,
+    labelKey: preset.labelKey,
+  }));
 
 let shapeCounter = 0;
 

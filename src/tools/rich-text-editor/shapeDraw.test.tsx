@@ -103,7 +103,7 @@ describe('ShapeMenu', () => {
     );
     const buttons = screen.getAllByRole('menuitem');
     expect(buttons).toHaveLength(SHAPE_PRESETS.length);
-    await user.click(screen.getByLabelText('chevron'));
+    await user.click(document.querySelector('[data-shape-preset="chevron"]') as HTMLElement);
     expect(onPick).toHaveBeenCalledWith('chevron');
   });
 

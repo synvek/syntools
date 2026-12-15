@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { Z_FLYOUT } from '@/core/components/ribbon/ribbonTheme';
 import { useMenuNavigation } from '@/core/hooks/useMenuNavigation';
 import { resolvePresetGeometry } from '../../core/drawing/shapeDefs';
-import { SHAPE_PRESETS } from './shapeNode';
+import { SHAPE_GROUPS, SHAPE_PRESETS } from '../../core/drawing/shapeCatalog';
 import { shapePathD } from './shapeSvg';
 
 interface ShapeMenuProps {
@@ -21,19 +21,11 @@ interface ShapeMenuProps {
   mode?: 'draw' | 'change';
 }
 
-const GROUP_LABELS: Record<string, string> = {
-  basic: 'tools.richText.shapeGroupBasic',
-  arrow: 'tools.richText.shapeGroupArrow',
-  star: 'tools.richText.shapeGroupStar',
-  flowchart: 'tools.richText.shapeGroupFlowchart',
-};
-
 /**
- * 形状库下拉（对应 Word「插入 → 形状」、Excel「插入 → 形状」的网格）。
+ * 形状库下拉（对应 Word「更改形状」的网格）。
  *
- * 与侧边面板的区别是职责：这里只负责"挑一个形状"，挑完立刻进入画布绘制；
- * 尺寸、旋转、文字排版这些长尾属性仍然回到面板里改。一个下拉装不下全部控件，
- * 硬塞进去的结果是每次都要滚三层。
+ * 与侧边面板的区别是职责：这里只负责"挑一个形状"，挑完立刻生效；
+ * 尺寸、旋转、文字排版这些长尾属性仍然回到面板里改。
  */
 export function ShapeMenu({
   open,
@@ -67,37 +59,40 @@ export function ShapeMenu({
         </p>
       ) : null}
       <div className="max-h-[280px] overflow-auto">
-        {(['basic', 'arrow', 'star', 'flowchart'] as const).map((group) => (
-          <div key={group} className="mb-1.5">
+        {SHAPE_GROUPS.map((group) => (
+          <div key={group.id} className="mb-1.5">
             <p className="mb-0.5 text-[11px] font-medium text-gray-500 dark:text-gray-400">
-              {t(GROUP_LABELS[group])}
+              {t(`tools.richText.${group.labelKey}`)}
             </p>
             <div className="grid grid-cols-8 gap-1">
-              {SHAPE_PRESETS.filter((preset) => preset.group === group).map((preset) => (
-                <button
-                  key={preset.prst}
-                  type="button"
-                  role="menuitem"
-                  data-shape-preset={preset.prst}
-                  title={preset.prst}
-                  aria-label={preset.prst}
-                  aria-pressed={activePrst === preset.prst}
-                  onClick={() => onPick(preset.prst)}
-                  className={`flex h-7 w-7 items-center justify-center rounded border transition-colors ${
-                    activePrst === preset.prst
-                      ? 'border-blue-600 bg-blue-50 dark:bg-blue-950'
-                      : 'border-gray-300 hover:bg-gray-100 dark:border-gray-600 dark:hover:bg-gray-800'
-                  }`}
-                >
-                  <svg viewBox="0 0 32 24" width="24" height="18" aria-hidden="true">
-                    <path
-                      d={shapePathD(resolvePresetGeometry(preset.prst), 32, 24)}
-                      fill="currentColor"
-                      className="text-gray-500 dark:text-gray-300"
-                    />
-                  </svg>
-                </button>
-              ))}
+              {SHAPE_PRESETS.filter((preset) => preset.group === group.id).map((preset) => {
+                const label = t(`tools.richText.${preset.labelKey}`);
+                return (
+                  <button
+                    key={preset.prst}
+                    type="button"
+                    role="menuitem"
+                    data-shape-preset={preset.prst}
+                    title={label}
+                    aria-label={label}
+                    aria-pressed={activePrst === preset.prst}
+                    onClick={() => onPick(preset.prst)}
+                    className={`flex h-7 w-7 items-center justify-center rounded border transition-colors ${
+                      activePrst === preset.prst
+                        ? 'border-blue-600 bg-blue-50 dark:bg-blue-950'
+                        : 'border-gray-300 hover:bg-gray-100 dark:border-gray-600 dark:hover:bg-gray-800'
+                    }`}
+                  >
+                    <svg viewBox="0 0 32 24" width="24" height="18" aria-hidden="true">
+                      <path
+                        d={shapePathD(resolvePresetGeometry(preset.prst), 32, 24)}
+                        fill="currentColor"
+                        className="text-gray-500 dark:text-gray-300"
+                      />
+                    </svg>
+                  </button>
+                );
+              })}
             </div>
           </div>
         ))}

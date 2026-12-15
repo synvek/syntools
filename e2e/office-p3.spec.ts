@@ -60,16 +60,33 @@ async function touchDrag(page: Page, selector: string, dx: number, dy: number): 
     );
 }
 
-/** Insert a roundRect through the ribbon (the gallery's 更多样式 opens the full panel) */
+/** Draw a shape on the editor surface after the shared insert panel armed the preset */
+async function drawShapeOnEditor(page: Page): Promise<void> {
+  const surface = await page.locator('.tiptap').boundingBox();
+  if (!surface) throw new Error('editor is not laid out');
+  await page.mouse.move(surface.x + 120, surface.y + 120);
+  await page.mouse.down();
+  await page.mouse.move(surface.x + 320, surface.y + 240, { steps: 8 });
+  await page.mouse.up();
+}
+
+/** Insert a roundRect through the ribbon's shared insert panel and draw it on the page */
 async function insertRoundRect(page: Page): Promise<void> {
-  await page.getByRole('tab', { name: '插入', exact: true }).click();
-  await page.getByRole('button', { name: '插入形状' }).click();
-  const gallery = page.getByTestId('rich-text-shape-menu');
-  await expect(gallery).toBeVisible();
-  await gallery.getByRole('button', { name: '更多样式' }).click();
-  const panel = page.getByTestId('rich-text-shapes');
-  await expect(panel).toBeVisible();
-  await panel.locator('[data-shape-preset="roundRect"]').click();
+  const shape = page.locator('.tiptap .rte-shape-node');
+  // Retried as one unit: a drag that lands while the panel is still dismissing consumes the preset
+  // without inserting anything, so re-arming needs the whole sequence again.
+  await expect(async () => {
+    if ((await shape.count()) === 0) {
+      await page.getByRole('tab', { name: '插入', exact: true }).click();
+      await page.getByRole('button', { name: '形状', exact: true }).click();
+      const panel = page.getByTestId('insert-panel');
+      await expect(panel).toBeVisible();
+      await panel.locator('[data-shape-preset="roundRect"]').click();
+      await expect(panel).toHaveCount(0);
+      await drawShapeOnEditor(page);
+    }
+    await expect(shape).toHaveCount(1, { timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
 }
 
 test('rich text: a touch drag on a shape handle resizes it (P1-7)', async ({ page }) => {
@@ -103,17 +120,15 @@ test('rich text: inserted shape renders as SVG and exports as a native wps:wsp',
   await page.locator('.tiptap').click();
   await page.keyboard.type('形状测试');
 
-  // 1) Insert from the ribbon's 插入 tab: the button opens the shape gallery, "更多样式" the full panel
+  // 1) Insert from the ribbon's 插入 tab: the shared panel arms the preset, then draw on the page
   await page.getByRole('tab', { name: '插入', exact: true }).click();
-  await page.getByRole('button', { name: '插入形状' }).click();
-  const gallery = page.getByTestId('rich-text-shape-menu');
-  await expect(gallery).toBeVisible();
-  await gallery.getByRole('button', { name: '更多样式' }).click();
-
-  const panel = page.getByTestId('rich-text-shapes');
-  await expect(panel).toBeVisible();
-  await expect(panel.locator('[data-shape-preset]').first()).toBeVisible();
-  await panel.locator('[data-shape-preset="roundRect"]').click();
+  await page.getByRole('button', { name: '形状', exact: true }).click();
+  const insertPanel = page.getByTestId('insert-panel');
+  await expect(insertPanel).toBeVisible();
+  await expect(insertPanel.locator('[data-shape-preset]').first()).toBeVisible();
+  await insertPanel.locator('[data-shape-preset="roundRect"]').click();
+  await expect(insertPanel).toHaveCount(0);
+  await drawShapeOnEditor(page);
 
   // 2) The node renders its own SVG body (no image placeholder involved)
   const shape = page.locator('.tiptap .rte-shape-node');
@@ -125,6 +140,11 @@ test('rich text: inserted shape renders as SVG and exports as a native wps:wsp',
   await expect(page.getByTestId('rich-text-shape-frame')).toBeVisible();
   await expect(page.locator('[data-shape-adjust="adj1"]')).toBeVisible();
   await expect(page.locator('[data-shape-handle="rotate"]')).toBeVisible();
+
+  // Open the full shape panel from the contextual tab's dialog launcher
+  await page.getByRole('button', { name: '形状样式 ▾' }).click();
+  const panel = page.getByTestId('rich-text-shapes');
+  await expect(panel).toBeVisible();
 
   // 4) Panel edits flow into the node attributes (fill + text)
   // Fill is canonicalised as lowercase `#rrggbb` across the app (`normalizeHex`, docx import); the

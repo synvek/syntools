@@ -27,8 +27,10 @@ async function insertShape(page: Page, preset = 'roundRect'): Promise<void> {
   // 形状 has a ribbon button on the 插入 tab; the ⋯ menu no longer repeats it
   await page.getByRole('tab', { name: '插入', exact: true }).click();
   await page.getByTestId('ribbon-illustrations-insertShape').click();
-  await expect(page.getByTestId('sheet-shape-palette')).toBeVisible();
-  await page.locator(`[data-shape-preset="${preset}"]`).click();
+  const panel = page.getByTestId('insert-panel');
+  await expect(panel).toBeVisible();
+  await panel.locator(`[data-shape-preset="${preset}"]`).click();
+  await expect(panel).toHaveCount(0);
 
   // The preset only arms the draw tool (Excel behaviour): drag a box on the grid to create it
   const grid = await page.locator('canvas[id^="univer-sheet-main-canvas"]').boundingBox();

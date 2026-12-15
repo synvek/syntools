@@ -50,7 +50,7 @@ beforeEach(() => {
 });
 
 describe('useSheetObjects（形状）', () => {
-  it('插入形状：层级高于现有最大值、自动选中、收起面板、退出绘制、落盘', () => {
+  it('插入形状：层级高于现有最大值、自动选中、退出绘制、落盘', () => {
     const { view, onCommit } = setup();
     act(() => view.result.current.insertShape('roundRect', FROM));
     act(() => view.result.current.insertShape('ellipse', FROM));
@@ -58,7 +58,6 @@ describe('useSheetObjects（形状）', () => {
     const [first, second] = view.result.current.shapes;
     expect(second.z).toBeGreaterThan(first.z);
     expect(view.result.current.selectedShapeId).toBe(second.id);
-    expect(view.result.current.paletteOpen).toBe(false);
     expect(view.result.current.drawPrst).toBeNull();
     expect(onCommit).toHaveBeenCalledTimes(2);
   });
@@ -97,13 +96,9 @@ describe('useSheetObjects（形状）', () => {
     expect(view.result.current.shapes[0].z).toBeLessThan(0);
   });
 
-  it('形状库：选择样式后进入绘制模式，取消绘制只是清掉状态', () => {
+  it('形状预设：选择样式后进入绘制模式，取消绘制只是清掉状态', () => {
     const { view } = setup();
-    act(() => view.result.current.openPalette());
-    expect(view.result.current.paletteOpen).toBe(true);
-
     act(() => view.result.current.choosePreset('star5'));
-    expect(view.result.current.paletteOpen).toBe(false);
     expect(view.result.current.drawPrst).toBe('star5');
 
     act(() => view.result.current.cancelDraw());

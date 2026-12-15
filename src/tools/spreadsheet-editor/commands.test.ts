@@ -69,6 +69,8 @@ function fakeActions(): SheetActions {
     redo: noop,
     insertChart: noop,
     insertShape: noop,
+    insertIcon: noop,
+    insertFormula: noop,
     insertImage: noop,
     insertPivot: noop,
     openNames: noop,

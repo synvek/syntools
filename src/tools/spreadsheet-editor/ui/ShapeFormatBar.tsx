@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
-import { SHEET_SHAPE_PRESETS, type SheetShapeConfig } from '../shapes';
+import { SHAPE_GROUPS, SHAPE_PRESETS } from '../../../core/drawing/shapeCatalog';
+import type { SheetShapeConfig } from '../shapes';
 
 interface ShapeFormatBarProps {
   shape: SheetShapeConfig | null;
@@ -29,8 +30,6 @@ export function ShapeFormatBar({
   const { t } = useTranslation();
   if (!shape) return null;
 
-  const presets = SHEET_SHAPE_PRESETS.flat();
-
   return (
     <div
       data-testid="sheet-shape-format-bar"
@@ -46,10 +45,14 @@ export function ShapeFormatBar({
         onChange={(event) => onChange({ prst: event.target.value, adj: undefined })}
         className={fieldClass}
       >
-        {presets.map((preset) => (
-          <option key={preset.prst} value={preset.prst}>
-            {t(`tools.sheet.${preset.labelKey}`)}
-          </option>
+        {SHAPE_GROUPS.map((group) => (
+          <optgroup key={group.id} label={t(`tools.sheet.${group.labelKey}`)}>
+            {SHAPE_PRESETS.filter((preset) => preset.group === group.id).map((preset) => (
+              <option key={preset.prst} value={preset.prst}>
+                {t(`tools.sheet.${preset.labelKey}`)}
+              </option>
+            ))}
+          </optgroup>
         ))}
       </select>
 

@@ -43,6 +43,8 @@ function makeDeps(overrides: Partial<SheetCommandSurfaceDeps> = {}) {
     openPresent: vi.fn(),
     insertChart: vi.fn(),
     insertShape: vi.fn(),
+    insertIcon: vi.fn(),
+    insertFormula: vi.fn(),
     insertPivot: vi.fn(),
     openNames: vi.fn(),
     insertTable: vi.fn(),

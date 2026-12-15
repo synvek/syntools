@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { NodeSelection } from '@tiptap/pm/state';
 import { DOMParser as PMDOMParser, type Mark, type Node as PMNode } from '@tiptap/pm/model';
 import { EditorContent, useEditor, type Editor } from '@tiptap/react';
 import { PresentOverlay } from '@/core/components/PresentOverlay';
@@ -84,7 +83,6 @@ import { ImageResizeOverlay } from './ImageResizeOverlay';
 import { ShapeOverlay } from './ShapeOverlay';
 import { ShapePanel } from './ShapePanel';
 import { ShapeDrawLayer } from './ShapeDrawLayer';
-import { useSelectedShape } from './useSelectedShape';
 import { handleFloatingImagePointerDown } from './imageLayer';
 import { exportDocxBlob, importDocx } from './docx';
 import { printSupported, snapshotToPdf, printToPdf } from './pdf';
@@ -165,10 +163,21 @@ import {
   type PageSetupPatch,
 } from './pageSetup';
 import { registerRichTextStrings } from './strings';
+import { registerInsertPanelStrings } from '@/core/components/insert/insertStrings';
+import { InsertPanel } from '@/core/components/insert/InsertPanel';
+import {
+  buildInsertPanelData,
+  richTextFormulaDisplays,
+} from '@/core/components/insert/insertConfig';
+import { DEFAULT_CHART_SVG_DATA, renderChartSvg } from '@/core/drawing/chartSvg';
+import type { InsertChartType } from '@/core/drawing/chartCatalog';
+import { svgToPngDataUrl } from '@/core/components/insert/raster';
+import { findIcon, iconSvg } from '@/core/drawing/icons';
 import './editor.css';
 
 // Tool strings are registered lazily with this chunk so they stay out of the first-screen bundle
 registerRichTextStrings(i18n);
+registerInsertPanelStrings(i18n, 'richText');
 
 type Failure = Extract<ToolResult<unknown>, { ok: false }>;
 import { PdfModeDialog, type PdfMode } from './PdfModeDialog';
@@ -280,8 +289,10 @@ export default function RichTextEditorTool() {
   const [zoom, setZoom] = useState(initial?.zoom ?? 1);
   const [stylesOpen, setStylesOpen] = useState(false);
   const [shapesOpen, setShapesOpen] = useState(false);
-  /** 形状库下拉（挑预设 → 进入画布绘制） */
-  const [shapeMenuOpen, setShapeMenuOpen] = useState(false);
+  /** Shared insert panel (shape / chart / icon / formula); null = closed */
+  const [insertPanel, setInsertPanel] = useState<'shape' | 'chart' | 'icon' | 'formula' | null>(
+    null,
+  );
   /** 正在拖拽绘制的预设：null = 不在绘制模式 */
   const [drawPrst, setDrawPrst] = useState<string | null>(null);
   const [templatesOpen, setTemplatesOpen] = useState(false);
@@ -422,6 +433,7 @@ export default function RichTextEditorTool() {
   const pageCount = Math.max(1, layout.sheetTops.length);
 
   const placeholder = useMemo(() => t('tools.richText.placeholder'), [t]);
+  const insertPanelData = useMemo(() => buildInsertPanelData(t, 'richText'), [t]);
   /** Pagination snapshot callback: update only when sheet positions or page breaks change, avoiding pointless re-renders */
   const handleLayout = useCallback((next: PageLayoutSnapshot) => {
     if (!mountedRef.current) {
@@ -518,9 +530,6 @@ export default function RichTextEditorTool() {
   );
 
   const editor = useEditor({ extensions, content: snapshotHtml });
-
-  /** 选中形状（工具栏上下文格式栏与形状库高亮都要用） */
-  const selectedShape = useSelectedShape(editor);
 
   // Force a relayout after page setup / zoom changes: page height and content width changes move the
   // page breaks, and neither lives in the document, so the plugin needs an explicit signal
@@ -1134,27 +1143,6 @@ export default function RichTextEditorTool() {
 
   const handleNoteCancel = () => setNoteDialog(null);
 
-  /** Toolbar entry: edit the selected formula if any, otherwise create a new one */
-  const handleMathAction = () => {
-    if (!editor) return;
-    const { selection } = editor.state;
-    const node =
-      selection instanceof NodeSelection &&
-      (selection.node.type.name === 'mathInline' || selection.node.type.name === 'mathBlock')
-        ? selection.node
-        : null;
-    if (node) {
-      setMathDialog({
-        mode: 'edit',
-        pos: selection.from,
-        latex: String(node.attrs.latex ?? ''),
-        display: node.attrs.display === true,
-      });
-      return;
-    }
-    setMathDialog({ mode: 'insert', pos: null, latex: '', display: false });
-  };
-
   /**
    * Submit formula: on insert, use the dialog's inline/block choice;
    * on edit, keep the existing inline/block form (switching display mode changes the node type and invites surprises).
@@ -1177,6 +1165,50 @@ export default function RichTextEditorTool() {
   };
 
   const handleMathCancel = () => setMathDialog(null);
+
+  const handleInsertShape = (prst: string) => {
+    setInsertPanel(null);
+    // Word / Excel 的顺序：先选形状，再在画布上画
+    setDrawPrst(prst);
+  };
+
+  const handleInsertChart = async (chartId: string) => {
+    if (!editor) return;
+    setInsertPanel(null);
+    try {
+      const svg = renderChartSvg(chartId as InsertChartType, DEFAULT_CHART_SVG_DATA);
+      const dataUrl = await svgToPngDataUrl(
+        svg,
+        DEFAULT_CHART_SVG_DATA.width,
+        DEFAULT_CHART_SVG_DATA.height,
+      );
+      editor.chain().focus().setImage({ src: dataUrl }).run();
+    } catch (error) {
+      console.warn('[rich-text] chart rasterization failed:', error);
+    }
+  };
+
+  const handleInsertIcon = async (iconId: string) => {
+    if (!editor) return;
+    setInsertPanel(null);
+    const icon = findIcon(iconId);
+    if (!icon) return;
+    try {
+      const dataUrl = await svgToPngDataUrl(iconSvg(icon), 64, 64);
+      editor.chain().focus().setImage({ src: dataUrl }).run();
+    } catch (error) {
+      console.warn('[rich-text] icon rasterization failed:', error);
+    }
+  };
+
+  const handleInsertFormula = (latex: string, display?: 'inline' | 'block') => {
+    if (!editor) return;
+    const source = latex.trim();
+    if (!source) return;
+    setInsertPanel(null);
+    if (display === 'inline') editor.chain().focus().insertInlineMath(source).run();
+    else editor.chain().focus().insertBlockMath(source).run();
+  };
 
   // Mirror the dictionary and toggle into refs for the PM plugin's getters
   dictionaryRef.current = dictionary;
@@ -2179,24 +2211,13 @@ export default function RichTextEditorTool() {
         bookmarksOpen={bookmarksOpen}
         onOpenXrefs={() => setXrefsOpen(true)}
         xrefsOpen={xrefsOpen}
-        onMath={handleMathAction}
+        onOpenInsertPanel={(tab) => setInsertPanel(tab)}
         stylesOpen={stylesOpen}
         onToggleStyles={() => togglePanel('styles')}
         namedStyles={namedStyles}
         onNamedStylesChange={handleNamedStylesChange}
         shapesOpen={shapesOpen}
-        shapeMenuOpen={shapeMenuOpen}
-        onToggleShapeMenu={() => setShapeMenuOpen((open) => !open)}
-        onPickShape={(prst) => {
-          // Word / Excel 的顺序：先选形状，再在画布上画；面板留给长尾属性
-          setShapeMenuOpen(false);
-          setDrawPrst(prst);
-        }}
-        onOpenShapePanel={() => {
-          setShapeMenuOpen(false);
-          setShapesOpen(true);
-        }}
-        activeShapePrst={selectedShape?.attrs.prst ?? null}
+        onOpenShapePanel={() => setShapesOpen(true)}
         templatesOpen={templatesOpen}
         onToggleTemplates={() => togglePanel('templates')}
         spellcheckOpen={spellcheckOpen}
@@ -2849,6 +2870,19 @@ export default function RichTextEditorTool() {
         onConfirm={handleMathSubmit}
         onRemove={handleMathRemove}
       />
+
+      {insertPanel ? (
+        <InsertPanel
+          {...insertPanelData}
+          initialTab={insertPanel}
+          formulaDisplays={richTextFormulaDisplays(t)}
+          onInsertShape={handleInsertShape}
+          onInsertChart={(chartId) => void handleInsertChart(chartId)}
+          onInsertIcon={(iconId) => void handleInsertIcon(iconId)}
+          onInsertFormula={handleInsertFormula}
+          onClose={() => setInsertPanel(null)}
+        />
+      ) : null}
 
       <FidelityDialog
         report={fidelity}

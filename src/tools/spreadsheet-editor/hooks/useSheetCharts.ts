@@ -1,5 +1,11 @@
 import { useCallback, useRef, useState } from 'react';
-import { buildChartData, chartDataSheetId, type ChartConfig, type ChartData } from '../charts';
+import {
+  buildChartData,
+  chartDataSheetId,
+  type ChartConfig,
+  type ChartData,
+  type ChartType,
+} from '../charts';
 import { summarizeImport, type ChartImportReport } from '../chartImport';
 import type { RawChartParts } from '../rawChartParts';
 import type { WorkbookSnapshotLite } from '../core';
@@ -50,7 +56,7 @@ export interface SheetChartsApi {
   /** 导入文件里的图表统计（可编辑 / 原样保留） */
   importReport: ChartImportReport | null;
   select: (id: string | null) => void;
-  insert: () => void;
+  insert: (type?: ChartType) => void;
   update: (id: string, patch: Partial<ChartConfig>) => void;
   remove: (id: string) => void;
   /** 把图表的数据区域指向当前选区 */
@@ -106,39 +112,42 @@ export function useSheetCharts({
   }, []);
 
   /** 插入一张浮动图表：数据取自当前选区，位置按已有数量错开，避免全部叠在一起 */
-  const insert = useCallback(() => {
-    const handle = handleRef.current;
-    if (!handle) return;
-    const range = handle.getActiveRange();
-    if (!range) {
-      setNotice(true);
-      return;
-    }
-    const sheetId = handle.getActiveSheetId();
-    const result = buildChartData(handle.getSnapshot(), sheetId, range, 'bar');
-    if (!result.ok) {
-      setNotice(true);
-      return;
-    }
-    setNotice(false);
-    seqRef.current += 1;
-    const offset = (chartsRef.current.length % 5) * 24;
-    const { width, height } = latest.current.bounds;
-    const config: ChartConfig = {
-      id: `chart-${Date.now().toString(36)}-${seqRef.current}`,
-      type: 'bar',
-      range,
-      sheetId: sheetId ?? undefined,
-      x: 24 + offset,
-      y: 24 + offset,
-      width: Math.max(260, Math.min(420, (width || 460) - 48)),
-      height: Math.max(200, Math.min(280, (height || 320) - 48)),
-    };
-    setList([...chartsRef.current, config]);
-    setSelectedId(config.id);
-    setDataMap((prev) => ({ ...prev, [config.id]: result.value }));
-    latest.current.onCommit();
-  }, [handleRef, setList]);
+  const insert = useCallback(
+    (type: ChartType = 'bar') => {
+      const handle = handleRef.current;
+      if (!handle) return;
+      const range = handle.getActiveRange();
+      if (!range) {
+        setNotice(true);
+        return;
+      }
+      const sheetId = handle.getActiveSheetId();
+      const result = buildChartData(handle.getSnapshot(), sheetId, range, type);
+      if (!result.ok) {
+        setNotice(true);
+        return;
+      }
+      setNotice(false);
+      seqRef.current += 1;
+      const offset = (chartsRef.current.length % 5) * 24;
+      const { width, height } = latest.current.bounds;
+      const config: ChartConfig = {
+        id: `chart-${Date.now().toString(36)}-${seqRef.current}`,
+        type,
+        range,
+        sheetId: sheetId ?? undefined,
+        x: 24 + offset,
+        y: 24 + offset,
+        width: Math.max(260, Math.min(420, (width || 460) - 48)),
+        height: Math.max(200, Math.min(280, (height || 320) - 48)),
+      };
+      setList([...chartsRef.current, config]);
+      setSelectedId(config.id);
+      setDataMap((prev) => ({ ...prev, [config.id]: result.value }));
+      latest.current.onCommit();
+    },
+    [handleRef, setList],
+  );
 
   /** 改配置；数据区域变了就立刻重算，而不是等下一次单元格编辑 */
   const update = useCallback(
