@@ -26,6 +26,7 @@ export function ItemView({
     run();
     onInvoked?.();
   };
+  const testId = item.testId ?? itemTestId(groupId, item.id);
 
   switch (item.kind) {
     case 'button':
@@ -38,7 +39,7 @@ export function ItemView({
           hint={item.hint}
           accent={accent}
           onClick={wrap(item.onSelect)}
-          testId={itemTestId(groupId, item.id)}
+          testId={testId}
         />
       );
     case 'toggle':
@@ -53,7 +54,7 @@ export function ItemView({
           hint={item.hint}
           accent={accent}
           onClick={wrap(item.onSelect)}
-          testId={itemTestId(groupId, item.id)}
+          testId={testId}
         />
       );
     case 'menu':
@@ -65,7 +66,7 @@ export function ItemView({
           disabled={item.disabled}
           hint={item.hint}
           menu={item.menu}
-          testId={itemTestId(groupId, item.id)}
+          testId={testId}
         />
       );
     case 'split':
@@ -80,7 +81,7 @@ export function ItemView({
           accent={accent}
           menu={item.menu}
           onSelect={wrap(item.onSelect)}
-          testId={itemTestId(groupId, item.id)}
+          testId={testId}
         />
       );
     case 'select':
@@ -94,7 +95,7 @@ export function ItemView({
             },
           }}
           accent={accent}
-          testId={itemTestId(groupId, item.id)}
+          testId={testId}
         />
       );
     case 'color':
@@ -120,7 +121,7 @@ export function ItemView({
               : undefined
           }
           resetLabel={item.resetLabel}
-          testId={itemTestId(groupId, item.id)}
+          testId={testId}
         />
       );
   }

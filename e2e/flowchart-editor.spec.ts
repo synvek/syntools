@@ -45,6 +45,17 @@ async function selectFirstEdge(page: Page) {
   await page.mouse.click(mid!.x, mid!.y);
 }
 
+/** Switch the ribbon to a tab (commands are grouped under 开始 / 排列 / 连线 / 视图) */
+async function openRibbonTab(page: Page, tab: 'home' | 'arrange' | 'connector' | 'view') {
+  await page.getByTestId(`ribbon-tab-${tab}`).click();
+}
+
+/** Pick an option from a ribbon combo box (role=combobox trigger opens a listbox of role=option rows) */
+async function selectRibbonOption(page: Page, testId: string, option: string) {
+  await page.getByTestId(testId).getByRole('combobox').click();
+  await page.getByRole('option', { name: option, exact: true }).click();
+}
+
 test.describe('flowchart editor enhancements (zh-CN)', () => {
   test.use({ locale: 'zh-CN' });
   // Larger viewport: the shape library and properties panel flank the canvas, so nodes/handles need room to be clicked
@@ -110,16 +121,17 @@ test.describe('flowchart editor enhancements (zh-CN)', () => {
 
   test('grid snapping can be toggled and the grid size is selectable', async ({ page }) => {
     await page.goto('/tools/flowchart-editor');
+    await openRibbonTab(page, 'view');
     const toggle = page.getByTestId('flowchart-grid-toggle');
     await expect(toggle).toBeVisible();
-    // On by default (primary style = blue background)
-    await expect(toggle).toHaveClass(/bg-blue-600/);
+    // On by default (toggle active state)
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
     await toggle.click();
-    await expect(toggle).not.toHaveClass(/bg-blue-600/);
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
 
     const gridSize = page.getByTestId('flowchart-grid-size');
-    await gridSize.selectOption('20');
-    await expect(gridSize).toHaveValue('20');
+    await selectRibbonOption(page, 'flowchart-grid-size', '20');
+    await expect(gridSize.getByRole('combobox')).toContainText('20');
   });
 
   test('importing Mermaid text creates shapes and edges', async ({ page }) => {
@@ -270,8 +282,8 @@ test.describe('flowchart editor enhancements (zh-CN)', () => {
     await page.getByRole('button', { name: '横向泳道流程' }).click();
     await expect(page.getByText(/节点:\s*5/)).toBeVisible();
 
-    await page.getByTestId('flowchart-layout-direction').selectOption('LR');
-    await page.getByTestId('flowchart-layout-density').selectOption('loose');
+    await selectRibbonOption(page, 'flowchart-layout-direction', '自左向右');
+    await selectRibbonOption(page, 'flowchart-layout-density', '宽松');
     await page.getByRole('button', { name: '自动布局' }).click();
 
     // The swimlane is still a container (the old implementation detached swimlanes before layout and re-laid them out as plain nodes)
@@ -314,6 +326,7 @@ test.describe('flowchart editor enhancements (zh-CN)', () => {
     await page.keyboard.press('Control+a');
     await expect(page.getByText(/已选中 2 个元素/)).toBeVisible();
 
+    await openRibbonTab(page, 'arrange');
     await page.getByTestId('flowchart-uniform-size').click();
     await expect
       .poll(async () => Math.round((await page.locator(NODE).nth(1).boundingBox())!.width))
@@ -325,6 +338,7 @@ test.describe('flowchart editor enhancements (zh-CN)', () => {
     await dropProcess(page, 173, 137);
     await page.locator(NODE).first().click();
 
+    await openRibbonTab(page, 'arrange');
     await page.getByTestId('flowchart-snap-selection-grid').click();
     const x = Number(await page.getByTestId('flowchart-geo-x').inputValue());
     const y = Number(await page.getByTestId('flowchart-geo-y').inputValue());
@@ -346,6 +360,21 @@ test.describe('flowchart editor enhancements (zh-CN)', () => {
     await expect(page.locator(NODE)).toHaveCount(0);
 
     await page.keyboard.press('Control+v');
+    await expect(page.locator(NODE)).toHaveCount(1);
+  });
+
+  test('ribbon edit group: cut removes the selected node and paste restores it', async ({
+    page,
+  }) => {
+    await page.goto('/tools/flowchart-editor');
+    await dropProcess(page, 160, 130);
+    await page.locator(NODE).first().click();
+    await expect(page.getByText(/已选中 1 个元素/)).toBeVisible();
+
+    await page.getByRole('button', { name: '剪切', exact: true }).click();
+    await expect(page.locator(NODE)).toHaveCount(0);
+
+    await page.getByRole('button', { name: '粘贴', exact: true }).click();
     await expect(page.locator(NODE)).toHaveCount(1);
   });
 
@@ -728,13 +757,18 @@ test.describe('flowchart editor enhancements (zh-CN)', () => {
     await expect(page.getByText(/节点:\s*1/)).toBeVisible();
     await expect(page.locator(NODE)).toHaveCount(1);
 
-    await page.getByTestId('flowchart-paper-size').selectOption('a4l');
+    await openRibbonTab(page, 'view');
+    await selectRibbonOption(page, 'flowchart-paper-size', 'A4 横向');
     await expect(page.getByTestId('flowchart-page-boundary')).toBeVisible();
 
-    await page.getByTestId('flowchart-grid-style').selectOption('lines');
-    await expect(page.getByTestId('flowchart-grid-style')).toHaveValue('lines');
-    await page.getByTestId('flowchart-wheel-mode').selectOption('zoom');
-    await expect(page.getByTestId('flowchart-wheel-mode')).toHaveValue('zoom');
+    await selectRibbonOption(page, 'flowchart-grid-style', '网格线');
+    await expect(page.getByTestId('flowchart-grid-style').getByRole('combobox')).toContainText(
+      '网格线',
+    );
+    await selectRibbonOption(page, 'flowchart-wheel-mode', '滚轮缩放');
+    await expect(page.getByTestId('flowchart-wheel-mode').getByRole('combobox')).toContainText(
+      '滚轮缩放',
+    );
   });
 
   test('rulers and guides: drag a guide out of the ruler and double-click to delete', async ({
@@ -742,6 +776,7 @@ test.describe('flowchart editor enhancements (zh-CN)', () => {
   }) => {
     await page.goto('/tools/flowchart-editor');
     await dropProcess(page, 200, 160);
+    await openRibbonTab(page, 'view');
     await page.getByTestId('flowchart-rulers-toggle').click();
     await expect(page.getByTestId('flowchart-ruler-top')).toBeVisible();
 

@@ -676,6 +676,47 @@ const officeIcons: Record<string, ReactNode> = {
       <path d="M12 8.5v7M8.5 12h7" />
     </>
   ),
+  /** Rotate counter-clockwise / clockwise: a curved arrow around a corner */
+  rotateCcw: (
+    <>
+      <path d="M4 5v5h5" />
+      <path d="M4.6 10A8 8 0 1 1 8 18.3" />
+    </>
+  ),
+  rotateCw: (
+    <>
+      <path d="M20 5v5h-5" />
+      <path d="M19.4 10A8 8 0 1 0 16 18.3" />
+    </>
+  ),
+  /** Distribute horizontally / vertically: three blocks with equal gaps */
+  distributeH: (
+    <>
+      <path d="M4 4v16M20 4v16" />
+      <rect x="9.5" y="7" width="5" height="10" rx="1" />
+    </>
+  ),
+  distributeV: (
+    <>
+      <path d="M4 4h16M4 20h16" />
+      <rect x="7" y="9.5" width="10" height="5" rx="1" />
+    </>
+  ),
+  /** Uniform size: two matching rounded rectangles */
+  uniformSize: (
+    <>
+      <rect x="3.5" y="5" width="17" height="6" rx="1" />
+      <rect x="3.5" y="13" width="17" height="6" rx="1" />
+    </>
+  ),
+  /** Help: circled question mark for shortcut / documentation drawers */
+  help: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9.6 9.3a2.6 2.6 0 1 1 4 2.2c-.9.5-1.6 1-1.6 2.1" />
+      <circle cx="12" cy="17.2" r="0.9" fill="currentColor" stroke="none" />
+    </>
+  ),
   /** Overflow marker: commands of groups that no longer fit inside the panel */
   more: (
     <>

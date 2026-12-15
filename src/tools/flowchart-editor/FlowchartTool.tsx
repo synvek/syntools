@@ -2,11 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ReactFlowProvider, useReactFlow } from '@xyflow/react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@/core/components/Icon';
-import { EditorMenuBar } from '@/core/components/EditorMenuBar';
 import { EditorStatusBar } from '@/core/components/EditorStatusBar';
 import {
-  EDITOR_ICON_BUTTON_CLASS,
-  EDITOR_TITLE_INPUT_CLASS,
+  EDITOR_STRIP_TITLE_INPUT_CLASS,
+  STRIP_ICON_BUTTON_CLASS,
   editorMenuItem,
   estimateJsonBytes,
   formatBytes,
@@ -81,7 +80,7 @@ import { ShapePalette } from './ui/ShapePalette';
 import { NARROW_QUERY, useMediaQuery } from './ui/useMediaQuery';
 import { Onboarding } from './ui/Onboarding';
 import { hasSeenOnboarding } from './ui/onboardingStorage';
-import { Toolbar } from './ui/Toolbar';
+import { FlowchartRibbon } from './ui/FlowchartRibbon';
 import { PropertyPanel } from './ui/PropertyPanel';
 import { ArrangePanel } from './ui/ArrangePanel';
 import { LayerPanel } from './ui/LayerPanel';
@@ -120,12 +119,14 @@ function FlowchartInner() {
   const [stringsReady, setStringsReady] = useState(() =>
     hasFlowchartStrings(i18nInstance.language),
   );
+  /** Whether the ribbon is collapsed to its tab strip (settings the workspace height must follow) */
+  const [ribbonCollapsed, setRibbonCollapsed] = useState(false);
   /** Workspace height (shape library + canvas + property panel) = remaining first-screen space */
   const workRowRef = useRef<HTMLDivElement | null>(null);
   // Return null for the whole tool until the copy is ready (the workspace is not mounted yet); the ready flag is the recompute signal
   const workHeight = useViewportFill(workRowRef, {
     min: 360,
-    signature: stringsReady ? 'ready' : 'loading',
+    signature: `${stringsReady ? 'ready' : 'loading'}:${ribbonCollapsed ? 'collapsed' : 'expanded'}`,
   });
 
   const nodes = useFlowStore((s) => s.nodes);
@@ -648,139 +649,32 @@ function FlowchartInner() {
   // Render nothing until the copy is ready (only the current language's small chunk needs to load)
   if (!stringsReady) return null;
 
-  const menus: EditorMenu[] = [
-    {
-      id: 'file',
-      label: t('common.menuFile'),
-      entries: [
-        editorMenuItem('file-new', t('tools.flowchart.newDoc'), handleNew, { shortcut: '⌘N' }),
-        { type: 'separator' },
-        editorMenuItem('file-clear', t('common.clear'), handleClear, {
-          danger: true,
-          disabled: nodes.length === 0 && !docName.trim(),
-        }),
-      ],
-    },
-    {
-      id: 'edit',
-      label: t('common.menuEdit'),
-      entries: [
-        editorMenuItem(
-          'edit-undo',
-          t('tools.flowchart.undo'),
-          () => useFlowStore.getState().undo(),
-          { shortcut: '⌘Z', disabled: !canUndo },
-        ),
-        editorMenuItem(
-          'edit-redo',
-          t('tools.flowchart.redo'),
-          () => useFlowStore.getState().redo(),
-          { shortcut: '⇧⌘Z', disabled: !canRedo },
-        ),
-        { type: 'separator' },
-        editorMenuItem('edit-duplicate', t('tools.flowchart.duplicate'), handleDuplicate, {
-          shortcut: '⌘D',
-        }),
-        editorMenuItem('edit-delete', t('tools.flowchart.delete'), handleDelete, {
-          shortcut: 'Del',
-          danger: true,
-        }),
-      ],
-    },
-    {
-      id: 'help',
-      label: t('common.menuHelp'),
-      entries: [
-        editorMenuItem('help-shortcuts', t('tools.flowchart.shortcutHelp'), () =>
-          setHelpOpen(true),
-        ),
-      ],
-    },
-  ];
+  /** Commands not owned by a ribbon tab live in the ⋯ menu (file-level actions and help) */
+  const menu: EditorMenu = {
+    id: 'more',
+    label: t('common.more'),
+    entries: [
+      editorMenuItem('file-new', t('tools.flowchart.newDoc'), handleNew, { shortcut: '⌘N' }),
+      { type: 'separator' },
+      editorMenuItem('file-clear', t('common.clear'), handleClear, {
+        danger: true,
+        disabled: nodes.length === 0 && !docName.trim(),
+      }),
+      { type: 'separator' },
+      editorMenuItem('help-shortcuts', t('tools.flowchart.shortcutHelp'), () => setHelpOpen(true)),
+    ],
+  };
 
   const statusText = draftSaved ? t('tools.flowchart.saved') : t('tools.flowchart.saving');
 
   return (
     <div className="flex flex-col gap-3" data-tool-root>
-      <EditorMenuBar
-        menus={menus}
-        ariaLabel={t('common.menuBar')}
-        actions={
-          <>
-            <span
-              role="status"
-              title={statusText}
-              aria-label={statusText}
-              className={`inline-flex h-7 w-7 items-center justify-center rounded-md ${
-                draftSaved
-                  ? 'text-green-600 dark:text-green-400'
-                  : 'text-gray-400 dark:text-gray-500'
-              }`}
-            >
-              <Icon name={draftSaved ? 'check' : 'clock'} className="h-4 w-4" />
-            </span>
-            <button
-              type="button"
-              onClick={handleClear}
-              disabled={nodes.length === 0 && !docName.trim()}
-              aria-label={t('common.clear')}
-              title={t('common.clear')}
-              className={`${EDITOR_ICON_BUTTON_CLASS} disabled:cursor-not-allowed disabled:opacity-40`}
-            >
-              <Icon name="trash" className="h-4 w-4" />
-            </button>
-            <IoMenu
-              compact
-              busy={busy}
-              setBusy={setBusy}
-              onError={setFailure}
-              open={exportOpen}
-              onOpenChange={setExportOpen}
-            />
-          </>
-        }
-        center={
-          <input
-            type="text"
-            value={docName}
-            aria-label={t('tools.flowchart.docTitle')}
-            placeholder={t('tools.flowchart.titlePlaceholder')}
-            onChange={(event) => setDocName(event.target.value)}
-            className={EDITOR_TITLE_INPUT_CLASS}
-          />
-        }
-        right={
-          <>
-            <button
-              type="button"
-              onClick={handleNew}
-              aria-label={t('tools.flowchart.newDoc')}
-              title={t('tools.flowchart.newDoc')}
-              className={EDITOR_ICON_BUTTON_CLASS}
-            >
-              <Icon name="diagram" className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              data-testid="flowchart-present"
-              onClick={openPresent}
-              disabled={nodes.length === 0}
-              aria-label={t('tools.flowchart.present')}
-              title={t('tools.flowchart.present')}
-              className={`${EDITOR_ICON_BUTTON_CLASS} disabled:cursor-not-allowed disabled:opacity-40`}
-            >
-              <Icon name="present" className="h-4 w-4" />
-            </button>
-          </>
-        }
-      />
-
-      <Toolbar
+      <FlowchartRibbon
         onTemplates={() => setTemplatesOpen(true)}
         onShortcutHelp={() => setHelpOpen(true)}
         onAutoLayout={() => {
           const st = useFlowStore.getState();
-          // Two-pass layout: keeps the swimlane / group hierarchy, with direction and spacing taken from the toolbar settings
+          // Two-pass layout: keeps the swimlane / group hierarchy, with direction and spacing taken from the ribbon settings
           st.applyAutoLayout({
             direction: st.layoutDirection,
             ...LAYOUT_DENSITY[st.layoutDensity],
@@ -792,6 +686,71 @@ function FlowchartInner() {
         onDelete={handleDelete}
         canUndo={canUndo}
         canRedo={canRedo}
+        menu={menu}
+        onCollapsedChange={setRibbonCollapsed}
+        headerRight={
+          <>
+            <span
+              role="status"
+              title={statusText}
+              aria-label={statusText}
+              className={`inline-flex h-6 w-6 items-center justify-center rounded-md ${
+                draftSaved
+                  ? 'text-green-600 dark:text-green-400'
+                  : 'text-gray-400 dark:text-gray-500'
+              }`}
+            >
+              <Icon name={draftSaved ? 'check' : 'clock'} className="h-3.5 w-3.5" />
+            </span>
+            <button
+              type="button"
+              onClick={handleClear}
+              disabled={nodes.length === 0 && !docName.trim()}
+              aria-label={t('common.clear')}
+              title={t('common.clear')}
+              className={`${STRIP_ICON_BUTTON_CLASS} disabled:cursor-not-allowed disabled:opacity-40`}
+            >
+              <Icon name="trash" className="h-3.5 w-3.5" />
+            </button>
+            <input
+              type="text"
+              value={docName}
+              aria-label={t('tools.flowchart.docTitle')}
+              placeholder={t('tools.flowchart.titlePlaceholder')}
+              onChange={(event) => setDocName(event.target.value)}
+              className={EDITOR_STRIP_TITLE_INPUT_CLASS}
+            />
+            <button
+              type="button"
+              data-testid="flowchart-new-doc"
+              onClick={handleNew}
+              aria-label={t('tools.flowchart.newDoc')}
+              title={t('tools.flowchart.newDoc')}
+              className={STRIP_ICON_BUTTON_CLASS}
+            >
+              <Icon name="diagram" className="h-3.5 w-3.5" />
+            </button>
+            <IoMenu
+              compact
+              busy={busy}
+              setBusy={setBusy}
+              onError={setFailure}
+              open={exportOpen}
+              onOpenChange={setExportOpen}
+            />
+            <button
+              type="button"
+              data-testid="flowchart-present"
+              onClick={openPresent}
+              disabled={nodes.length === 0}
+              aria-label={t('tools.flowchart.present')}
+              title={t('tools.flowchart.present')}
+              className={`${STRIP_ICON_BUTTON_CLASS} disabled:cursor-not-allowed disabled:opacity-40`}
+            >
+              <Icon name="present" className="h-3.5 w-3.5" />
+            </button>
+          </>
+        }
       />
 
       {/* Narrow screens: the two side columns become drawers toggled from the bottom */}

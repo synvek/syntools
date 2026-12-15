@@ -37,6 +37,8 @@ interface RibbonItemBase {
   disabled?: boolean;
   /** Tooltip override — e.g. the reason a command is greyed out */
   hint?: string;
+  /** Overrides the derived `ribbon-<groupId>-<itemId>` test id when a tool keeps a legacy selector */
+  testId?: string;
 }
 
 /** Plain command */

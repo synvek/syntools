@@ -815,9 +815,17 @@ test.describe('flowchart editor (zh-CN)', () => {
     expect(mid).toBeTruthy();
     await page.mouse.click(mid!.x, mid!.y);
 
-    // Adjust the style from the toolbar dropdown: it should apply immediately (and the panel reflects it)
-    await page.getByLabel('开始箭头').selectOption('arrowclosed');
-    await page.getByLabel('连线样式').selectOption('dashed');
+    // Adjust the style from the ribbon combo boxes: it should apply immediately (and the panel reflects it)
+    await page.getByRole('combobox', { name: '开始箭头' }).click();
+    await page
+      .getByRole('listbox', { name: '开始箭头' })
+      .getByRole('option', { name: '实心箭头', exact: true })
+      .click();
+    await page.getByRole('combobox', { name: '连线样式' }).click();
+    await page
+      .getByRole('listbox', { name: '连线样式' })
+      .getByRole('option', { name: '虚线', exact: true })
+      .click();
     await expect(page.getByLabel('起点箭头')).toHaveValue('arrowclosed');
     await expect(page.getByLabel('线条')).toHaveValue('dashed');
   });
