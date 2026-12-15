@@ -79,11 +79,17 @@ const DOC_SAVE_DEBOUNCE_MS = 10_000;
 function runWhenIdle(task: () => void): void {
   const idle = (
     window as Window & {
-      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+      requestIdleCallback?: (
+        callback: (deadline: IdleDeadline) => void,
+        options?: { timeout: number },
+      ) => number;
     }
   ).requestIdleCallback;
   if (typeof idle === 'function') {
-    idle(task, { timeout: 1500 });
+    // 包一层丢掉 IdleDeadline：task 可能带参数（如 persistNow(nextTitle?)），
+    // 直接把函数交给浏览器会让回调实参被误当成业务参数（此前 IdleDeadline 混进文档标题，
+    // 结构化克隆失败又被归成“IndexedDB 不可用”）。
+    idle(() => task(), { timeout: 1500 });
     return;
   }
   window.setTimeout(task, 0);
@@ -183,7 +189,7 @@ export function useSheetPersistence({
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => {
       saveTimerRef.current = null;
-      runWhenIdle(persistNow);
+      runWhenIdle(() => persistNow());
     }, SAVE_DEBOUNCE_MS);
   }, [persistNow]);
 

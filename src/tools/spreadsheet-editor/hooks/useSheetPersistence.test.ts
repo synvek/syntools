@@ -167,6 +167,34 @@ describe('useSheetPersistence（去抖）', () => {
     expect(deps.saveDocument).toHaveBeenCalledWith('doc-1', '第二版', MERGED);
   });
 
+  it('空闲回调的 IdleDeadline 不会混进文档标题', () => {
+    const idle = vi.fn((callback: (deadline: IdleDeadline) => void) => {
+      callback({ didTimeout: false, timeRemaining: () => 10 } as IdleDeadline);
+      return 1;
+    });
+    Object.defineProperty(window, 'requestIdleCallback', {
+      value: idle,
+      configurable: true,
+      writable: true,
+    });
+    try {
+      const { view } = setup();
+      act(() => view.result.current.scheduleSave());
+      act(() => {
+        vi.advanceTimersByTime(700);
+      });
+      expect(idle).toHaveBeenCalledTimes(1);
+      expect(deps.writeDraftSafe).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+      expect(deps.saveDocument).toHaveBeenCalledWith('doc-1', '标题', MERGED);
+    } finally {
+      delete (window as unknown as Record<string, unknown>).requestIdleCallback;
+    }
+  });
+
   it('没有标题参数时用当前标题', () => {
     const { view, getTitle } = setup();
     act(() => view.result.current.persistNow());
