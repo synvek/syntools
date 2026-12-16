@@ -421,6 +421,11 @@ describe('contextual shape format tab', () => {
       'shape-format',
     ]);
     expect(tabs[tabs.length - 1]?.label).toBe('tools.sheet.shapeFormat');
+    expect(tabs[tabs.length - 1]?.groups.map((group) => group.id)).toEqual([
+      'shape',
+      'shape-style',
+      'shape-arrange',
+    ]);
   });
 
   it('changes the preset geometry and clears stale adjustment values', () => {
@@ -438,7 +443,7 @@ describe('contextual shape format tab', () => {
     expect(updateShape).toHaveBeenCalledWith({ prst: 'ellipse', adj: undefined });
   });
 
-  it('edits fill, stroke, stroke width, rotation and text with clamping and normalization', () => {
+  it('edits fill, stroke, stroke width and rotation with clamping and normalization', () => {
     const updateShape = vi.fn();
     const items = shapeItems(makeCtx({ selectedShape: shape, updateShape }));
     const byId = (id: string) => {
@@ -475,12 +480,8 @@ describe('contextual shape format tab', () => {
     expect(updateShape).toHaveBeenLastCalledWith({ rotation: 315 });
     expect(rotate.fromDraft?.('abc')).toBe('0');
 
-    const text = byId('shape-text');
-    if (text.kind !== 'select') throw new Error('shape-text must be a select');
-    expect(text.options).toEqual([]);
-    expect(text.editable).toBe(true);
-    text.onChange('标签');
-    expect(updateShape).toHaveBeenLastCalledWith({ text: '标签' });
+    // Shape text is edited in place by double-clicking the shape; the ribbon has no text content field
+    expect(items.some((entry) => entry.id === 'shape-text')).toBe(false);
   });
 
   it('wires bring-front, send-back and delete to the shape actions', () => {

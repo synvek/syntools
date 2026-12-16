@@ -51,7 +51,7 @@ describe('SpreadsheetRibbon contextual shape tab', () => {
       'true',
     );
     expect(screen.getByTestId('ribbon-shape-style-shape-fill')).toBeTruthy();
-    expect(screen.getByTestId('ribbon-shape-text-shape-text')).toBeTruthy();
+    expect(screen.queryByTestId('ribbon-shape-text-shape-text')).toBeNull();
     expect(screen.getByTestId('ribbon-shape-arrange-shape-remove')).toBeTruthy();
 
     rerender(<SpreadsheetRibbon ctx={ctx} host={null} selectedShape={null} />);
@@ -78,12 +78,8 @@ describe('SpreadsheetRibbon contextual shape tab', () => {
     expect(screen.getByTestId('ribbon-tab-shape-format').getAttribute('aria-selected')).toBe(
       'true',
     );
-
-    const text = screen.getByTestId('ribbon-shape-text-shape-text').querySelector('input');
-    if (!text) throw new Error('shape text input missing');
-    fireEvent.change(text, { target: { value: '销售汇总' } });
-    fireEvent.keyDown(text, { key: 'Enter' });
-    expect(onUpdateShape).toHaveBeenCalledWith({ text: '销售汇总' });
+    // Text content editing lives on the shape itself (double-click), not in the ribbon
+    expect(screen.queryByTestId('ribbon-shape-text-shape-text')).toBeNull();
 
     fireEvent.click(screen.getByTestId('ribbon-shape-arrange-shape-bring-front'));
     fireEvent.click(screen.getByTestId('ribbon-shape-arrange-shape-send-back'));

@@ -1089,24 +1089,6 @@ function shapeFormatTab(ctx: SheetRibbonContext, shape: SheetShapeConfig): Ribbo
         ],
       },
       {
-        id: 'shape-text',
-        label: ctx.t('tools.sheet.shapeText'),
-        priority: 7,
-        items: [
-          {
-            kind: 'select',
-            id: 'shape-text',
-            label: ctx.t('tools.sheet.shapeText'),
-            value: shape.text ?? '',
-            width: 'md',
-            editable: true,
-            display: ctx.t('tools.sheet.shapeText'),
-            options: [],
-            onChange: (value) => update({ text: value }),
-          },
-        ],
-      },
-      {
         id: 'shape-arrange',
         label: ctx.t('tools.sheet.shapeArrange'),
         priority: 6,

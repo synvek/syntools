@@ -149,7 +149,7 @@ describe('slide contextual shape tab', () => {
     ]);
   });
 
-  it('appends 形状格式 with change / style / text / arrange commands when a shape is active', () => {
+  it('appends 形状格式 with only change / style / text commands when a shape is active', () => {
     const ctx = makeContext({ shape, applyShapePreset: vi.fn() });
     const tabs = buildSlideRibbonTabs(ctx);
     expect(tabs.map((tab) => tab.id)).toEqual([
@@ -169,7 +169,6 @@ describe('slide contextual shape tab', () => {
       'shape-change',
       'shape-style',
       'shape-text',
-      'arrange',
     ]);
 
     // 更改形状 lists grouped presets (headings + options) and applies the picked preset
@@ -250,9 +249,22 @@ describe('slide contextual shape tab', () => {
       expect(ctx.applyAlign).toHaveBeenCalledWith('center');
     }
 
-    // The arrange group is the same Office group as on 开始 (z-order / group / align / lock …)
+    // Generic arrange / grouping / lock commands stay on 开始 instead of cluttering shape properties
     const home = tabs.find((entry) => entry.id === 'home')!;
-    expect(groupOf(tab, 'arrange')).toEqual(groupOf(home, 'arrange'));
+    expect(groupOf(home, 'arrange').items.length).toBeGreaterThan(0);
+    const shapeItemIds = tab.groups.flatMap((group) => itemsOf(group)).map((entry) => entry.id);
+    for (const id of [
+      'bring-front',
+      'send-back',
+      'group',
+      'ungroup',
+      'flip',
+      'boolean',
+      'lock',
+      'hide',
+    ]) {
+      expect(shapeItemIds).not.toContain(id);
+    }
   });
 
   it('activates the contextual tab on selection and restores the last base tab afterwards', () => {

@@ -134,10 +134,9 @@ test('spreadsheet: selecting a shape opens the contextual 形状格式 tab, not 
   await rotate.press('Enter');
   await expect(shape).toHaveAttribute('style', /rotate\(90deg\)/);
 
-  const text = page.getByTestId('ribbon-shape-text-shape-text').locator('input');
-  await text.fill('季度汇总');
-  await text.press('Enter');
-  await expect(shape).toContainText('季度汇总');
+  // Text content is edited by double-clicking the shape, not through a ribbon text field
+  await expect(page.getByTestId('ribbon-shape-text-shape-text')).toHaveCount(0);
+  await expect(page.locator('[data-ribbon-group="shape-text"]')).toHaveCount(0);
 
   await page.getByTestId('ribbon-shape-style-shape-fill').click();
   await page.getByRole('button', { name: '#C00000' }).click();

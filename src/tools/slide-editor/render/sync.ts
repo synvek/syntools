@@ -40,6 +40,10 @@ export function syncElements(
   // Old nodes that weren't matched have been removed from the document
   for (const stale of existing.values()) stale.destroy();
   layer.batchDraw();
+  // Rebuilding nodes replaces shapes in the layer, but batchDraw only refreshes the hit graph
+  // on the next frame. Without a synchronous hit redraw, a click right after a property change
+  // can still resolve to a destroyed node and be mistaken for a blank-canvas click.
+  layer.drawHit();
 }
 
 /**

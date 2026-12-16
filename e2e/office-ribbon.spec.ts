@@ -263,6 +263,11 @@ test.describe('slide editor ribbon', () => {
     await expect(page.getByTestId('ribbon-shape-change-shape-prst')).toBeVisible();
     await expect(page.getByTestId('ribbon-shape-style-stroke-width')).toBeVisible();
     await expect(page.getByTestId('ribbon-shape-text-bold')).toBeVisible();
+    // The generic arrange / grouping / lock buttons stay on 开始, not in shape properties
+    await expect(page.locator('[data-ribbon-group="arrange"]')).toHaveCount(0);
+    await expect(page.getByTestId('ribbon-arrange-bring-front')).toHaveCount(0);
+    await expect(page.getByTestId('ribbon-arrange-group')).toHaveCount(0);
+    await expect(page.getByTestId('ribbon-arrange-lock')).toHaveCount(0);
 
     // 更改形状 swaps the preset geometry
     const presetBox = page.getByTestId('ribbon-shape-change-shape-prst').getByRole('combobox');
@@ -304,6 +309,7 @@ test.describe('slide editor ribbon', () => {
     // The text now belongs to the shape body: reopening shows it
     await page.mouse.dblclick(centerX, centerY);
     await expect(editor).toBeVisible();
+    await expect(editor).toBeFocused();
     await expect(editor).toHaveValue('季度汇总');
     await page.keyboard.press('Escape');
     await expect(editor).toHaveCount(0);

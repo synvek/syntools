@@ -215,11 +215,7 @@ export function nextSlideActiveTab(
 }
 
 /** Contextual 形状格式 tab: appears only while a shape is the active selection (PowerPoint behaviour) */
-function shapeFormatTab(
-  ctx: SlideRibbonContext,
-  shape: ShapeElement,
-  arrangeGroup: RibbonGroup,
-): RibbonTab {
+function shapeFormatTab(ctx: SlideRibbonContext, shape: ShapeElement): RibbonTab {
   const { t } = ctx;
   const shapePresetOptions: RibbonSelectOption[] = SHAPE_GROUPS.flatMap((group) => [
     { value: `__group_${group.id}`, label: t(`tools.slide.${group.labelKey}`), heading: true },
@@ -388,7 +384,6 @@ function shapeFormatTab(
           ],
         ],
       },
-      arrangeGroup,
     ],
   };
 }
@@ -969,6 +964,6 @@ export function buildSlideRibbonTabs(ctx: SlideRibbonContext): RibbonTab[] {
       ],
     },
   ];
-  if (ctx.shape) tabs.push(shapeFormatTab(ctx, ctx.shape, arrangeGroup));
+  if (ctx.shape) tabs.push(shapeFormatTab(ctx, ctx.shape));
   return tabs;
 }
