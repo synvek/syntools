@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { RibbonAccent, RibbonSelectItem, RibbonSelectPreview } from './types';
 import { RIBBON_ACCENT, Z_PANEL } from './ribbonTheme';
+import { getInlineRichTextSession } from '@/core/richText/inlineSession';
 
 /**
  * Office-style combo box for the ribbon (font family / font size / style / number format).
@@ -222,6 +223,9 @@ export function RibbonComboBox({
             data-index={index}
             data-value={option.value}
             onPointerEnter={() => setActive(index)}
+            onMouseDown={(event) => {
+              if (getInlineRichTextSession()) event.preventDefault();
+            }}
             onClick={() => commit(option.value)}
             className={rowClass(index)}
           >
@@ -289,6 +293,9 @@ export function RibbonComboBox({
               tabIndex={-1}
               aria-label={label}
               aria-haspopup="listbox"
+              onMouseDown={(event) => {
+                if (getInlineRichTextSession()) event.preventDefault();
+              }}
               onClick={() => (open ? setOpen(false) : openList())}
               className="flex h-5 w-3.5 items-center justify-center rounded-sm text-gray-500 hover:bg-black/[0.06] dark:text-[#a8a8a8] dark:hover:bg-white/10"
             >
@@ -312,6 +319,9 @@ export function RibbonComboBox({
         aria-haspopup="listbox"
         title={label}
         disabled={disabled}
+        onMouseDown={(event) => {
+          if (getInlineRichTextSession()) event.preventDefault();
+        }}
         onClick={() => (open ? setOpen(false) : openList())}
         onKeyDown={onListKey}
         className={`flex h-6 w-full items-center justify-between gap-0.5 rounded border border-gray-300 bg-white px-1 text-[11px] text-gray-800 outline-none transition-colors focus-visible:ring-1 disabled:cursor-not-allowed disabled:opacity-40 dark:border-[#4a4a4a] dark:bg-[#252525] dark:text-[#e8e8e8] ${RIBBON_ACCENT[accent].ring}`}

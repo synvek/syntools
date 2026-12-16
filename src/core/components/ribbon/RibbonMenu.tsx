@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef } from 'react';
 import type { RibbonMenuItem } from './types';
 import { RibbonIcon } from './ribbonIcons';
 import { Z_PANEL } from './ribbonTheme';
+import { getInlineRichTextSession } from '@/core/richText/inlineSession';
 
 /**
  * Dropdown panel of the ribbon.
@@ -60,6 +61,9 @@ export function RibbonMenu({
             aria-label={item.label}
             aria-haspopup={item.control ? 'dialog' : undefined}
             data-ribbon-control={item.control ? 'true' : undefined}
+            onMouseDown={(event) => {
+              if (getInlineRichTextSession()) event.preventDefault();
+            }}
             onClick={() => {
               onClose();
               item.onSelect();

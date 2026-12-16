@@ -5,6 +5,8 @@ import { Ribbon } from '@/core/components/ribbon/Ribbon';
 import type { EditorMenu } from '@/core/components/editorChrome';
 import { RIBBON_ICON_BUTTON } from '@/core/components/ribbon/ribbonTheme';
 import { RibbonIcon } from '@/core/components/ribbon/ribbonIcons';
+import { applyInlineRichTextStyle, getInlineRichTextSession } from '@/core/richText/inlineSession';
+import { useInlineRichTextSessionVersion } from '@/core/richText/useInlineSession';
 import {
   createAudioElement,
   createImageElement,
@@ -85,6 +87,7 @@ export function SlideToolbar({
   const { t } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const mediaInputRef = useRef<HTMLInputElement>(null);
+  useInlineRichTextSessionVersion();
 
   const doc = useSlideStore((s) => s.doc);
   const slideIndex = useSlideStore((s) => s.slideIndex);
@@ -155,7 +158,21 @@ export function SlideToolbar({
     setActiveTabId((current) => nextSlideActiveTab(current, contextTabId, lastBaseTabRef.current));
   }, [contextTabId]);
 
-  const run = active ? runStyleOf(active) : undefined;
+  const session = getInlineRichTextSession();
+  const sessionStyle = session?.queryStyle();
+  const sessionFlags = session?.queryFlags();
+  const modelRun = active ? runStyleOf(active) : undefined;
+  const run: RunStyle | undefined =
+    session && sessionStyle
+      ? {
+          ...modelRun,
+          ...sessionStyle,
+          bold: sessionFlags?.bold ?? false,
+          italic: sessionFlags?.italic ?? false,
+          underline: sessionFlags?.underline ?? false,
+          strike: sessionFlags?.strike ?? false,
+        }
+      : modelRun;
   const hasSelection = selection.length > 0;
   const selectedShapeCount = elements.filter(
     (element) => selection.includes(element.id) && element.type === 'shape',
@@ -240,7 +257,7 @@ export function SlideToolbar({
     align: active ? alignOf(active) : 'left',
     listKind: active ? listKindOf(active) : 'none',
     fontFamily: run?.font ?? 'Arial',
-    fontSize: active ? fontSizeOf(active) : 18,
+    fontSize: sessionStyle?.size ?? (active ? fontSizeOf(active) : 18),
     fillColor: active ? (fillColorOf(active) ?? '') : '',
     strokeColor: active ? (strokeColorOf(active) ?? '') : '',
     strokeWidth: active ? strokeWidthOf(active) : 0,
@@ -263,7 +280,11 @@ export function SlideToolbar({
     undo,
     redo,
     stepFontSize: (delta) => apply((element) => fontSizeStepPatch(element, delta * FONT_SIZE_STEP)),
-    applyRunStyle: (patch: Partial<RunStyle>) => apply((element) => runStylePatch(element, patch)),
+    applyRunStyle: (patch: Partial<RunStyle>) => {
+      // While the text editor is open, ribbon commands format the selected range only
+      if (applyInlineRichTextStyle(patch)) return;
+      apply((element) => runStylePatch(element, patch));
+    },
     applyAlign: (align) => apply((element) => alignPatch(element, align)),
     applyList: (kind) => apply((element) => listPatch(element, kind)),
     applyLineSpacing: (value) =>

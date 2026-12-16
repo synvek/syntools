@@ -1,9 +1,32 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { Editor } from '@tiptap/react';
+import { RichTextToolbar } from '@/core/richText/RichTextToolbar';
+import {
+  applyStyleToDomSelection,
+  parseRunsFromElement,
+  queryDomSelectionFlags,
+  renderRunsToElement,
+  setSelectionOffsets,
+} from '@/core/richText/dom';
+import {
+  getInlineRichTextSession,
+  isRibbonNode,
+  openInlineRichTextSession,
+} from '@/core/richText/inlineSession';
+import { normalizeRichTextRuns, plainTextOfRuns, type RichTextRun } from '@/core/richText/runs';
 import { startPointerDrag } from './pointerDrag';
 import { shapeAdjustValues, shapeAdjustments } from '../../core/drawing/shapeDefs';
 import { readZoom } from './imageLayer';
-import { findSelectedShape, keepShapeSelected, shapeSpec, type DocShapeAttrs } from './shapeNode';
+import {
+  docShapeIsRichText,
+  docShapeTextBaseStyle,
+  docShapeTextRuns,
+  findSelectedShape,
+  keepShapeSelected,
+  shapeSpec,
+  type DocShapeAttrs,
+} from './shapeNode';
 
 /**
  * Shape interaction overlay (P3-1.2): selection frame, 8 resize handles, a rotation handle and the
@@ -68,6 +91,17 @@ function measure(editor: Editor, viewport: HTMLElement): ShapeBox | null {
   };
 }
 
+/** CSS text-decoration string for a shape's base text style */
+function textDecorationOf(attrs: DocShapeAttrs): string {
+  return attrs.textUnderline && attrs.textStrike
+    ? 'underline line-through'
+    : attrs.textUnderline
+      ? 'underline'
+      : attrs.textStrike
+        ? 'line-through'
+        : 'none';
+}
+
 /** Resize delta → new box size per handle direction (free resize, not proportional) */
 function nextSize(
   direction: HandleDirection,
@@ -84,10 +118,27 @@ function nextSize(
 }
 
 export function ShapeOverlay({ editor, viewportRef }: ShapeOverlayProps) {
+  const { t } = useTranslation();
   const [box, setBox] = useState<ShapeBox | null>(null);
   /** Inline text editing: double-click the shape and type, like Word's shape text */
   const [editing, setEditing] = useState(false);
   const editableRef = useRef<HTMLDivElement | null>(null);
+  const editingHostRef = useRef<HTMLDivElement | null>(null);
+  const boxRef = useRef<ShapeBox | null>(box);
+  boxRef.current = box;
+  const finishEditingRef = useRef<(commit: boolean) => void>(() => undefined);
+  /**
+   * Rich runs carry their own `text-decoration`, so the editable root must not keep the base
+   * underline/strike decoration (CSS propagates it to descendants and children cannot remove it).
+   * Only when the editor is still showing raw text (no spans yet) does the root need the decoration.
+   */
+  const syncEditingDecoration = useCallback(() => {
+    const div = editableRef.current;
+    if (!div) return;
+    const attrs = boxRef.current?.attrs;
+    if (!attrs) return;
+    div.style.textDecoration = div.querySelector('span') ? 'none' : textDecorationOf(attrs);
+  }, []);
 
   const refresh = useCallback(() => {
     const viewport = viewportRef.current;
@@ -147,21 +198,42 @@ export function ShapeOverlay({ editor, viewportRef }: ShapeOverlayProps) {
     return () => node?.classList.remove('rte-shape-editing');
   }, [editing, editor, pos]);
 
-  // Seed the editable with the current text and put the caret at its end
+  // Seed the editable with the current rich runs and put the caret at its end
   useEffect(() => {
     if (!editing) return;
     const div = editableRef.current;
-    if (!div) return;
-    div.textContent = box?.attrs.text ?? '';
+    if (!div || !box) return;
+    const base = docShapeTextBaseStyle(box.attrs);
+    const runs = docShapeTextRuns(box.attrs);
+    renderRunsToElement(div, runs, base, box.zoom);
+    syncEditingDecoration();
     div.focus();
-    const range = document.createRange();
-    range.selectNodeContents(div);
-    range.collapse(false);
-    const selection = window.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
+    const end = plainTextOfRuns(runs).length;
+    setSelectionOffsets(div, end, end);
+    const session = openInlineRichTextSession({
+      root: div,
+      getBase: () => docShapeTextBaseStyle((boxRef.current ?? box).attrs),
+      getScale: () => (boxRef.current ?? box).zoom,
+      onStateChange: syncEditingDecoration,
+    });
+    return () => session.dispose();
     // Only on entering edit mode: re-seeding on every render would fight the caret
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing]);
+
+  // A ribbon control that took focus and was then abandoned (e.g. clicking elsewhere without
+  // choosing a value) must still end the editing session
+  useEffect(() => {
+    if (!editing) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (editingHostRef.current?.contains(target)) return;
+      if (isRibbonNode(target)) return;
+      finishEditingRef.current(true);
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => document.removeEventListener('pointerdown', onPointerDown, true);
   }, [editing]);
 
   if (!editor || !box || pos === null) return null;
@@ -181,10 +253,28 @@ export function ShapeOverlay({ editor, viewportRef }: ShapeOverlayProps) {
    */
   const finishEditing = (commit: boolean): void => {
     const div = editableRef.current;
-    const next = commit && div ? (div.textContent ?? '') : box.attrs.text;
+    const base = docShapeTextBaseStyle(box.attrs);
+    const currentRuns = docShapeTextRuns(box.attrs);
+    const currentRich = Boolean(box.attrs.textRuns && box.attrs.textRuns.length > 0);
+    let nextRuns: RichTextRun[] = currentRuns;
+    let nextText = box.attrs.text;
+    let nextRich = currentRich;
+    if (commit && div) {
+      nextRuns = normalizeRichTextRuns(parseRunsFromElement(div, base));
+      nextText = plainTextOfRuns(nextRuns);
+      nextRich = docShapeIsRichText(nextRuns, base);
+    }
+    const changed =
+      commit &&
+      div !== null &&
+      (nextText !== box.attrs.text ||
+        nextRich !== currentRich ||
+        (currentRich && JSON.stringify(nextRuns) !== JSON.stringify(currentRuns)));
     setEditing(false);
-    if (next !== box.attrs.text) apply({ text: next }, true);
+    if (!changed) return;
+    apply({ text: nextText, textRuns: nextRich ? nextRuns : null }, true);
   };
+  finishEditingRef.current = finishEditing;
 
   const dragResize = (event: React.PointerEvent<HTMLElement>, direction: HandleDirection) => {
     const startX = event.clientX;
@@ -281,8 +371,10 @@ export function ShapeOverlay({ editor, viewportRef }: ShapeOverlayProps) {
 
   // Text editing supersedes the handle frame: the caret box takes the shape's place
   if (editing) {
+    const base = docShapeTextBaseStyle(box.attrs);
     return (
       <div
+        ref={editingHostRef}
         data-testid="rich-text-shape-text-editor"
         className="rte-shape-text-editor"
         style={{
@@ -291,8 +383,28 @@ export function ShapeOverlay({ editor, viewportRef }: ShapeOverlayProps) {
           width: `${box.width}px`,
           height: `${box.height}px`,
           transform: box.rotation ? `rotate(${box.rotation}deg)` : undefined,
+          overflow: 'visible',
+        }}
+        onBlur={(event) => {
+          const next = event.relatedTarget as Node | null;
+          if (event.currentTarget.contains(next) || isRibbonNode(next)) return;
+          finishEditing(true);
         }}
       >
+        <RichTextToolbar
+          rootRef={editableRef}
+          base={base}
+          scale={box.zoom}
+          labels={{
+            bold: t('tools.richText.bold'),
+            italic: t('tools.richText.italic'),
+            underline: t('tools.richText.underline'),
+            strike: t('tools.richText.strike'),
+            fontSize: t('tools.richText.fontSize'),
+            color: t('tools.richText.color'),
+          }}
+          style={{ position: 'absolute', left: 0, top: -36, zIndex: 20 }}
+        />
         <div
           ref={editableRef}
           className="rte-shape-text-editor__body"
@@ -307,20 +419,36 @@ export function ShapeOverlay({ editor, viewportRef }: ShapeOverlayProps) {
             textAlign: box.attrs.textAlign,
             fontWeight: box.attrs.textBold ? 700 : 400,
             fontStyle: box.attrs.textItalic ? 'italic' : 'normal',
-            textDecoration: box.attrs.textUnderline ? 'underline' : 'none',
           }}
-          onBlur={() => finishEditing(true)}
           onKeyDown={(event) => {
-            // Esc discards nothing (the overlay is the only caret), it just leaves the mode
+            // Esc closes the editor; Cmd/Ctrl+Enter commits explicitly
             if (event.key === 'Escape') {
               event.preventDefault();
               finishEditing(true);
               return;
             }
-            // Enter inserts a line break like Word; Cmd/Ctrl+Enter commits
             if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
               event.preventDefault();
               finishEditing(true);
+              return;
+            }
+            if ((event.metaKey || event.ctrlKey) && !event.altKey) {
+              const key = event.key.toLowerCase();
+              const flag =
+                key === 'b' ? 'bold' : key === 'i' ? 'italic' : key === 'u' ? 'underline' : null;
+              if (flag) {
+                event.preventDefault();
+                event.stopPropagation();
+                const root = editableRef.current;
+                if (!root) return;
+                const session = getInlineRichTextSession();
+                if (session && session.root === root) {
+                  session.toggleFlag(flag);
+                } else {
+                  const flags = queryDomSelectionFlags(root, base);
+                  applyStyleToDomSelection(root, base, { [flag]: !flags[flag] }, box.zoom);
+                }
+              }
             }
           }}
         />

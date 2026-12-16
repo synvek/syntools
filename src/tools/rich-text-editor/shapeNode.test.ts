@@ -7,7 +7,10 @@ import {
   DEFAULT_SHAPE_SIZE,
   SHAPE_PRESETS,
   createShapeId,
+  docShapeTextRuns,
+  docShapeTextStylePatch,
   findSelectedShape,
+  shapeDomAttributes,
   shapeGeometryOf,
   shapeSpec,
   type DocShapeAttrs,
@@ -105,6 +108,58 @@ describe('docShape 节点', () => {
     expect(after.dash).toBe(before.dash);
     expect(after.layer).toBe(before.layer);
     expect(after.text).toBe('星级');
+    editor.destroy();
+    reopened.destroy();
+  });
+
+  it('富文本多 run 经 HTML 往返后样式不丢，整体样式修改作用于全部 run', () => {
+    const editor = makeEditor();
+    editor.commands.focus('end');
+    editor.commands.insertDocShape({ prst: 'rect', text: '红绿' });
+    editor.commands.updateDocShape({
+      textAlign: 'right',
+      textRuns: [
+        { text: '红', bold: true, color: '#ff0000', size: 18 },
+        { text: '绿', italic: true, color: '#00aa00', strike: true },
+      ],
+    });
+
+    const html = editor.getHTML();
+    expect(html).toContain('data-shape-text="红绿"');
+    expect(html).toContain('data-shape-text-runs');
+    expect(html).toContain('rte-shape-run');
+    expect(html).toContain('font-weight: 700');
+    expect(html).toContain('line-through');
+
+    const reopened = makeEditor(html);
+    const [shape] = shapeNodes(reopened);
+    expect(shape.attrs.text).toBe('红绿');
+    expect(shape.attrs.textAlign).toBe('right');
+    expect(shape.attrs.textRuns).toEqual([
+      expect.objectContaining({ text: '红', bold: true, color: '#ff0000', size: 18 }),
+      expect.objectContaining({
+        text: '绿',
+        italic: true,
+        color: '#00aa00',
+        strike: true,
+      }),
+    ]);
+
+    // Whole-shape style controls update both base fields and every run
+    const patch = docShapeTextStylePatch(shape.attrs, { underline: true, size: 20 });
+    expect(patch.textUnderline).toBe(true);
+    expect(patch.textSize).toBe(20);
+    const next = shapeSpec({ ...shape.attrs, ...patch });
+    expect(docShapeTextRuns(next).every((run) => run.underline === true)).toBe(true);
+    expect(docShapeTextRuns(next).every((run) => run.size === 20)).toBe(true);
+
+    // Legacy single-style shape writes no runs attribute
+    const legacy = shapeSpec({ prst: 'rect', text: '纯文本', textBold: true });
+    const attrs = shapeDomAttributes(legacy);
+    expect(attrs['data-shape-text']).toBe('纯文本');
+    expect(attrs['data-shape-text-bold']).toBe('1');
+    expect(attrs['data-shape-text-runs']).toBeUndefined();
+
     editor.destroy();
     reopened.destroy();
   });

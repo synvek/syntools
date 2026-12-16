@@ -2,7 +2,17 @@ import { editorMenuItem, type EditorMenu } from '@/core/components/editorChrome'
 import { fontPreviewOptions } from '@/core/components/ribbon/ribbonPreviewOptions';
 import type { RibbonMenuItem, RibbonTab } from '@/core/components/ribbon/types';
 import { SHAPE_GROUPS, SHAPE_PRESETS } from '@/core/drawing/shapeCatalog';
-import { DEFAULT_SHAPE_TEXT_ALIGN, DEFAULT_SHAPE_TEXT_SIZE, type SheetShapeConfig } from './shapes';
+import {
+  applyInlineRichTextStyle,
+  getInlineRichTextSession,
+  toggleInlineRichTextFlag,
+} from '@/core/richText/inlineSession';
+import {
+  DEFAULT_SHAPE_TEXT_ALIGN,
+  DEFAULT_SHAPE_TEXT_SIZE,
+  shapeTextStylePatch,
+  type SheetShapeConfig,
+} from './shapes';
 import {
   BORDER_PRESETS,
   BORDER_STYLES,
@@ -988,8 +998,15 @@ function shapeFormatTab(ctx: SheetRibbonContext, shape: SheetShapeConfig): Ribbo
   const update = (patch: Partial<SheetShapeConfig>) => ctx.updateShape(patch);
   const strokeWidth = String(shape.strokeWidth);
   const rotation = String(Math.round(shape.rotation ?? 0));
-  const textSize = String(shape.textSize ?? DEFAULT_SHAPE_TEXT_SIZE);
   const textAlign = shape.textAlign ?? DEFAULT_SHAPE_TEXT_ALIGN;
+  // While editing shape text in place, the contextual tab mirrors the current selection / typing style
+  const session = getInlineRichTextSession();
+  const sessionStyle = session?.queryStyle() ?? null;
+  const sessionFlags = session?.queryFlags() ?? null;
+  const textSize = String(sessionStyle?.size ?? shape.textSize ?? DEFAULT_SHAPE_TEXT_SIZE);
+  const textColorValue = sessionStyle?.color ?? shape.textColor ?? null;
+  const flagActive = (flag: 'bold' | 'italic' | 'underline' | 'strike', fallback: boolean) =>
+    sessionFlags ? sessionFlags[flag] : fallback;
 
   return {
     id: 'shape-format',
@@ -1119,9 +1136,10 @@ function shapeFormatTab(ctx: SheetRibbonContext, shape: SheetShapeConfig): Ribbo
               },
               onChange: (value) => {
                 const parsed = Number(value);
-                if (Number.isFinite(parsed) && parsed > 0) {
-                  update({ textSize: clampShapeTextSize(parsed) });
-                }
+                if (!Number.isFinite(parsed) || parsed <= 0) return;
+                const size = clampShapeTextSize(parsed);
+                if (applyInlineRichTextStyle({ size })) return;
+                ctx.updateShape(shapeTextStylePatch(shape, { size }));
               },
             },
             {
@@ -1129,8 +1147,11 @@ function shapeFormatTab(ctx: SheetRibbonContext, shape: SheetShapeConfig): Ribbo
               id: 'color',
               label: ctx.t('tools.sheet.r.fontColor'),
               icon: 'fontColor',
-              value: shape.textColor ?? null,
-              onPick: (color) => update({ textColor: color }),
+              value: textColorValue,
+              onPick: (color) => {
+                if (applyInlineRichTextStyle({ color })) return;
+                ctx.updateShape(shapeTextStylePatch(shape, { color }));
+              },
             },
             {
               kind: 'toggle',
@@ -1138,8 +1159,11 @@ function shapeFormatTab(ctx: SheetRibbonContext, shape: SheetShapeConfig): Ribbo
               label: ctx.t('tools.sheet.r.bold'),
               icon: 'bold',
               size: 'small',
-              active: shape.textBold === true,
-              onSelect: () => update({ textBold: !shape.textBold }),
+              active: flagActive('bold', shape.textBold === true),
+              onSelect: () => {
+                if (toggleInlineRichTextFlag('bold')) return;
+                ctx.updateShape(shapeTextStylePatch(shape, { bold: !(shape.textBold === true) }));
+              },
             },
             {
               kind: 'toggle',
@@ -1147,8 +1171,13 @@ function shapeFormatTab(ctx: SheetRibbonContext, shape: SheetShapeConfig): Ribbo
               label: ctx.t('tools.sheet.r.italic'),
               icon: 'italic',
               size: 'small',
-              active: shape.textItalic === true,
-              onSelect: () => update({ textItalic: !shape.textItalic }),
+              active: flagActive('italic', shape.textItalic === true),
+              onSelect: () => {
+                if (toggleInlineRichTextFlag('italic')) return;
+                ctx.updateShape(
+                  shapeTextStylePatch(shape, { italic: !(shape.textItalic === true) }),
+                );
+              },
             },
             {
               kind: 'toggle',
@@ -1156,8 +1185,27 @@ function shapeFormatTab(ctx: SheetRibbonContext, shape: SheetShapeConfig): Ribbo
               label: ctx.t('tools.sheet.r.underline'),
               icon: 'underline',
               size: 'small',
-              active: shape.textUnderline === true,
-              onSelect: () => update({ textUnderline: !shape.textUnderline }),
+              active: flagActive('underline', shape.textUnderline === true),
+              onSelect: () => {
+                if (toggleInlineRichTextFlag('underline')) return;
+                ctx.updateShape(
+                  shapeTextStylePatch(shape, { underline: !(shape.textUnderline === true) }),
+                );
+              },
+            },
+            {
+              kind: 'toggle',
+              id: 'strike',
+              label: ctx.t('tools.sheet.r.strike'),
+              icon: 'strike',
+              size: 'small',
+              active: flagActive('strike', shape.textStrike === true),
+              onSelect: () => {
+                if (toggleInlineRichTextFlag('strike')) return;
+                ctx.updateShape(
+                  shapeTextStylePatch(shape, { strike: !(shape.textStrike === true) }),
+                );
+              },
             },
           ],
           [

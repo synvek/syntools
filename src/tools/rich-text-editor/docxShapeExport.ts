@@ -1,7 +1,15 @@
 import { pxToEmu } from '../../core/drawing/geometry';
 import { escapeXml, geomXml } from '../../core/drawing/drawingml';
 import { resolvePresetGeometry } from '../../core/drawing/shapeDefs';
-import type { DocShapeAttrs } from './shapeNode';
+import {
+  mergeRichTextStyle,
+  plainTextOfRuns,
+  runsFromText,
+  styleOfRun,
+  type RichTextRun,
+  type RichTextStyle,
+} from '../../core/richText/runs';
+import { docShapeTextBaseStyle, docShapeTextRuns, type DocShapeAttrs } from './shapeNode';
 
 /**
  * Shapes → `wps:wsp` (P3-1.3 export side, P3-1.4 text).
@@ -56,28 +64,49 @@ function lineXml(spec: DocShapeAttrs): string {
   )}"/></a:solidFill>${dash}</a:ln>`;
 }
 
-/** `wps:txbx` for the shape's text (one run style per shape — see the panel's scope) */
-function textBoxXml(spec: DocShapeAttrs): string {
-  const text = spec.text.trim();
-  if (!text) return '';
-  const rPr = [
+function runRPrXml(style: RichTextStyle): string {
+  const size = style.size && Number.isFinite(style.size) && style.size > 0 ? style.size : 14;
+  return [
     '<w:rPr>',
-    spec.textBold ? '<w:b/>' : '',
-    spec.textItalic ? '<w:i/>' : '',
-    spec.textUnderline ? '<w:u w:val="single"/>' : '',
-    `<w:color w:val="${hexOf(spec.textColor)}"/>`,
+    style.bold ? '<w:b/>' : '',
+    style.italic ? '<w:i/>' : '',
+    style.underline ? '<w:u w:val="single"/>' : '',
+    style.strike ? '<w:strike/>' : '',
+    `<w:color w:val="${hexOf(style.color ?? '#FFFFFF')}"/>`,
     // `w:sz` is half-points; the panel edits px (1px = 0.75pt)
-    `<w:sz w:val="${Math.round(spec.textSize * 1.5)}"/>`,
+    `<w:sz w:val="${Math.round(size * 1.5)}"/>`,
     '</w:rPr>',
   ].join('');
-  const paragraphs = text
-    .split('\n')
-    .map(
-      (line) =>
-        `<w:p><w:pPr><w:jc w:val="${spec.textAlign}"/></w:pPr><w:r>${rPr}<w:t xml:space="preserve">${escapeXml(
-          line,
-        )}</w:t></w:r></w:p>`,
-    )
+}
+
+/** `wps:txbx` for the shape's text: one `w:r` per rich run, `w:p` per newline */
+function textBoxXml(spec: DocShapeAttrs): string {
+  const base = docShapeTextBaseStyle(spec);
+  const rich = Array.isArray(spec.textRuns) && spec.textRuns.length > 0;
+  const runs = rich ? docShapeTextRuns(spec) : runsFromText(spec.text.trim(), base);
+  if (plainTextOfRuns(runs).trim().length === 0) return '';
+  const lines: RichTextRun[][] = [[]];
+  for (const run of runs) {
+    const segments = run.text.split('\n');
+    segments.forEach((segment, index) => {
+      if (index > 0) lines.push([]);
+      if (segment.length > 0) {
+        lines[lines.length - 1]!.push({ ...styleOfRun(run), text: segment });
+      }
+    });
+  }
+  const paragraphs = lines
+    .map((line) => {
+      const runXml = line
+        .map(
+          (run) =>
+            `<w:r>${runRPrXml(mergeRichTextStyle(base, styleOfRun(run)))}<w:t xml:space="preserve">${escapeXml(
+              run.text,
+            )}</w:t></w:r>`,
+        )
+        .join('');
+      return `<w:p><w:pPr><w:jc w:val="${spec.textAlign}"/></w:pPr>${runXml}</w:p>`;
+    })
     .join('');
   return `<wps:txbx><w:txbxContent>${paragraphs}</w:txbxContent></wps:txbx>`;
 }

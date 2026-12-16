@@ -148,6 +148,33 @@ describe('wps:wsp 结构', () => {
     expect(xml).toContain('<w:jc w:val="right"/>');
   });
 
+  it('富文本多 run 写成多个 w:r 并保留各自样式', () => {
+    const xml = buildShapeDrawingXml(
+      entry({
+        attrs: shapeSpec({
+          prst: 'rect',
+          text: '红绿',
+          textAlign: 'left',
+          textRuns: [
+            { text: '红', bold: true, color: '#ff0000', size: 20 },
+            { text: '绿', italic: true, underline: true, strike: true, color: '#00aa00' },
+          ],
+        }),
+      }),
+    );
+    expect((xml.match(/<w:r>/g) ?? []).length).toBe(2);
+    expect(xml).toContain('<w:t xml:space="preserve">红</w:t>');
+    expect(xml).toContain('<w:t xml:space="preserve">绿</w:t>');
+    expect(xml).toContain('<w:b/>');
+    expect(xml).toContain('<w:i/>');
+    expect(xml).toContain('<w:u w:val="single"/>');
+    expect(xml).toContain('<w:strike/>');
+    expect(xml).toContain('<w:color w:val="FF0000"/>');
+    expect(xml).toContain('<w:color w:val="00AA00"/>');
+    expect(xml).toContain('<w:sz w:val="30"/>');
+    expect(xml).toContain('<w:jc w:val="left"/>');
+  });
+
   it('无文字时不写 txbx', () => {
     expect(buildShapeDrawingXml(entry())).not.toContain('<wps:txbx>');
   });

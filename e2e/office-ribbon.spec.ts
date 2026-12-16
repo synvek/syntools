@@ -137,6 +137,346 @@ test.describe('word processor ribbon', () => {
     );
   });
 
+  test('word processor shape inline editor formats selected text as rich runs', async ({
+    page,
+  }) => {
+    await page.goto('/tools/rich-text-editor');
+    await expect(page.locator('.tiptap')).toBeVisible();
+    await page.getByRole('tab', { name: '插入', exact: true }).click();
+    await page.getByRole('button', { name: '形状', exact: true }).click();
+    const panel = page.getByTestId('insert-panel');
+    await panel.locator('[data-shape-preset="roundRect"]').click();
+    const shape = page.locator('.tiptap .rte-shape-node');
+    await expect(async () => {
+      const surface = await page.locator('.tiptap').boundingBox();
+      if (!surface) throw new Error('editor is not laid out');
+      if ((await shape.count()) === 0) {
+        await page.mouse.move(surface.x + 120, surface.y + 120);
+        await page.mouse.down();
+        await page.mouse.move(surface.x + 320, surface.y + 240, { steps: 8 });
+        await page.mouse.up();
+      }
+      await expect(shape).toHaveCount(1, { timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
+    await shape.click();
+    await expect(page.getByTestId('rich-text-shape-frame')).toBeVisible();
+    await expect(page.getByRole('tab', { name: '形状格式', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+
+    const box = await shape.boundingBox();
+    if (!box) throw new Error('shape is not laid out');
+    await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+    const editor = page.getByTestId('rich-text-shape-text-editor');
+    await expect(editor).toBeVisible();
+    await page.keyboard.type('红绿');
+    await page.keyboard.press('Shift+ArrowLeft');
+    await page.locator('[data-rich-text-toolbar="true"] button').first().click();
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect(editor).toHaveCount(0);
+
+    await expect(shape).toHaveAttribute('data-shape-text', '红绿');
+    const raw = await shape.getAttribute('data-shape-text-runs');
+    expect(raw).toBeTruthy();
+    const runs = JSON.parse(raw!) as { text: string; bold?: boolean }[];
+    expect(runs[0]).toMatchObject({ text: '红' });
+    expect(runs[0]?.bold).toBeFalsy();
+    expect(runs[1]).toMatchObject({ text: '绿', bold: true });
+    await expect(shape.locator('.rte-shape-run').nth(1)).toHaveCSS('font-weight', '700');
+    await expect(shape.locator('.rte-shape-run').nth(0)).toHaveCSS('font-weight', '400');
+  });
+
+  test('word processor shape inline editor keeps editing while bold is applied from the ribbon', async ({
+    page,
+  }) => {
+    await page.goto('/tools/rich-text-editor');
+    await expect(page.locator('.tiptap')).toBeVisible();
+    await page.getByRole('tab', { name: '插入', exact: true }).click();
+    await page.getByRole('button', { name: '形状', exact: true }).click();
+    const panel = page.getByTestId('insert-panel');
+    await panel.locator('[data-shape-preset="roundRect"]').click();
+    const shape = page.locator('.tiptap .rte-shape-node');
+    await expect(async () => {
+      const surface = await page.locator('.tiptap').boundingBox();
+      if (!surface) throw new Error('editor is not laid out');
+      if ((await shape.count()) === 0) {
+        await page.mouse.move(surface.x + 120, surface.y + 120);
+        await page.mouse.down();
+        await page.mouse.move(surface.x + 320, surface.y + 240, { steps: 8 });
+        await page.mouse.up();
+      }
+      await expect(shape).toHaveCount(1, { timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
+    await shape.click();
+    await expect(page.getByTestId('rich-text-shape-frame')).toBeVisible();
+    const box = await shape.boundingBox();
+    if (!box) throw new Error('shape is not laid out');
+    await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+    const editor = page.getByTestId('rich-text-shape-text-editor');
+    await expect(editor).toBeVisible();
+    await page.keyboard.type('红绿');
+    await page.keyboard.press('Shift+ArrowLeft');
+
+    const ribbonBold = page.getByTestId('ribbon-shape-text-shape-bold');
+    await expect(ribbonBold).toBeVisible();
+    await ribbonBold.click();
+    await expect(editor).toBeVisible();
+    await expect(editor.locator('.rte-shape-text-editor__body')).toBeFocused();
+    await expect(editor.locator('span', { hasText: /^绿$/ })).toHaveCSS('font-weight', '700');
+    await expect(editor.locator('span', { hasText: /^红$/ })).toHaveCSS('font-weight', '400');
+
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect(editor).toHaveCount(0);
+    const raw = await shape.getAttribute('data-shape-text-runs');
+    expect(raw).toBeTruthy();
+    const runs = JSON.parse(raw!) as { text: string; bold?: boolean }[];
+    expect(runs[0]).toMatchObject({ text: '红' });
+    expect(runs[0]?.bold).toBeFalsy();
+    expect(runs[1]).toMatchObject({ text: '绿', bold: true });
+  });
+
+  test('word processor shape underline stays in sync and formats only newly typed text', async ({
+    page,
+  }) => {
+    await page.goto('/tools/rich-text-editor');
+    await expect(page.locator('.tiptap')).toBeVisible();
+    await page.getByRole('tab', { name: '插入', exact: true }).click();
+    await page.getByRole('button', { name: '形状', exact: true }).click();
+    const panel = page.getByTestId('insert-panel');
+    await panel.locator('[data-shape-preset="roundRect"]').click();
+    const shape = page.locator('.tiptap .rte-shape-node');
+    await expect(async () => {
+      const surface = await page.locator('.tiptap').boundingBox();
+      if (!surface) throw new Error('editor is not laid out');
+      if ((await shape.count()) === 0) {
+        await page.mouse.move(surface.x + 120, surface.y + 120);
+        await page.mouse.down();
+        await page.mouse.move(surface.x + 320, surface.y + 240, { steps: 8 });
+        await page.mouse.up();
+      }
+      await expect(shape).toHaveCount(1, { timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
+    await shape.click();
+    await expect(page.getByTestId('rich-text-shape-frame')).toBeVisible();
+    const box = await shape.boundingBox();
+    if (!box) throw new Error('shape is not laid out');
+    await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+    const editor = page.getByTestId('rich-text-shape-text-editor');
+    await expect(editor).toBeVisible();
+    const body = editor.locator('.rte-shape-text-editor__body');
+    const toolbar = editor.locator('[data-rich-text-toolbar="true"]');
+    const ribbonUnderline = page.getByTestId('ribbon-shape-text-shape-underline');
+    const ribbonBold = page.getByTestId('ribbon-shape-text-shape-bold');
+    const floatUnderline = toolbar.getByRole('button', { name: '下划线' });
+    const floatBold = toolbar.getByRole('button', { name: '加粗' });
+
+    await page.keyboard.type('红绿');
+    await page.keyboard.press('Shift+ArrowLeft');
+
+    // Ribbon underline formats the selected range and the floating toolbar reflects it
+    await ribbonUnderline.click();
+    await expect(ribbonUnderline).toHaveAttribute('aria-pressed', 'true');
+    await expect(floatUnderline).toHaveAttribute('aria-pressed', 'true');
+    await expect(body.locator('span', { hasText: /^绿$/ })).toHaveCSS(
+      'text-decoration-line',
+      'underline',
+    );
+    await expect(body.locator('span', { hasText: /^红$/ })).toHaveCSS(
+      'text-decoration-line',
+      'none',
+    );
+
+    // The floating toolbar toggles the same state back, and the ribbon follows
+    await floatUnderline.click();
+    await expect(ribbonUnderline).toHaveAttribute('aria-pressed', 'false');
+    await expect(floatUnderline).toHaveAttribute('aria-pressed', 'false');
+    await expect(body.locator('span')).toHaveCount(1);
+    await expect(body.locator('span')).toHaveText('红绿');
+    await expect(body.locator('span')).toHaveCSS('text-decoration-line', 'none');
+    await floatUnderline.click();
+    await expect(ribbonUnderline).toHaveAttribute('aria-pressed', 'true');
+    await expect(floatUnderline).toHaveAttribute('aria-pressed', 'true');
+
+    // Collapsed caret: bold only styles what is typed next, never the existing text
+    await page.keyboard.press('ArrowRight');
+    await ribbonBold.click();
+    await expect(ribbonBold).toHaveAttribute('aria-pressed', 'true');
+    await expect(floatBold).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.type('新');
+    await expect(body.locator('span', { hasText: /^新$/ })).toHaveCSS('font-weight', '700');
+    await expect(body.locator('span', { hasText: /^新$/ })).toHaveCSS(
+      'text-decoration-line',
+      'underline',
+    );
+    await expect(body.locator('span', { hasText: /^红$/ })).toHaveCSS('font-weight', '400');
+    await expect(body.locator('span', { hasText: /^红$/ })).toHaveCSS(
+      'text-decoration-line',
+      'none',
+    );
+
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect(editor).toHaveCount(0);
+    const raw = await shape.getAttribute('data-shape-text-runs');
+    expect(raw).toBeTruthy();
+    const runs = JSON.parse(raw!) as { text: string; bold?: boolean; underline?: boolean }[];
+    expect(runs.find((run) => run.text === '红')?.bold).toBeFalsy();
+    expect(runs.find((run) => run.text === '红')?.underline).toBeFalsy();
+    expect(runs.find((run) => run.text === '绿')?.underline).toBe(true);
+    expect(runs.find((run) => run.text === '绿')?.bold).toBeFalsy();
+    expect(runs.find((run) => run.text === '新')).toMatchObject({ bold: true, underline: true });
+    await expect(shape.locator('.rte-shape-run', { hasText: /^绿$/ })).toHaveCSS(
+      'text-decoration-line',
+      'underline',
+    );
+  });
+
+  test('word processor 开始 tab font commands format the shape inline selection', async ({
+    page,
+  }) => {
+    await page.goto('/tools/rich-text-editor');
+    await expect(page.locator('.tiptap')).toBeVisible();
+    await page.getByRole('tab', { name: '插入', exact: true }).click();
+    await page.getByRole('button', { name: '形状', exact: true }).click();
+    const panel = page.getByTestId('insert-panel');
+    await panel.locator('[data-shape-preset="roundRect"]').click();
+    const shape = page.locator('.tiptap .rte-shape-node');
+    await expect(async () => {
+      const surface = await page.locator('.tiptap').boundingBox();
+      if (!surface) throw new Error('editor is not laid out');
+      if ((await shape.count()) === 0) {
+        await page.mouse.move(surface.x + 120, surface.y + 120);
+        await page.mouse.down();
+        await page.mouse.move(surface.x + 320, surface.y + 240, { steps: 8 });
+        await page.mouse.up();
+      }
+      await expect(shape).toHaveCount(1, { timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
+    await shape.click();
+    await expect(page.getByTestId('rich-text-shape-frame')).toBeVisible();
+    const box = await shape.boundingBox();
+    if (!box) throw new Error('shape is not laid out');
+    await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+    const editor = page.getByTestId('rich-text-shape-text-editor');
+    await expect(editor).toBeVisible();
+    const body = editor.locator('.rte-shape-text-editor__body');
+    await page.keyboard.type('红绿');
+    await page.keyboard.press('Shift+ArrowLeft');
+
+    // Leaving the contextual tab for 开始 must keep editing and format the shape selection
+    await page.getByRole('tab', { name: '开始', exact: true }).click();
+    await expect(editor).toBeVisible();
+    const underline = page.getByTestId('ribbon-font-underline');
+    const bold = page.getByTestId('ribbon-font-bold');
+    await underline.click();
+    await expect(underline).toHaveAttribute('aria-pressed', 'true');
+    await bold.click();
+    await expect(bold).toHaveAttribute('aria-pressed', 'true');
+    await expect(body).toBeFocused();
+    await expect(body.locator('span', { hasText: /^绿$/ })).toHaveCSS(
+      'text-decoration-line',
+      'underline',
+    );
+    await expect(body.locator('span', { hasText: /^绿$/ })).toHaveCSS('font-weight', '700');
+    await expect(body.locator('span', { hasText: /^红$/ })).toHaveCSS(
+      'text-decoration-line',
+      'none',
+    );
+    await expect(body.locator('span', { hasText: /^红$/ })).toHaveCSS('font-weight', '400');
+
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect(editor).toHaveCount(0);
+    const raw = await shape.getAttribute('data-shape-text-runs');
+    expect(raw).toBeTruthy();
+    const runs = JSON.parse(raw!) as { text: string; bold?: boolean; underline?: boolean }[];
+    expect(runs.find((run) => run.text === '绿')).toMatchObject({
+      bold: true,
+      underline: true,
+    });
+    expect(runs.find((run) => run.text === '红')?.underline).toBeFalsy();
+    // The body paragraph itself was never touched by the shape formatting commands
+    await expect(page.locator('.tiptap p u')).toHaveCount(0);
+    await expect(page.locator('.tiptap p strong')).toHaveCount(0);
+  });
+
+  test('word processor rich shape runs keep partial underline when the shape base is underlined', async ({
+    page,
+  }) => {
+    await page.goto('/tools/rich-text-editor');
+    await expect(page.locator('.tiptap')).toBeVisible();
+    await page.getByRole('tab', { name: '插入', exact: true }).click();
+    await page.getByRole('button', { name: '形状', exact: true }).click();
+    const panel = page.getByTestId('insert-panel');
+    await panel.locator('[data-shape-preset="roundRect"]').click();
+    const shape = page.locator('.tiptap .rte-shape-node');
+    await expect(async () => {
+      const surface = await page.locator('.tiptap').boundingBox();
+      if (!surface) throw new Error('editor is not laid out');
+      if ((await shape.count()) === 0) {
+        await page.mouse.move(surface.x + 120, surface.y + 120);
+        await page.mouse.down();
+        await page.mouse.move(surface.x + 320, surface.y + 240, { steps: 8 });
+        await page.mouse.up();
+      }
+      await expect(shape).toHaveCount(1, { timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
+    await shape.click();
+    await page.getByTestId('ribbon-shape-text-shape-underline').click();
+    const box = await shape.boundingBox();
+    if (!box) throw new Error('shape is not laid out');
+    await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+    const editor = page.getByTestId('rich-text-shape-text-editor');
+    await expect(editor).toBeVisible();
+    const body = editor.locator('.rte-shape-text-editor__body');
+    await page.keyboard.type('红绿');
+    await page.keyboard.press('Shift+ArrowLeft');
+    const floatUnderline = editor
+      .locator('[data-rich-text-toolbar="true"]')
+      .getByRole('button', { name: '下划线' });
+    await expect(floatUnderline).toHaveAttribute('aria-pressed', 'true');
+    await floatUnderline.click();
+    await expect(floatUnderline).toHaveAttribute('aria-pressed', 'false');
+    // Only 红 stays underlined: the editable root must not propagate the base decoration
+    await expect(body).toHaveCSS('text-decoration-line', 'none');
+    await expect(body.locator('span', { hasText: /^红$/ })).toHaveCSS(
+      'text-decoration-line',
+      'underline',
+    );
+    await expect(body.locator('span', { hasText: /^绿$/ })).toHaveCSS(
+      'text-decoration-line',
+      'none',
+    );
+
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect(editor).toHaveCount(0);
+    await expect(shape.locator('.rte-shape-text')).toHaveCSS('text-decoration-line', 'none');
+    await expect(shape.locator('.rte-shape-run', { hasText: /^红$/ })).toHaveCSS(
+      'text-decoration-line',
+      'underline',
+    );
+    await expect(shape.locator('.rte-shape-run', { hasText: /^绿$/ })).toHaveCSS(
+      'text-decoration-line',
+      'none',
+    );
+  });
+
+  test('word processor body typing keeps the pending underline after a ribbon click', async ({
+    page,
+  }) => {
+    await page.goto('/tools/rich-text-editor');
+    const body = page.locator('.tiptap');
+    await expect(body).toBeVisible();
+    await body.click();
+    await page.keyboard.type('红');
+    const underline = page.getByTestId('ribbon-font-underline');
+    await underline.click();
+    await expect(underline).toHaveAttribute('aria-pressed', 'true');
+    await expect(body).toBeFocused();
+    await page.keyboard.type('绿');
+    await expect(body.locator('u', { hasText: '绿' })).toHaveCount(1);
+    await expect(body.locator('u', { hasText: '红' })).toHaveCount(0);
+  });
+
   test('a table opens the contextual 表格工具 tab and restores the previous tab (P0-6)', async ({
     page,
   }) => {
@@ -310,7 +650,7 @@ test.describe('slide editor ribbon', () => {
     await page.mouse.dblclick(centerX, centerY);
     await expect(editor).toBeVisible();
     await expect(editor).toBeFocused();
-    await expect(editor).toHaveValue('季度汇总');
+    await expect(editor).toHaveText('季度汇总');
     await page.keyboard.press('Escape');
     await expect(editor).toHaveCount(0);
 
@@ -326,6 +666,185 @@ test.describe('slide editor ribbon', () => {
       'aria-selected',
       'true',
     );
+  });
+
+  test('slide inline editor keeps per-selection rich formatting after commit', async ({ page }) => {
+    await page.goto('/tools/slide-editor');
+    const canvas = page.getByLabel('slide canvas');
+    await expect(canvas).toBeVisible();
+    await expect.poll(() => page.locator('canvas').count()).toBeGreaterThanOrEqual(3);
+
+    await page.getByRole('tab', { name: '插入', exact: true }).click();
+    await page.getByRole('button', { name: '形状', exact: true }).click();
+    const panel = page.getByTestId('insert-panel');
+    await panel.locator('[data-shape-preset="rect"]').click();
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error('slide canvas is not laid out');
+    const centerX = box.x + box.width / 2;
+    const centerY = box.y + box.height / 2;
+    await page.mouse.move(centerX - 110, centerY - 70);
+    await page.mouse.down();
+    await page.mouse.move(centerX + 110, centerY + 70, { steps: 8 });
+    await page.mouse.up();
+    await expect(page.getByText('已选中 1 个元素')).toBeVisible();
+
+    await page.mouse.dblclick(centerX, centerY);
+    const editor = page.getByLabel('edit text');
+    await expect(editor).toBeVisible();
+    await expect(editor).toBeFocused();
+    await page.keyboard.type('红绿');
+    // Select only the second character and make it bold through the inline toolbar
+    await page.keyboard.press('Shift+ArrowLeft');
+    const toolbar = page.getByRole('toolbar', { name: 'text format' });
+    await toolbar.getByRole('button', { name: '加粗' }).click();
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect(editor).toHaveCount(0);
+
+    // Reopening shows the committed runs with only the selected range bold
+    await page.mouse.dblclick(centerX, centerY);
+    await expect(editor).toBeVisible();
+    await expect(editor.locator('span', { hasText: /^绿$/ })).toHaveCSS('font-weight', '700');
+    await expect(editor.locator('span', { hasText: /^红$/ })).toHaveCSS('font-weight', '400');
+    await page.keyboard.press('Escape');
+    await expect(editor).toHaveCount(0);
+  });
+
+  test('slide shape inline editor keeps editing while bold is applied from the ribbon', async ({
+    page,
+  }) => {
+    await page.goto('/tools/slide-editor');
+    const canvas = page.getByLabel('slide canvas');
+    await expect(canvas).toBeVisible();
+    await expect.poll(() => page.locator('canvas').count()).toBeGreaterThanOrEqual(3);
+
+    await page.getByRole('tab', { name: '插入', exact: true }).click();
+    await page.getByRole('button', { name: '形状', exact: true }).click();
+    const panel = page.getByTestId('insert-panel');
+    await panel.locator('[data-shape-preset="rect"]').click();
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error('slide canvas is not laid out');
+    const centerX = box.x + box.width / 2;
+    const centerY = box.y + box.height / 2;
+    await page.mouse.move(centerX - 110, centerY - 70);
+    await page.mouse.down();
+    await page.mouse.move(centerX + 110, centerY + 70, { steps: 8 });
+    await page.mouse.up();
+    await expect(page.getByText('已选中 1 个元素')).toBeVisible();
+
+    await page.mouse.dblclick(centerX, centerY);
+    const editor = page.getByLabel('edit text');
+    await expect(editor).toBeVisible();
+    await expect(editor).toBeFocused();
+    await page.keyboard.type('红绿');
+    await page.keyboard.press('Shift+ArrowLeft');
+
+    const ribbonBold = page.getByTestId('ribbon-shape-text-bold');
+    await expect(ribbonBold).toBeVisible();
+    await ribbonBold.click();
+    await expect(editor).toBeVisible();
+    await expect(editor).toBeFocused();
+    await expect(editor.locator('span', { hasText: /^绿$/ })).toHaveCSS('font-weight', '700');
+    await expect(editor.locator('span', { hasText: /^红$/ })).toHaveCSS('font-weight', '400');
+
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect(editor).toHaveCount(0);
+
+    await page.mouse.dblclick(centerX, centerY);
+    await expect(editor).toBeVisible();
+    await expect(editor).toBeFocused();
+    await expect(editor.locator('span', { hasText: /^绿$/ })).toHaveCSS('font-weight', '700');
+    await expect(editor.locator('span', { hasText: /^红$/ })).toHaveCSS('font-weight', '400');
+    await page.keyboard.press('Escape');
+    await expect(editor).toHaveCount(0);
+  });
+  test('slide shape underline stays in sync and formats only newly typed text', async ({
+    page,
+  }) => {
+    await page.goto('/tools/slide-editor');
+    const canvas = page.getByLabel('slide canvas');
+    await expect(canvas).toBeVisible();
+    await expect.poll(() => page.locator('canvas').count()).toBeGreaterThanOrEqual(3);
+
+    await page.getByRole('tab', { name: '插入', exact: true }).click();
+    await page.getByRole('button', { name: '形状', exact: true }).click();
+    const panel = page.getByTestId('insert-panel');
+    await panel.locator('[data-shape-preset="rect"]').click();
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error('slide canvas is not laid out');
+    const centerX = box.x + box.width / 2;
+    const centerY = box.y + box.height / 2;
+    await page.mouse.move(centerX - 110, centerY - 70);
+    await page.mouse.down();
+    await page.mouse.move(centerX + 110, centerY + 70, { steps: 8 });
+    await page.mouse.up();
+    await expect(page.getByText('已选中 1 个元素')).toBeVisible();
+
+    await page.mouse.dblclick(centerX, centerY);
+    const editor = page.getByLabel('edit text');
+    await expect(editor).toBeVisible();
+    const toolbar = page.getByRole('toolbar', { name: 'text format' });
+    const ribbonUnderline = page.getByTestId('ribbon-shape-text-underline');
+    const ribbonBold = page.getByTestId('ribbon-shape-text-bold');
+    const floatUnderline = toolbar.getByRole('button', { name: '下划线' });
+    const floatBold = toolbar.getByRole('button', { name: '加粗' });
+
+    await page.keyboard.type('红绿');
+    await page.keyboard.press('Shift+ArrowLeft');
+
+    await ribbonUnderline.click();
+    await expect(ribbonUnderline).toHaveAttribute('aria-pressed', 'true');
+    await expect(floatUnderline).toHaveAttribute('aria-pressed', 'true');
+    await expect(editor.locator('span', { hasText: /^绿$/ })).toHaveCSS(
+      'text-decoration-line',
+      'underline',
+    );
+    await expect(editor.locator('span', { hasText: /^红$/ })).toHaveCSS(
+      'text-decoration-line',
+      'none',
+    );
+
+    await floatUnderline.click();
+    await expect(ribbonUnderline).toHaveAttribute('aria-pressed', 'false');
+    await expect(floatUnderline).toHaveAttribute('aria-pressed', 'false');
+    await floatUnderline.click();
+    await expect(ribbonUnderline).toHaveAttribute('aria-pressed', 'true');
+    await expect(floatUnderline).toHaveAttribute('aria-pressed', 'true');
+
+    await page.keyboard.press('ArrowRight');
+    await ribbonBold.click();
+    await expect(ribbonBold).toHaveAttribute('aria-pressed', 'true');
+    await expect(floatBold).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.type('新');
+    await expect(editor.locator('span', { hasText: /^新$/ })).toHaveCSS('font-weight', '700');
+    await expect(editor.locator('span', { hasText: /^新$/ })).toHaveCSS(
+      'text-decoration-line',
+      'underline',
+    );
+    await expect(editor.locator('span', { hasText: /^红$/ })).toHaveCSS('font-weight', '400');
+    await expect(editor.locator('span', { hasText: /^红$/ })).toHaveCSS(
+      'text-decoration-line',
+      'none',
+    );
+
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect(editor).toHaveCount(0);
+    await page.mouse.dblclick(centerX, centerY);
+    await expect(editor).toBeVisible();
+    await expect(editor.locator('span', { hasText: /^新$/ })).toHaveCSS('font-weight', '700');
+    await expect(editor.locator('span', { hasText: /^新$/ })).toHaveCSS(
+      'text-decoration-line',
+      'underline',
+    );
+    await expect(editor.locator('span', { hasText: /^绿$/ })).toHaveCSS(
+      'text-decoration-line',
+      'underline',
+    );
+    await expect(editor.locator('span', { hasText: /^红$/ })).toHaveCSS(
+      'text-decoration-line',
+      'none',
+    );
+    await page.keyboard.press('Escape');
+    await expect(editor).toHaveCount(0);
   });
 });
 

@@ -7,6 +7,7 @@ import {
   RIBBON_BTN_SMALL,
 } from './ribbonTheme';
 import { RibbonIcon } from './ribbonIcons';
+import { getInlineRichTextSession } from '@/core/richText/inlineSession';
 
 interface RibbonButtonProps {
   label: string;
@@ -54,6 +55,11 @@ export function RibbonButton({
       aria-label={label}
       aria-pressed={pressed}
       disabled={disabled}
+      onMouseDown={(event) => {
+        // Keep the caret/selection in an active editor: a ribbon click formats it, not blurs it
+        const active = document.activeElement as HTMLElement | null;
+        if (getInlineRichTextSession() || active?.isContentEditable) event.preventDefault();
+      }}
       onClick={onClick}
       className={`${RIBBON_BTN_BASE} ${large ? RIBBON_BTN_LARGE : RIBBON_BTN_SMALL} ${
         active ? RIBBON_ACCENT[accent].toggle : RIBBON_BTN_IDLE

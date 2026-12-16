@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { RibbonAccent, RibbonItemSize } from './types';
 import { RIBBON_ACCENT, RIBBON_BTN_IDLE, RIBBON_COLOR_SWATCHES, Z_PANEL } from './ribbonTheme';
 import { RibbonIcon } from './ribbonIcons';
+import { getInlineRichTextSession } from '@/core/richText/inlineSession';
 
 const SWATCH =
   'h-5 w-5 rounded border border-black/10 transition-transform hover:scale-110 dark:border-white/20';
@@ -78,6 +79,9 @@ export function RibbonColorPicker({
         aria-haspopup="dialog"
         aria-expanded={open}
         disabled={disabled}
+        onMouseDown={(event) => {
+          if (getInlineRichTextSession()) event.preventDefault();
+        }}
         onClick={() => setOpen((value_) => !value_)}
         className={`inline-flex items-center justify-center rounded border border-transparent transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${TRIGGER[large ? 'large' : 'small']} ${RIBBON_BTN_IDLE}`}
       >
@@ -108,6 +112,9 @@ export function RibbonColorPicker({
                 type="button"
                 title={color}
                 aria-label={color}
+                onMouseDown={(event) => {
+                  if (getInlineRichTextSession()) event.preventDefault();
+                }}
                 onClick={() => {
                   setOpen(false);
                   onPick(color);
@@ -128,6 +135,9 @@ export function RibbonColorPicker({
             {onReset ? (
               <button
                 type="button"
+                onMouseDown={(event) => {
+                  if (getInlineRichTextSession()) event.preventDefault();
+                }}
                 onClick={() => {
                   setOpen(false);
                   onReset();

@@ -16,6 +16,7 @@ import type {
   TextAlign,
 } from '../model/types';
 import { SHAPE_GROUPS, SHAPE_PRESETS } from '../model/shapes';
+import { toggleInlineRichTextFlag } from '@/core/richText/inlineSession';
 
 /**
  * Ribbon layout of the slide editor.
@@ -341,21 +342,30 @@ function shapeFormatTab(ctx: SlideRibbonContext, shape: ShapeElement): RibbonTab
               'bold',
               t('tools.slide.bold'),
               'bold',
-              () => ctx.applyRunStyle({ bold: !ctx.run?.bold }),
+              () => {
+                if (toggleInlineRichTextFlag('bold')) return;
+                ctx.applyRunStyle({ bold: !ctx.run?.bold });
+              },
               { size: 'small', active: Boolean(ctx.run?.bold), disabled: !ctx.canText },
             ),
             item(
               'italic',
               t('tools.slide.italic'),
               'italic',
-              () => ctx.applyRunStyle({ italic: !ctx.run?.italic }),
+              () => {
+                if (toggleInlineRichTextFlag('italic')) return;
+                ctx.applyRunStyle({ italic: !ctx.run?.italic });
+              },
               { size: 'small', active: Boolean(ctx.run?.italic), disabled: !ctx.canText },
             ),
             item(
               'underline',
               t('tools.slide.underline'),
               'underline',
-              () => ctx.applyRunStyle({ underline: !ctx.run?.underline }),
+              () => {
+                if (toggleInlineRichTextFlag('underline')) return;
+                ctx.applyRunStyle({ underline: !ctx.run?.underline });
+              },
               { size: 'small', active: Boolean(ctx.run?.underline), disabled: !ctx.canText },
             ),
           ],
@@ -587,7 +597,10 @@ export function buildSlideRibbonTabs(ctx: SlideRibbonContext): RibbonTab[] {
                 'bold',
                 t('tools.slide.bold'),
                 'bold',
-                () => ctx.applyRunStyle({ bold: !ctx.run?.bold }),
+                () => {
+                  if (toggleInlineRichTextFlag('bold')) return;
+                  ctx.applyRunStyle({ bold: !ctx.run?.bold });
+                },
                 {
                   size: 'small',
                   active: Boolean(ctx.run?.bold),
@@ -598,21 +611,30 @@ export function buildSlideRibbonTabs(ctx: SlideRibbonContext): RibbonTab[] {
                 'italic',
                 t('tools.slide.italic'),
                 'italic',
-                () => ctx.applyRunStyle({ italic: !ctx.run?.italic }),
+                () => {
+                  if (toggleInlineRichTextFlag('italic')) return;
+                  ctx.applyRunStyle({ italic: !ctx.run?.italic });
+                },
                 { size: 'small', active: Boolean(ctx.run?.italic), disabled: !ctx.canText },
               ),
               item(
                 'underline',
                 t('tools.slide.underline'),
                 'underline',
-                () => ctx.applyRunStyle({ underline: !ctx.run?.underline }),
+                () => {
+                  if (toggleInlineRichTextFlag('underline')) return;
+                  ctx.applyRunStyle({ underline: !ctx.run?.underline });
+                },
                 { size: 'small', active: Boolean(ctx.run?.underline), disabled: !ctx.canText },
               ),
               item(
                 'strike',
                 t('tools.slide.strike'),
                 'strike',
-                () => ctx.applyRunStyle({ strike: !ctx.run?.strike }),
+                () => {
+                  if (toggleInlineRichTextFlag('strike')) return;
+                  ctx.applyRunStyle({ strike: !ctx.run?.strike });
+                },
                 { size: 'small', active: Boolean(ctx.run?.strike), disabled: !ctx.canText },
               ),
               {

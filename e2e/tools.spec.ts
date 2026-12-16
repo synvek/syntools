@@ -377,7 +377,7 @@ test.describe('slide editor (zh-CN)', () => {
       await page.mouse.dblclick(textBox.left + 10, textBox.top + textBox.height / 2);
       await expect(area).toBeAttached();
     };
-    const area = page.locator('textarea[aria-label="edit text"]');
+    const area = page.locator('[contenteditable="true"][aria-label="edit text"]');
     await enterEdit();
 
     // The overlay must be transparent: a background would hide the rectangle stacked above it

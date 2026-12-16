@@ -1,16 +1,41 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
+import { RichTextToolbar } from '@/core/richText/RichTextToolbar';
+import {
+  applyStyleToDomSelection,
+  parseRunsFromElement,
+  queryDomSelectionFlags,
+  renderRunsToElement,
+  setSelectionOffsets,
+} from '@/core/richText/dom';
+import {
+  getInlineRichTextSession,
+  isRibbonNode,
+  openInlineRichTextSession,
+} from '@/core/richText/inlineSession';
+import {
+  cleanStyle,
+  mergeRichTextStyle,
+  normalizeRichTextRuns,
+  plainTextOfRuns,
+  richTextStyleToCss,
+  runsFromText,
+  styleOfRun,
+  type RichTextRun,
+  type RichTextStyle,
+} from '@/core/richText/runs';
 import {
   anchorToPx,
   contentVisibleBox,
   DEFAULT_SHAPE_TEXT_ALIGN,
-  DEFAULT_SHAPE_TEXT_COLOR,
   DEFAULT_SHAPE_TEXT_SIZE,
   pxToAnchor,
   screenDeltaToContent,
   shapeLayerClip,
   shapePath,
   shapeScreenRect,
+  shapeTextBaseStyle,
+  shapeTextRuns,
   viewportZoom,
   type SheetLayout,
   type SheetShapeConfig,
@@ -45,19 +70,33 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), Math.max(min, max));
 }
 
-/** One run style for the shape text: the canvas text and the inline editor share this exactly */
+/** Base style for the shape text container (rich runs override fields per span) */
 function shapeTextStyle(shape: SheetShapeConfig, zoom: number): CSSProperties {
+  const base = shapeTextBaseStyle(shape);
   return {
-    fontSize: (shape.textSize ?? DEFAULT_SHAPE_TEXT_SIZE) * zoom,
-    color: shape.textColor ?? DEFAULT_SHAPE_TEXT_COLOR,
+    ...richTextStyleToCss({ ...base, size: (base.size ?? DEFAULT_SHAPE_TEXT_SIZE) * zoom }),
     lineHeight: 1.25,
     textAlign: shape.textAlign ?? DEFAULT_SHAPE_TEXT_ALIGN,
-    fontWeight: shape.textBold ? 700 : 400,
-    fontStyle: shape.textItalic ? 'italic' : 'normal',
-    textDecoration: shape.textUnderline ? 'underline' : 'none',
     whiteSpace: 'pre-wrap',
     wordBreak: 'break-word',
   };
+}
+
+/** Effective CSS of one rich run, with font size scaled by the viewport zoom */
+function shapeRunStyle(shape: SheetShapeConfig, run: RichTextRun, zoom: number): CSSProperties {
+  const base = shapeTextBaseStyle(shape);
+  const effective: RichTextStyle = mergeRichTextStyle(base, styleOfRun(run));
+  if (effective.size !== undefined) effective.size *= zoom;
+  return richTextStyleToCss(effective);
+}
+
+function stylesMatch(a: RichTextStyle, b: RichTextStyle): boolean {
+  return JSON.stringify(cleanStyle(a)) === JSON.stringify(cleanStyle(b));
+}
+
+function hasRichStyle(runs: readonly RichTextRun[], base: RichTextStyle): boolean {
+  if (!runs.some((run) => run.text.length > 0)) return false;
+  return runs.some((run) => !stylesMatch(styleOfRun(run), base));
 }
 
 const HANDLE_STYLE: Record<Handle, string> = {
@@ -169,20 +208,26 @@ function ShapeNode({
   const [editing, setEditing] = useState(false);
   const editingRef = useRef(false);
   const textEditorRef = useRef<HTMLDivElement | null>(null);
+  const editingHostRef = useRef<HTMLDivElement | null>(null);
+  const finishEditingRef = useRef<() => void>(() => undefined);
   const lastDownRef = useRef<{ at: number; x: number; y: number } | null>(null);
 
   useEffect(() => {
     if (!editing) return;
     const editor = textEditorRef.current;
     if (!editor) return;
-    editor.textContent = latest.current.shape.text ?? '';
+    const base = shapeTextBaseStyle(latest.current.shape);
+    const runs = shapeTextRuns(latest.current.shape);
+    renderRunsToElement(editor, runs, base, viewportZoom(latest.current.viewport));
     editor.focus();
-    const range = document.createRange();
-    range.selectNodeContents(editor);
-    range.collapse(false);
-    const selection = window.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
+    const end = plainTextOfRuns(runs).length;
+    setSelectionOffsets(editor, end, end);
+    const session = openInlineRichTextSession({
+      root: editor,
+      getBase: () => shapeTextBaseStyle(latest.current.shape),
+      getScale: () => viewportZoom(latest.current.viewport),
+    });
+    return () => session.dispose();
   }, [editing]);
 
   const beginEditing = (): void => {
@@ -194,11 +239,50 @@ function ShapeNode({
   const finishEditing = (): void => {
     if (!editingRef.current) return;
     editingRef.current = false;
-    const next = textEditorRef.current?.textContent ?? '';
-    const current = latest.current.shape.text ?? '';
+    const editor = textEditorRef.current;
+    const current = latest.current.shape;
+    const base = shapeTextBaseStyle(current);
+    const runs = editor
+      ? normalizeRichTextRuns(parseRunsFromElement(editor, base))
+      : shapeTextRuns(current);
+    const nextText = plainTextOfRuns(runs);
+    const currentText = current.text ?? '';
+    const currentRich = Boolean(current.textRuns && current.textRuns.length > 0);
+    const baseline = currentRich
+      ? normalizeRichTextRuns(
+          (current.textRuns ?? []).map((run) => ({
+            ...mergeRichTextStyle(base, styleOfRun(run)),
+            text: run.text,
+          })),
+        )
+      : runsFromText(currentText, base);
+    const richChanged =
+      hasRichStyle(runs, base) !== currentRich || JSON.stringify(runs) !== JSON.stringify(baseline);
+    const changedText = nextText !== currentText;
     setEditing(false);
-    if (next !== current) latest.current.onChange({ text: next });
+    if (!changedText && !richChanged) return;
+    const richNow = hasRichStyle(runs, base);
+    const patch: Partial<SheetShapeConfig> = { text: nextText };
+    if (richNow) patch.textRuns = runs;
+    else if (currentRich) patch.textRuns = undefined;
+    latest.current.onChange(patch);
   };
+  finishEditingRef.current = finishEditing;
+
+  // Clicking outside the editor and the ribbon ends editing; a control that never took focus
+  // (e.g. a ribbon input the user abandoned) would otherwise leave the session open
+  useEffect(() => {
+    if (!editing) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (editingHostRef.current?.contains(target)) return;
+      if (isRibbonNode(target)) return;
+      finishEditingRef.current();
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => document.removeEventListener('pointerdown', onPointerDown, true);
+  }, [editing]);
 
   /** Window-level drag loop: geometry is fixed at gesture start, the delta is accumulated */
   const beginGesture = (
@@ -355,6 +439,8 @@ function ShapeNode({
 
   const path = shapePath(shape);
   const rotation = shape.rotation ?? 0;
+  const baseStyle = shapeTextBaseStyle(shape);
+  const runs = shapeTextRuns(shape);
 
   return (
     <div
@@ -402,9 +488,29 @@ function ShapeNode({
 
       {editing ? (
         <div
-          className="absolute inset-0 z-10 flex items-center justify-center overflow-hidden px-2"
+          ref={editingHostRef}
+          className="absolute inset-0 z-10 flex items-center justify-center px-2"
           onPointerDown={(event) => event.stopPropagation()}
+          onBlur={(event) => {
+            const next = event.relatedTarget as Node | null;
+            if (event.currentTarget.contains(next) || isRibbonNode(next)) return;
+            finishEditing();
+          }}
         >
+          <RichTextToolbar
+            rootRef={textEditorRef}
+            base={baseStyle}
+            scale={zoom}
+            labels={{
+              bold: t('tools.sheet.r.bold'),
+              italic: t('tools.sheet.r.italic'),
+              underline: t('tools.sheet.r.underline'),
+              strike: t('tools.sheet.r.strike'),
+              fontSize: t('tools.sheet.r.fontSize'),
+              color: t('tools.sheet.r.fontColor'),
+            }}
+            style={{ position: 'absolute', left: 0, top: -36, zIndex: 20 }}
+          />
           <div
             ref={textEditorRef}
             data-testid="sheet-shape-text-editor"
@@ -412,8 +518,31 @@ function ShapeNode({
             aria-label={t('tools.sheet.shapeText')}
             contentEditable
             suppressContentEditableWarning
-            onBlur={finishEditing}
             onKeyDown={(event) => {
+              if ((event.metaKey || event.ctrlKey) && !event.altKey) {
+                const key = event.key.toLowerCase();
+                const flag =
+                  key === 'b' ? 'bold' : key === 'i' ? 'italic' : key === 'u' ? 'underline' : null;
+                if (flag) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  const root = textEditorRef.current;
+                  if (!root) return;
+                  const session = getInlineRichTextSession();
+                  if (session && session.root === root) {
+                    session.toggleFlag(flag);
+                  } else {
+                    const currentFlags = queryDomSelectionFlags(root, baseStyle);
+                    applyStyleToDomSelection(
+                      root,
+                      baseStyle,
+                      { [flag]: !currentFlags[flag] },
+                      zoom,
+                    );
+                  }
+                  return;
+                }
+              }
               if (event.key === 'Enter' || event.key === 'Escape') {
                 event.preventDefault();
                 event.stopPropagation();
@@ -433,7 +562,16 @@ function ShapeNode({
           className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden px-2"
           style={shapeTextStyle(shape, zoom)}
         >
-          <span className="line-clamp-3 w-full">{shape.text}</span>
+          <span className="line-clamp-3 w-full">
+            {runs.map((run, index) => (
+              <span
+                key={`${index}-${run.text.slice(0, 6)}`}
+                style={shapeRunStyle(shape, run, zoom)}
+              >
+                {run.text}
+              </span>
+            ))}
+          </span>
         </div>
       ) : null}
 

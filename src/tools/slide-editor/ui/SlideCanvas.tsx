@@ -345,6 +345,8 @@ export function SlideCanvas({ onRuntimeFailure }: { onRuntimeFailure: () => void
             italic: t('tools.slide.italic'),
             underline: t('tools.slide.underline'),
             strike: t('tools.slide.strike'),
+            fontSize: t('tools.slide.fontSize'),
+            color: t('tools.slide.color'),
           },
           onCommit: (elementId, nextBody) => {
             useSlideStore.getState().patchElement(elementId, { body: nextBody } as never);

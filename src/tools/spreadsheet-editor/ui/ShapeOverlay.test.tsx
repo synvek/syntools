@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_SHEET_VIEWPORT,
@@ -6,6 +6,8 @@ import {
   createSheetShape,
   type SheetShapeConfig,
 } from '../shapes';
+import { setSelectionOffsets } from '@/core/richText/dom';
+import { getInlineRichTextSession, toggleInlineRichTextFlag } from '@/core/richText/inlineSession';
 import { ShapeLayer } from './ShapeOverlay';
 
 /**
@@ -127,13 +129,16 @@ describe('sheet shape inline text editing', () => {
       textAlign: 'left',
     });
     const { dragSurface } = renderLayer(shape);
-    const box = screen.getByText('样式').parentElement as HTMLElement;
+    const box = screen.getByTestId('sheet-shape-text');
     expect(box.style.fontSize).toBe('18px');
     expect(box.style.fontWeight).toBe('700');
     expect(box.style.fontStyle).toBe('italic');
     expect(box.style.textDecoration).toBe('underline');
     expect(box.style.textAlign).toBe('left');
     expect(box.style.color).not.toBe('');
+    const run = screen.getByText('样式');
+    expect(run.style.fontWeight).toBe('700');
+    expect(run.style.fontStyle).toBe('italic');
 
     pointerDown(dragSurface, 80, 40);
     pointerDown(dragSurface, 80, 40);
@@ -143,5 +148,103 @@ describe('sheet shape inline text editing', () => {
     expect(editor.style.fontStyle).toBe('italic');
     expect(editor.style.textDecoration).toBe('underline');
     expect(editor.style.textAlign).toBe('left');
+  });
+
+  it('renders multi-format runs and formats only the selected range from the inline toolbar', () => {
+    const shape = makeShape({
+      text: '红绿',
+      textRuns: [
+        { text: '红', bold: true, color: '#ff0000' },
+        { text: '绿', italic: true, color: '#00aa00' },
+      ],
+    });
+    const { dragSurface, onChange } = renderLayer(shape);
+    const first = screen.getByText('红');
+    const second = screen.getByText('绿');
+    expect(first.style.fontWeight).toBe('700');
+    expect(first.style.fontStyle).toBe('normal');
+    expect(second.style.fontWeight).toBe('400');
+    expect(second.style.fontStyle).toBe('italic');
+    expect(first.style.color).not.toBe(second.style.color);
+
+    pointerDown(dragSurface, 80, 40);
+    pointerDown(dragSurface, 80, 40);
+    const editor = screen.getByTestId('sheet-shape-text-editor');
+    expect(editor.textContent).toBe('红绿');
+    expect(within(editor).getByText('红').style.fontWeight).toBe('700');
+
+    act(() => {
+      setSelectionOffsets(editor, 0, 1);
+    });
+    const toolbar = screen.getByRole('toolbar');
+    const buttons = within(toolbar).getAllByRole('button');
+    // B is the first flag button; 红 is already bold, so clicking turns bold off for only that run
+    fireEvent.mouseDown(buttons[0]!);
+    fireEvent.click(buttons[0]!);
+    fireEvent.keyDown(editor, { key: 'Enter' });
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const [id, patch] = onChange.mock.calls[0] as [string, Partial<SheetShapeConfig>];
+    expect(id).toBe(shape.id);
+    expect(patch.text).toBe('红绿');
+    expect(patch.textRuns).toEqual([
+      expect.objectContaining({ text: '红', bold: false }),
+      expect.objectContaining({ text: '绿', italic: true, color: '#00aa00' }),
+    ]);
+  });
+
+  it('ribbon formatting styles only the selected range and keeps editing open', () => {
+    const shape = makeShape({ text: '红绿' });
+    const { dragSurface, onChange } = renderLayer(shape);
+
+    pointerDown(dragSurface, 80, 40);
+    pointerDown(dragSurface, 80, 40);
+    const editor = screen.getByTestId('sheet-shape-text-editor');
+    act(() => setSelectionOffsets(editor, 0, 1));
+
+    const ribbon = document.createElement('div');
+    ribbon.setAttribute('data-ribbon-root', 'true');
+    const ribbonControl = document.createElement('button');
+    ribbon.appendChild(ribbonControl);
+    document.body.appendChild(ribbon);
+
+    // Moving focus to a ribbon control must not commit and leave edit mode
+    fireEvent.blur(editor, { relatedTarget: ribbonControl });
+    expect(screen.getByTestId('sheet-shape-text-editor')).toBe(editor);
+    expect(getInlineRichTextSession()).not.toBeNull();
+
+    let handled = false;
+    act(() => {
+      handled = toggleInlineRichTextFlag('bold');
+    });
+    expect(handled).toBe(true);
+    expect(screen.getByTestId('sheet-shape-text-editor')).toBe(editor);
+    expect(within(editor).getByText('红').style.fontWeight).toBe('700');
+    expect(within(editor).getByText('绿').style.fontWeight).toBe('400');
+
+    fireEvent.keyDown(editor, { key: 'Enter' });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const [, patch] = onChange.mock.calls[0] as [string, Partial<SheetShapeConfig>];
+    expect(patch.text).toBe('红绿');
+    expect(patch.textRuns?.[0]).toEqual(expect.objectContaining({ text: '红', bold: true }));
+    expect(patch.textRuns?.[1]).toEqual(expect.objectContaining({ text: '绿' }));
+    expect(patch.textRuns?.[1]?.bold).toBeFalsy();
+    document.body.removeChild(ribbon);
+  });
+
+  it('a pointer press outside the editor and ribbon commits an abandoned ribbon focus', () => {
+    const shape = makeShape({ text: '原样' });
+    const { dragSurface, onChange } = renderLayer(shape);
+
+    pointerDown(dragSurface, 40, 20);
+    pointerDown(dragSurface, 40, 20);
+    const editor = screen.getByTestId('sheet-shape-text-editor');
+    editor.textContent = '已修改';
+
+    act(() => {
+      document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    });
+    expect(screen.queryByTestId('sheet-shape-text-editor')).toBeNull();
+    expect(onChange).toHaveBeenCalledWith(shape.id, { text: '已修改' });
   });
 });

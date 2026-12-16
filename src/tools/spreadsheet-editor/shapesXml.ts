@@ -12,6 +12,15 @@ import {
   textOf,
   type XmlNode,
 } from '../../core/drawing/xmlNode';
+import {
+  mergeRichTextStyle,
+  normalizeRichTextRuns,
+  plainTextOfRuns,
+  runsFromText,
+  styleOfRun,
+  type RichTextRun,
+  type RichTextStyle,
+} from '../../core/richText/runs';
 import { DEFAULT_SHAPE_TEXT_SIZE, type SheetShapeConfig } from './shapes';
 import {
   DEFAULT_SPAN_METRICS,
@@ -80,35 +89,59 @@ export function buildShapePlan(source: ShapePlanSource): XlsxShapePlan {
   return { shapesBySheet };
 }
 
-function txBodyXml(shape: SheetShapeConfig): string {
-  const text = (shape.text ?? '').trim();
-  if (!text) return '';
+function exportBaseStyle(shape: SheetShapeConfig): RichTextStyle {
+  const color = shape.textColor;
+  return {
+    ...(shape.textBold ? { bold: true } : {}),
+    ...(shape.textItalic ? { italic: true } : {}),
+    ...(shape.textUnderline ? { underline: true } : {}),
+    ...(shape.textStrike ? { strike: true } : {}),
+    size: shape.textSize ?? DEFAULT_SHAPE_TEXT_SIZE,
+    ...(color ? { color } : {}),
+  };
+}
+
+function rPrXml(run: RichTextRun, base: RichTextStyle): string {
+  const style = mergeRichTextStyle(base, styleOfRun(run));
   const size =
-    shape.textSize && Number.isFinite(shape.textSize) && shape.textSize > 0
-      ? shape.textSize
+    style.size && Number.isFinite(style.size) && style.size > 0
+      ? style.size
       : DEFAULT_SHAPE_TEXT_SIZE;
   const attrs = [
     'lang="zh-CN"',
     'altLang="en-US"',
     `sz="${Math.round(size * 100)}"`,
-    ...(shape.textBold ? ['b="1"'] : []),
-    ...(shape.textItalic ? ['i="1"'] : []),
-    ...(shape.textUnderline ? ['u="sng"'] : []),
+    ...(style.bold ? ['b="1"'] : []),
+    ...(style.italic ? ['i="1"'] : []),
+    ...(style.underline ? ['u="sng"'] : []),
+    ...(style.strike ? ['strike="sngStrike"'] : []),
     'dirty="0"',
   ].join(' ');
-  const color = shape.textColor
-    ? `<a:solidFill><a:srgbClr val="${hexOf(shape.textColor)}"/></a:solidFill>`
+  const color = style.color
+    ? `<a:solidFill><a:srgbClr val="${hexOf(style.color)}"/></a:solidFill>`
     : '';
-  const rPr = color ? `<a:rPr ${attrs}>${color}</a:rPr>` : `<a:rPr ${attrs}/>`;
+  return color ? `<a:rPr ${attrs}>${color}</a:rPr>` : `<a:rPr ${attrs}/>`;
+}
+
+function txBodyXml(shape: SheetShapeConfig): string {
+  const rich = Array.isArray(shape.textRuns) && shape.textRuns.length > 0;
+  const base = exportBaseStyle(shape);
+  const runs = rich
+    ? normalizeRichTextRuns(shape.textRuns ?? [])
+    : runsFromText((shape.text ?? '').trim(), base);
+  if (plainTextOfRuns(runs).trim().length === 0) return '';
   const align = shape.textAlign === 'left' ? 'l' : shape.textAlign === 'right' ? 'r' : 'ctr';
+  const runXml = runs
+    .filter((run) => run.text.length > 0)
+    .map((run) => `<a:r>${rPrXml(run, base)}<a:t>${escapeXml(run.text)}</a:t></a:r>`)
+    .join('');
   return (
     '<xdr:txBody>' +
     '<a:bodyPr vertOverflow="clip" horzOverflow="clip" wrap="square" rtlCol="0" anchor="ctr" anchorCtr="1"/>' +
     '<a:lstStyle/>' +
     `<a:p><a:pPr algn="${align}"/>` +
-    `<a:r>${rPr}<a:t>` +
-    escapeXml(text) +
-    '</a:t></a:r></a:p></xdr:txBody>'
+    runXml +
+    '</a:p></xdr:txBody>'
   );
 }
 
@@ -287,27 +320,55 @@ function strokeColor(spPr: XmlNode | undefined): string | null {
   return value && /^[0-9a-fA-F]{6}$/.test(value) ? `#${value.toLowerCase()}` : null;
 }
 
-/** Read the single run/paragraph style back out of `txBody` (b/i/u, sz, colour, alignment) */
+function runStyleFromRPr(rPr: XmlNode | undefined): RichTextStyle {
+  const style: RichTextStyle = {};
+  if (!rPr) return style;
+  if (boolAttr(rPr, 'b')) style.bold = true;
+  if (boolAttr(rPr, 'i')) style.italic = true;
+  const underline = attr(rPr, 'u');
+  if (underline && underline !== 'none') style.underline = true;
+  const strike = attr(rPr, 'strike');
+  if (strike && strike !== 'noStrike') style.strike = true;
+  const size = numAttr(rPr, 'sz');
+  if (size && size > 0) style.size = Math.round((size / 100) * 10) / 10;
+  const solid = childOf(rPr, 'solidFill');
+  const srgb = solid ? childOf(solid, 'srgbClr') : undefined;
+  const color = attr(srgb, 'val');
+  if (color && /^[0-9a-fA-F]{6}$/.test(color)) style.color = `#${color.toLowerCase()}`;
+  return style;
+}
+
+/** Read run styles + paragraph alignment back out of `txBody` */
 function parseTextStyle(textBody: XmlNode | undefined): Partial<SheetShapeConfig> {
   if (!textBody) return {};
   const nodes = childrenOf(textBody);
-  const rPr = collect(nodes, 'rPr')[0];
   const pPr = collect(nodes, 'pPr')[0];
   const out: Partial<SheetShapeConfig> = {};
   const align = attr(pPr, 'algn');
   if (align === 'l') out.textAlign = 'left';
   else if (align === 'r') out.textAlign = 'right';
   else if (align === 'ctr') out.textAlign = 'center';
-  if (boolAttr(rPr, 'b')) out.textBold = true;
-  if (boolAttr(rPr, 'i')) out.textItalic = true;
-  const underline = attr(rPr, 'u');
-  if (underline && underline !== 'none') out.textUnderline = true;
-  const size = numAttr(rPr, 'sz');
-  if (size && size > 0) out.textSize = Math.round((size / 100) * 10) / 10;
-  const solid = childOf(rPr, 'solidFill');
-  const srgb = solid ? childOf(solid, 'srgbClr') : undefined;
-  const color = attr(srgb, 'val');
-  if (color && /^[0-9a-fA-F]{6}$/.test(color)) out.textColor = `#${color.toLowerCase()}`;
+
+  const runNodes = collect(nodes, 'r');
+  const runs: RichTextRun[] = [];
+  for (const runNode of runNodes) {
+    const text = textOf(childOf(runNode, 't'));
+    if (!text) continue;
+    runs.push({ ...runStyleFromRPr(childOf(runNode, 'rPr')), text });
+  }
+  const rPr = collect(nodes, 'rPr')[0];
+  const firstStyle = runStyleFromRPr(rPr);
+  if (firstStyle.bold) out.textBold = true;
+  if (firstStyle.italic) out.textItalic = true;
+  if (firstStyle.underline) out.textUnderline = true;
+  if (firstStyle.strike) out.textStrike = true;
+  if (firstStyle.size !== undefined) out.textSize = firstStyle.size;
+  if (firstStyle.color) out.textColor = firstStyle.color;
+
+  const normalized = normalizeRichTextRuns(runs);
+  if (normalized.length > 1 && plainTextOfRuns(normalized).length > 0) {
+    out.textRuns = normalized;
+  }
   return out;
 }
 

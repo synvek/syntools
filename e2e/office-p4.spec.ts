@@ -198,6 +198,114 @@ test('spreadsheet: double-clicking a shape edits its text in place', async ({ pa
   await expect(shape).toContainText('季度汇总（修订）');
 });
 
+test('spreadsheet: ribbon bold formats only the selected shape text while editing in place', async ({
+  page,
+}) => {
+  await openEditor(page);
+  await insertShape(page);
+
+  const shape = page.getByTestId('sheet-shape');
+  const box = await shape.boundingBox();
+  if (!box) throw new Error('shape is not laid out');
+  const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.dblclick(center.x, center.y);
+  const editor = page.getByTestId('sheet-shape-text-editor');
+  await expect(editor).toBeVisible();
+  await page.keyboard.type('红绿');
+  await page.keyboard.press('Shift+ArrowLeft');
+
+  const bold = page.getByTestId('ribbon-shape-text-bold');
+  await bold.click();
+  await expect(editor).toBeVisible();
+  await expect(editor).toBeFocused();
+  await expect(editor.locator('span', { hasText: /^绿$/ })).toHaveCSS('font-weight', '700');
+  await expect(editor.locator('span', { hasText: /^红$/ })).toHaveCSS('font-weight', '400');
+
+  await page.keyboard.press('Enter');
+  await expect(editor).toHaveCount(0);
+  const shapeText = shape.getByTestId('sheet-shape-text');
+  await expect(shapeText.locator('span', { hasText: /^绿$/ })).toHaveCSS('font-weight', '700');
+  await expect(shapeText.locator('span', { hasText: /^红$/ })).toHaveCSS('font-weight', '400');
+});
+
+test('spreadsheet: shape underline stays in sync and formats only newly typed text', async ({
+  page,
+}) => {
+  await openEditor(page);
+  await insertShape(page);
+
+  const shape = page.getByTestId('sheet-shape');
+  const box = await shape.boundingBox();
+  if (!box) throw new Error('shape is not laid out');
+  const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.dblclick(center.x, center.y);
+  const editor = page.getByTestId('sheet-shape-text-editor');
+  await expect(editor).toBeVisible();
+  const toolbar = page.getByRole('toolbar', { name: 'rich text' });
+  const ribbonUnderline = page.getByTestId('ribbon-shape-text-underline');
+  const ribbonBold = page.getByTestId('ribbon-shape-text-bold');
+  const floatUnderline = toolbar.getByRole('button', { name: '下划线' });
+  const floatBold = toolbar.getByRole('button', { name: '加粗' });
+
+  await page.keyboard.type('红绿');
+  await page.keyboard.press('Shift+ArrowLeft');
+
+  // Floating toolbar first: the ribbon follows the same selection state
+  await floatUnderline.click();
+  await expect(floatUnderline).toHaveAttribute('aria-pressed', 'true');
+  await expect(ribbonUnderline).toHaveAttribute('aria-pressed', 'true');
+  await expect(editor.locator('span', { hasText: /^绿$/ })).toHaveCSS(
+    'text-decoration-line',
+    'underline',
+  );
+  await expect(editor.locator('span', { hasText: /^红$/ })).toHaveCSS(
+    'text-decoration-line',
+    'none',
+  );
+
+  // Toggling off / on from the ribbon keeps the floating toolbar in sync
+  await ribbonUnderline.click();
+  await expect(floatUnderline).toHaveAttribute('aria-pressed', 'false');
+  await expect(ribbonUnderline).toHaveAttribute('aria-pressed', 'false');
+  await ribbonUnderline.click();
+  await expect(floatUnderline).toHaveAttribute('aria-pressed', 'true');
+  await expect(ribbonUnderline).toHaveAttribute('aria-pressed', 'true');
+
+  // Collapsed caret: bold becomes a pending style for the next typed characters only
+  await page.keyboard.press('ArrowRight');
+  await ribbonBold.click();
+  await expect(ribbonBold).toHaveAttribute('aria-pressed', 'true');
+  await expect(floatBold).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.type('新');
+  await expect(editor.locator('span', { hasText: /^新$/ })).toHaveCSS('font-weight', '700');
+  await expect(editor.locator('span', { hasText: /^新$/ })).toHaveCSS(
+    'text-decoration-line',
+    'underline',
+  );
+  await expect(editor.locator('span', { hasText: /^红$/ })).toHaveCSS('font-weight', '400');
+  await expect(editor.locator('span', { hasText: /^红$/ })).toHaveCSS(
+    'text-decoration-line',
+    'none',
+  );
+
+  await page.keyboard.press('Enter');
+  await expect(editor).toHaveCount(0);
+  const shapeText = shape.getByTestId('sheet-shape-text');
+  await expect(shapeText.locator('span', { hasText: /^新$/ })).toHaveCSS('font-weight', '700');
+  await expect(shapeText.locator('span', { hasText: /^新$/ })).toHaveCSS(
+    'text-decoration-line',
+    'underline',
+  );
+  await expect(shapeText.locator('span', { hasText: /^绿$/ })).toHaveCSS(
+    'text-decoration-line',
+    'underline',
+  );
+  await expect(shapeText.locator('span', { hasText: /^红$/ })).toHaveCSS(
+    'text-decoration-line',
+    'none',
+  );
+});
+
 test('spreadsheet: imported charts do not show the old import notice', async ({ page }) => {
   await page.goto('/tools/spreadsheet-editor?template=sales');
   await expect(page.locator('canvas').first()).toBeVisible();

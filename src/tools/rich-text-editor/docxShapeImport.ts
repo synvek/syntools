@@ -11,6 +11,12 @@ import {
   textOf,
   type XmlNode,
 } from '../../core/drawing/xmlNode';
+import {
+  normalizeRichTextRuns,
+  plainTextOfRuns,
+  type RichTextRun,
+  type RichTextStyle,
+} from '../../core/richText/runs';
 import type { ImageLayer } from './imageLayer';
 import {
   shapeDomAttributes,
@@ -144,12 +150,110 @@ function offsetOf(anchor: XmlNode | undefined, tag: 'positionH' | 'positionV'): 
   return Number.isFinite(value) ? emuToPx(value) : null;
 }
 
-/** `w:sz` is half-points → px; the panel and the HTML renderer both work in px */
-function textRunSize(textBox: XmlNode | undefined): number {
-  const raw = attr(collect(textBox, 'sz')[0], 'val');
-  const halfPoints = Number(raw);
-  if (!Number.isFinite(halfPoints) || halfPoints <= 0) return 14;
-  return Math.max(6, Math.min(96, Math.round(halfPoints / 1.5)));
+function wordAttr(node: XmlNode | undefined, name: string): string | undefined {
+  return attr(node, `w:${name}`) ?? attr(node, name);
+}
+
+function onOffProperty(rPr: XmlNode | undefined, tag: string): boolean {
+  const node = childOf(rPr, tag);
+  if (!node) return false;
+  const value = wordAttr(node, 'val');
+  return value !== '0' && value !== 'false' && value !== 'none';
+}
+
+/** Full effective style of one Word run; missing properties take the shape text defaults */
+function runStyleFromRPr(rPr: XmlNode | undefined): RichTextStyle {
+  const style: RichTextStyle = {
+    bold: onOffProperty(rPr, 'b'),
+    italic: onOffProperty(rPr, 'i'),
+    underline: onOffProperty(rPr, 'u'),
+    strike: onOffProperty(rPr, 'strike'),
+  };
+  const colorNode = childOf(rPr, 'color');
+  const color = wordAttr(colorNode, 'val');
+  style.color = color && /^[0-9a-fA-F]{6}$/.test(color) ? `#${color.toLowerCase()}` : '#FFFFFF';
+  const sizeNode = childOf(rPr, 'sz');
+  const halfPoints = Number(wordAttr(sizeNode, 'val'));
+  style.size =
+    Number.isFinite(halfPoints) && halfPoints > 0
+      ? Math.max(6, Math.min(96, Math.round(halfPoints / 1.5)))
+      : 14;
+  return style;
+}
+
+interface ParsedTextBox {
+  text: string;
+  textRuns: RichTextRun[] | null;
+  textSize: number;
+  textColor: string;
+  textBold: boolean;
+  textItalic: boolean;
+  textUnderline: boolean;
+  textStrike: boolean;
+  textAlign: DocShapeAttrs['textAlign'];
+}
+
+/** Read shape text + per-run styles out of `wps:txbx` (paragraphs become `\n`) */
+function parseTextBox(textBox: XmlNode | undefined): ParsedTextBox {
+  const defaults = runStyleFromRPr(undefined);
+  if (!textBox) {
+    return {
+      text: '',
+      textRuns: null,
+      textSize: defaults.size ?? 14,
+      textColor: defaults.color ?? '#FFFFFF',
+      textBold: false,
+      textItalic: false,
+      textUnderline: false,
+      textStrike: false,
+      textAlign: 'center',
+    };
+  }
+  const paragraphs = collect(textBox, 'p');
+  const flat: RichTextRun[] = [];
+  let firstStyle: RichTextStyle | null = null;
+  paragraphs.forEach((paragraph, paragraphIndex) => {
+    const paragraphRuns: RichTextRun[] = [];
+    for (const runNode of collect(paragraph, 'r')) {
+      const text = collect(runNode, 't')
+        .map((node) => textOf(node))
+        .join('');
+      if (!text) continue;
+      const style = runStyleFromRPr(childOf(runNode, 'rPr'));
+      firstStyle ??= style;
+      paragraphRuns.push({ ...style, text });
+    }
+    if (!firstStyle && paragraphIndex === 0 && paragraphRuns.length > 0) {
+      firstStyle = paragraphRuns[0]!;
+    }
+    flat.push(...paragraphRuns);
+    if (paragraphIndex < paragraphs.length - 1) {
+      const newlineStyle = paragraphRuns[paragraphRuns.length - 1] ?? firstStyle ?? defaults;
+      const { text: _text, ...style } = newlineStyle;
+      void _text;
+      flat.push({ ...style, text: '\n' });
+    }
+  });
+  const first = firstStyle ?? defaults;
+  const normalized = normalizeRichTextRuns(flat);
+  const text = plainTextOfRuns(normalized);
+  const align = wordAttr(collect(textBox, 'jc')[0], 'val');
+  return {
+    text,
+    textRuns: normalized.length > 1 && text.length > 0 ? normalized : null,
+    textSize: first.size ?? 14,
+    textColor: first.color ?? '#FFFFFF',
+    textBold: first.bold === true,
+    textItalic: first.italic === true,
+    textUnderline: first.underline === true,
+    textStrike: first.strike === true,
+    textAlign:
+      align === 'left' || align === 'start'
+        ? 'left'
+        : align === 'right' || align === 'end'
+          ? 'right'
+          : 'center',
+  };
 }
 
 /** One `wps:wsp` inside a drawing → shape attributes (null when the geometry is unusable) */
@@ -174,6 +278,7 @@ function shapeFromDrawing(
   const ln = childOf(spPr, 'ln');
   const lnWidth = numAttr(ln, 'w');
   const textBox = collect(wsp, 'txbx')[0];
+  const parsedText = parseTextBox(textBox);
   const name = attr(childOf(wsp, 'cNvPr'), 'name');
 
   const spec = shapeSpec({
@@ -189,13 +294,7 @@ function shapeFromDrawing(
     layer: layerOf(anchor, inline),
     offsetX: anchor ? offsetOf(anchor, 'positionH') : null,
     offsetY: anchor ? offsetOf(anchor, 'positionV') : null,
-    text: textBox ? textOf(textBox) : '',
-    textSize: textRunSize(textBox),
-    textColor: hexColor(collect(textBox, 'color')[0]) ?? '#FFFFFF',
-    textBold: collect(textBox, 'b').length > 0,
-    textItalic: collect(textBox, 'i').length > 0,
-    textUnderline: collect(textBox, 'u').length > 0,
-    textAlign: (attr(collect(textBox, 'jc')[0], 'val') as DocShapeAttrs['textAlign']) ?? 'center',
+    ...parsedText,
     align,
     name: name ?? null,
   });

@@ -526,6 +526,12 @@ describe('contextual shape format tab', () => {
     underline.onSelect();
     expect(updateShape).toHaveBeenLastCalledWith({ textUnderline: true });
 
+    const strike = byId('strike');
+    if (strike.kind !== 'toggle') throw new Error('strike must be a toggle');
+    expect(strike.active).toBe(false);
+    strike.onSelect();
+    expect(updateShape).toHaveBeenLastCalledWith({ textStrike: true });
+
     const alignCenter = byId('align-center');
     if (alignCenter.kind !== 'toggle') throw new Error('align-center must be a toggle');
     expect(alignCenter.active).toBe(true);

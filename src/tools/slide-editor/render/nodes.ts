@@ -377,7 +377,14 @@ export function createTextNodes(
         fontVariant: style.bold ? 'bold' : 'normal',
         letterSpacing: letterSpacingPx(style),
         fill: style.color ?? '#000000',
-        textDecoration: style.underline ? 'underline' : style.strike ? 'line-through' : '',
+        textDecoration:
+          style.underline && style.strike
+            ? 'underline line-through'
+            : style.underline
+              ? 'underline'
+              : style.strike
+                ? 'line-through'
+                : '',
         lineHeight: 1,
         verticalAlign: 'middle',
         wrap: 'none',

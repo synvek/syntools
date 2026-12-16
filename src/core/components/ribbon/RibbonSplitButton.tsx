@@ -9,6 +9,7 @@ import {
 } from './ribbonTheme';
 import { RibbonIcon } from './ribbonIcons';
 import { RibbonMenu } from './RibbonMenu';
+import { getInlineRichTextSession } from '@/core/richText/inlineSession';
 
 interface CommonProps {
   label: string;
@@ -44,6 +45,9 @@ function ArrowButton({
       aria-expanded={open}
       aria-label={`${label} ▾`}
       disabled={disabled}
+      onMouseDown={(event) => {
+        if (getInlineRichTextSession()) event.preventDefault();
+      }}
       onClick={onToggle}
       className={`${RIBBON_BTN_BASE} ${size === 'large' ? ARROW_LARGE : ARROW_SMALL} rounded-l-none border-l border-gray-300/70 ${RIBBON_BTN_IDLE} dark:border-[#4a4a4a]`}
     >
@@ -79,6 +83,9 @@ export function RibbonSplitButton({
         aria-label={label}
         aria-pressed={active}
         disabled={disabled}
+        onMouseDown={(event) => {
+          if (getInlineRichTextSession()) event.preventDefault();
+        }}
         onClick={onSelect}
         className={`${RIBBON_BTN_BASE} ${large ? RIBBON_BTN_LARGE : RIBBON_BTN_SMALL} rounded-r-none ${
           active ? RIBBON_ACCENT[accent].toggle : RIBBON_BTN_IDLE
@@ -123,6 +130,9 @@ export function RibbonMenuButton({
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={disabled}
+        onMouseDown={(event) => {
+          if (getInlineRichTextSession()) event.preventDefault();
+        }}
         onClick={() => setOpen((value) => !value)}
         className={`${RIBBON_BTN_BASE} ${large ? RIBBON_BTN_LARGE : RIBBON_BTN_SMALL} ${RIBBON_BTN_IDLE} ${
           large ? 'gap-0.5' : ''

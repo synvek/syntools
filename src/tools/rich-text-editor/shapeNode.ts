@@ -15,6 +15,18 @@ import {
   type ShapeGroup,
 } from '../../core/drawing/shapeDefs';
 import { SHAPE_PRESETS as SHARED_SHAPE_PRESETS } from '../../core/drawing/shapeCatalog';
+import {
+  applyStyleToAllRuns,
+  cleanStyle,
+  mergeRichTextStyle,
+  normalizeRichTextRuns,
+  plainTextOfRuns,
+  richTextStyleToCss,
+  runsFromText,
+  styleOfRun,
+  type RichTextRun,
+  type RichTextStyle,
+} from '../../core/richText/runs';
 import { normalizeImageLayer, type ImageLayer } from './imageLayer';
 import { shapePathD } from './shapeSvg';
 
@@ -57,6 +69,9 @@ export interface DocShapeAttrs {
   textBold: boolean;
   textItalic: boolean;
   textUnderline: boolean;
+  textStrike: boolean;
+  /** Rich text runs; when present they override the single-style text fields above */
+  textRuns: RichTextRun[] | null;
   textAlign: 'left' | 'center' | 'right';
   /** Horizontal placement of the shape on its own line (inline shapes would otherwise always be left) */
   align: 'left' | 'center' | 'right';
@@ -133,8 +148,103 @@ function sanitizeAdj(
   return Object.keys(out).length > 0 ? out : null;
 }
 
+function sanitizeTextRuns(raw: unknown): RichTextRun[] | null {
+  if (!Array.isArray(raw)) return null;
+  const runs: RichTextRun[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const record = item as Record<string, unknown>;
+    if (typeof record.text !== 'string' || record.text.length === 0) continue;
+    runs.push({ ...cleanStyle(record as RichTextStyle), text: record.text });
+  }
+  if (runs.length === 0) return null;
+  const normalized = normalizeRichTextRuns(runs);
+  return plainTextOfRuns(normalized).length > 0 ? normalized : null;
+}
+
+function parseTextRunsAttr(raw: string | null | undefined): RichTextRun[] | null {
+  if (!raw) return null;
+  try {
+    return sanitizeTextRuns(JSON.parse(raw) as unknown);
+  } catch {
+    return null;
+  }
+}
+
+function styleEquals(a: RichTextStyle, b: RichTextStyle): boolean {
+  return JSON.stringify(cleanStyle(a)) === JSON.stringify(cleanStyle(b));
+}
+
+/** Base (whole-shape) text style; rich runs override fields on top of this */
+export function docShapeTextBaseStyle(spec: DocShapeAttrs): RichTextStyle {
+  return {
+    bold: spec.textBold,
+    italic: spec.textItalic,
+    underline: spec.textUnderline,
+    strike: spec.textStrike,
+    size: spec.textSize,
+    color: spec.textColor,
+  };
+}
+
+/** Materialize effective runs: stored rich runs when present, otherwise the legacy single style */
+export function docShapeTextRuns(spec: DocShapeAttrs): RichTextRun[] {
+  const base = docShapeTextBaseStyle(spec);
+  if (spec.textRuns && spec.textRuns.length > 0) {
+    return normalizeRichTextRuns(
+      spec.textRuns.map((run) => ({
+        ...mergeRichTextStyle(base, styleOfRun(run)),
+        text: run.text,
+      })),
+    );
+  }
+  return runsFromText(spec.text, base);
+}
+
+/** True when runs carry formatting beyond the whole-shape base style (needs `data-shape-text-runs`) */
+export function docShapeIsRichText(runs: readonly RichTextRun[], base: RichTextStyle): boolean {
+  if (!runs.some((run) => run.text.length > 0)) return false;
+  if (runs.length > 1) return true;
+  return runs.some((run) => !styleEquals(styleOfRun(run), base));
+}
+
+/**
+ * Whole-shape text style patch (ribbon / panel controls): updates the base fields and, when the
+ * shape already carries rich runs, applies the patch to every run so partial formatting is kept.
+ */
+export function docShapeTextStylePatch(
+  spec: DocShapeAttrs,
+  patch: RichTextStyle,
+): Partial<DocShapeAttrs> {
+  const next: Partial<DocShapeAttrs> = {};
+  if (patch.bold !== undefined) next.textBold = patch.bold;
+  if (patch.italic !== undefined) next.textItalic = patch.italic;
+  if (patch.underline !== undefined) next.textUnderline = patch.underline;
+  if (patch.strike !== undefined) next.textStrike = patch.strike;
+  if (patch.size !== undefined) next.textSize = patch.size;
+  if (patch.color !== undefined) next.textColor = patch.color;
+  if (spec.textRuns && spec.textRuns.length > 0) {
+    const base = mergeRichTextStyle(docShapeTextBaseStyle(spec), patch);
+    const updated = normalizeRichTextRuns(
+      applyStyleToAllRuns(docShapeTextRuns(spec), patch).map((run) => ({
+        ...mergeRichTextStyle(base, styleOfRun(run)),
+        text: run.text,
+      })),
+    );
+    next.textRuns = docShapeIsRichText(updated, base) ? updated : null;
+  }
+  return next;
+}
+
 /** Normalize any attribute bag (node attrs, DOM dataset, deserialized draft) into a full spec */
 export function shapeSpec(attrs: Partial<DocShapeAttrs>): DocShapeAttrs {
+  const textRuns = sanitizeTextRuns(attrs.textRuns);
+  const text =
+    typeof attrs.text === 'string' && attrs.text.length > 0
+      ? attrs.text
+      : textRuns
+        ? plainTextOfRuns(textRuns)
+        : '';
   return {
     // Never generated here: renderHTML must be deterministic. The insert command assigns the id,
     // and the docx writer mints its own token id per export.
@@ -157,12 +267,14 @@ export function shapeSpec(attrs: Partial<DocShapeAttrs>): DocShapeAttrs {
       attrs.offsetY === null || attrs.offsetY === undefined
         ? null
         : Math.round(num(attrs.offsetY, 0)),
-    text: typeof attrs.text === 'string' ? attrs.text : '',
+    text,
     textSize: Math.max(6, Math.min(96, Math.round(num(attrs.textSize, 14)))),
     textColor: typeof attrs.textColor === 'string' && attrs.textColor ? attrs.textColor : '#FFFFFF',
     textBold: attrs.textBold === true,
     textItalic: attrs.textItalic === true,
     textUnderline: attrs.textUnderline === true,
+    textStrike: attrs.textStrike === true,
+    textRuns,
     textAlign:
       attrs.textAlign === 'left' || attrs.textAlign === 'right' ? attrs.textAlign : 'center',
     align: attrs.align === 'center' || attrs.align === 'right' ? attrs.align : 'left',
@@ -221,6 +333,8 @@ export function readShapeSpec(el: Element): DocShapeAttrs | null {
     textBold: el.getAttribute('data-shape-text-bold') === '1',
     textItalic: el.getAttribute('data-shape-text-italic') === '1',
     textUnderline: el.getAttribute('data-shape-text-underline') === '1',
+    textStrike: el.getAttribute('data-shape-text-strike') === '1',
+    textRuns: parseTextRunsAttr(el.getAttribute('data-shape-text-runs')),
     textAlign:
       (el.getAttribute('data-shape-text-align') as DocShapeAttrs['textAlign']) ?? undefined,
     align: (el.getAttribute('data-align') as DocShapeAttrs['align']) ?? undefined,
@@ -256,6 +370,10 @@ export function shapeDomAttributes(spec: DocShapeAttrs): Record<string, string> 
   if (spec.textBold) attributes['data-shape-text-bold'] = '1';
   if (spec.textItalic) attributes['data-shape-text-italic'] = '1';
   if (spec.textUnderline) attributes['data-shape-text-underline'] = '1';
+  if (spec.textStrike) attributes['data-shape-text-strike'] = '1';
+  if (spec.textRuns && spec.textRuns.length > 0) {
+    attributes['data-shape-text-runs'] = JSON.stringify(spec.textRuns);
+  }
   if (spec.align !== 'left') attributes['data-align'] = spec.align;
   if (spec.name) attributes['data-shape-name'] = spec.name;
   if (spec.layer !== 'inline') attributes['data-layer'] = spec.layer;
@@ -325,6 +443,56 @@ function dragShapeOffset(view: EditorView, event: MouseEvent, pos: number, dom: 
   window.addEventListener('mouseup', onUp);
 }
 
+function cssStyleString(style: RichTextStyle): string {
+  return Object.entries(richTextStyleToCss(style))
+    .map(([key, value]) => {
+      const prop = key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+      return `${prop}: ${String(value)}`;
+    })
+    .join('; ');
+}
+
+/** Visible text body of the shape: plain legacy text or one styled span per rich run */
+function shapeTextHtmlSpec(spec: DocShapeAttrs): DOMOutputSpec {
+  const base = docShapeTextBaseStyle(spec);
+  const rich = Boolean(spec.textRuns && spec.textRuns.length > 0);
+  const justify =
+    spec.textAlign === 'left' ? 'flex-start' : spec.textAlign === 'right' ? 'flex-end' : 'center';
+  const containerStyle = [
+    `font-size: ${spec.textSize}px`,
+    `color: ${spec.textColor}`,
+    spec.textBold ? 'font-weight: 700' : '',
+    spec.textItalic ? 'font-style: italic' : '',
+    // Rich runs carry their own decoration; a decoration on the container would propagate through
+    // spans that explicitly turn underline/strike off.
+    !rich && spec.textUnderline && spec.textStrike
+      ? 'text-decoration: underline line-through'
+      : !rich && spec.textUnderline
+        ? 'text-decoration: underline'
+        : !rich && spec.textStrike
+          ? 'text-decoration: line-through'
+          : '',
+    `text-align: ${spec.textAlign}`,
+    `justify-content: ${justify}`,
+  ]
+    .filter(Boolean)
+    .join('; ');
+  const attrs = { class: 'rte-shape-text', style: containerStyle };
+  if (!rich) return ['div', attrs, spec.text] as DOMOutputSpec;
+  const children = docShapeTextRuns(spec).map(
+    (run) =>
+      [
+        'span',
+        {
+          class: 'rte-shape-run',
+          style: cssStyleString(mergeRichTextStyle(base, styleOfRun(run))),
+        },
+        run.text,
+      ] as DOMOutputSpec,
+  );
+  return ['div', attrs, ...children] as DOMOutputSpec;
+}
+
 export const DocShape = Node.create({
   name: 'docShape',
   group: 'block',
@@ -357,6 +525,8 @@ export const DocShape = Node.create({
       textBold: hidden(false),
       textItalic: hidden(false),
       textUnderline: hidden(false),
+      textStrike: hidden(false),
+      textRuns: hidden(null),
       textAlign: hidden('center'),
       align: hidden('left'),
       name: hidden(null),
@@ -403,34 +573,7 @@ export const DocShape = Node.create({
           },
         ],
       ],
-      ...(spec.text
-        ? [
-            [
-              'div',
-              {
-                class: 'rte-shape-text',
-                style: [
-                  `font-size: ${spec.textSize}px`,
-                  `color: ${spec.textColor}`,
-                  spec.textBold ? 'font-weight: 700' : '',
-                  spec.textItalic ? 'font-style: italic' : '',
-                  spec.textUnderline ? 'text-decoration: underline' : '',
-                  `text-align: ${spec.textAlign}`,
-                  `justify-content: ${
-                    spec.textAlign === 'left'
-                      ? 'flex-start'
-                      : spec.textAlign === 'right'
-                        ? 'flex-end'
-                        : 'center'
-                  }`,
-                ]
-                  .filter(Boolean)
-                  .join('; '),
-              },
-              spec.text,
-            ] as DOMOutputSpec,
-          ]
-        : []),
+      ...(spec.text ? [shapeTextHtmlSpec(spec)] : []),
     ];
   },
 

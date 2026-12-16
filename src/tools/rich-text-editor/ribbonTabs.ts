@@ -24,7 +24,19 @@ import { MM_TO_PX } from './pageSetup';
 import { ShapeMenu } from './ShapeMenu';
 import { StyleGallery } from './StyleGallery';
 import type { NamedStyle } from './namedStyles';
-import { findSelectedShape, shapeSpec, type DocShapeAttrs, type ShapeDash } from './shapeNode';
+import type { RichTextFlag, RichTextStyle } from '../../core/richText/runs';
+import {
+  applyInlineRichTextStyle,
+  getInlineRichTextSession,
+  toggleInlineRichTextFlag,
+} from '../../core/richText/inlineSession';
+import {
+  docShapeTextStylePatch,
+  findSelectedShape,
+  shapeSpec,
+  type DocShapeAttrs,
+  type ShapeDash,
+} from './shapeNode';
 import { applyShapeAttrs } from './useSelectedShape';
 
 /**
@@ -286,8 +298,30 @@ function select(
 function fontGroup(input: RichTextRibbonInput): RibbonGroup {
   const { state, t, options } = input;
   const chain = () => input.editor.chain().focus();
+  // While a shape's text is edited in place, the character commands format the inline selection
+  const session = getInlineRichTextSession();
+  const sessionFlags = session?.queryFlags() ?? null;
+  const sessionStyle = session?.queryStyle() ?? null;
+  const flagActive = (flag: RichTextFlag, fallback: boolean) => sessionFlags?.[flag] ?? fallback;
+  const inlinePatch = (patch: RichTextStyle, fallback: () => void) => {
+    if (applyInlineRichTextStyle(patch)) return;
+    fallback();
+  };
+  const toggleFlag = (flag: RichTextFlag, fallback: () => void) => {
+    if (toggleInlineRichTextFlag(flag)) return;
+    fallback();
+  };
   // Size of the current run in px (the mark stores "18px"; unset means the document default)
-  const currentFontSize = Number.parseFloat(state.fontSize) || Number(options.fontSizeDefault);
+  const currentFontSize =
+    Number.parseFloat(
+      sessionStyle?.size !== undefined ? `${sessionStyle.size}px` : state.fontSize,
+    ) || Number(options.fontSizeDefault);
+  const fontSizeValue =
+    sessionStyle?.size !== undefined
+      ? `${Math.round(sessionStyle.size * 10) / 10}px`
+      : state.fontSize;
+  const fontFamilyValue = session ? (sessionStyle?.font ?? '') : options.fontFamilyValue;
+  const colorValue = sessionStyle?.color ?? state.color;
   return {
     id: 'font',
     label: t('tools.richText.ribbon.grp.font'),
@@ -301,9 +335,15 @@ function fontGroup(input: RichTextRibbonInput): RibbonGroup {
         select(
           'font-family',
           t('tools.richText.fontFamily'),
-          options.fontFamilyValue,
+          fontFamilyValue,
           options.fontOptions,
-          (value) => (value ? chain().setFontFamily(value).run() : chain().unsetFontFamily().run()),
+          (value) => {
+            if (session) {
+              if (value) applyInlineRichTextStyle({ font: value });
+              return;
+            }
+            void (value ? chain().setFontFamily(value).run() : chain().unsetFontFamily().run());
+          },
           'md',
           false,
           { listWidth: 'wide' },
@@ -311,15 +351,23 @@ function fontGroup(input: RichTextRibbonInput): RibbonGroup {
         select(
           'font-size',
           t('tools.richText.fontSize'),
-          state.fontSize,
+          fontSizeValue,
           options.fontSizeOptions,
           // Typed sizes are plain numbers; the text-style mark wants a CSS length
-          (value) =>
-            value
-              ? chain()
-                  .setFontSize(/^[\d.]+$/.test(value) ? `${value}px` : value)
-                  .run()
-              : chain().unsetFontSize().run(),
+          (value) => {
+            if (value && session) {
+              const size = Number.parseFloat(value);
+              if (Number.isFinite(size) && applyInlineRichTextStyle({ size })) return;
+            }
+            if (session) return;
+            if (value) {
+              void chain()
+                .setFontSize(/^[\d.]+$/.test(value) ? `${value}px` : value)
+                .run();
+            } else {
+              void chain().unsetFontSize().run();
+            }
+          },
           'xs',
           false,
           {
@@ -335,20 +383,30 @@ function fontGroup(input: RichTextRibbonInput): RibbonGroup {
           'grow-font',
           t('tools.richText.increaseFontSize'),
           'fontGrow',
-          () =>
-            chain()
-              .setFontSize(`${stepFontSize(currentFontSize, 1)}px`)
-              .run(),
+          () => {
+            const next = `${stepFontSize(currentFontSize, 1)}px`;
+            if (session) {
+              const size = Number.parseFloat(next);
+              if (Number.isFinite(size)) applyInlineRichTextStyle({ size });
+              return;
+            }
+            void chain().setFontSize(next).run();
+          },
           { size: 'small' },
         ),
         item(
           'shrink-font',
           t('tools.richText.decreaseFontSize'),
           'fontShrink',
-          () =>
-            chain()
-              .setFontSize(`${stepFontSize(currentFontSize, -1)}px`)
-              .run(),
+          () => {
+            const next = `${stepFontSize(currentFontSize, -1)}px`;
+            if (session) {
+              const size = Number.parseFloat(next);
+              if (Number.isFinite(size)) applyInlineRichTextStyle({ size });
+              return;
+            }
+            void chain().setFontSize(next).run();
+          },
           { size: 'small' },
         ),
         // Character spacing and case are narrow boxes: they close the first row instead of
@@ -356,12 +414,17 @@ function fontGroup(input: RichTextRibbonInput): RibbonGroup {
         select(
           'letter-spacing',
           t('tools.richText.letterSpacing'),
-          state.letterSpacing,
+          sessionStyle?.spacing !== undefined ? String(sessionStyle.spacing) : state.letterSpacing,
           options.letterSpacingOptions,
-          (value) =>
+          (value) => {
+            if (session) {
+              applyInlineRichTextStyle({ spacing: value ? Number(value) : undefined });
+              return;
+            }
             chain()
               .setLetterSpacing(value ? Number(value) : null)
-              .run(),
+              .run();
+          },
           'xxs',
         ),
         select(
@@ -374,52 +437,86 @@ function fontGroup(input: RichTextRibbonInput): RibbonGroup {
               .setTextTransform((value || null) as TextTransformValue | null)
               .run(),
           'xxs',
+          Boolean(session),
         ),
       ],
       [
-        item('bold', t('tools.richText.bold'), 'bold', () => chain().toggleBold().run(), {
-          size: 'small',
-          active: state.bold,
-        }),
-        item('italic', t('tools.richText.italic'), 'italic', () => chain().toggleItalic().run(), {
-          size: 'small',
-          active: state.italic,
-        }),
+        item(
+          'bold',
+          t('tools.richText.bold'),
+          'bold',
+          () => toggleFlag('bold', () => chain().toggleBold().run()),
+          {
+            size: 'small',
+            active: flagActive('bold', state.bold),
+          },
+        ),
+        item(
+          'italic',
+          t('tools.richText.italic'),
+          'italic',
+          () => toggleFlag('italic', () => chain().toggleItalic().run()),
+          { size: 'small', active: flagActive('italic', state.italic) },
+        ),
         item(
           'underline',
           t('tools.richText.underline'),
           'underline',
-          () => chain().toggleUnderline().run(),
-          { size: 'small', active: state.underline },
+          () => toggleFlag('underline', () => chain().toggleUnderline().run()),
+          { size: 'small', active: flagActive('underline', state.underline) },
         ),
-        item('strike', t('tools.richText.strike'), 'strike', () => chain().toggleStrike().run(), {
-          size: 'small',
-          active: state.strike,
-        }),
+        item(
+          'strike',
+          t('tools.richText.strike'),
+          'strike',
+          () => toggleFlag('strike', () => chain().toggleStrike().run()),
+          { size: 'small', active: flagActive('strike', state.strike) },
+        ),
         item(
           'superscript',
           t('tools.richText.superscript'),
           'superscript',
-          () => chain().toggleSuperscript().run(),
-          { size: 'small', active: state.superscript },
+          () => {
+            if (session) {
+              const active = (sessionStyle?.baseline ?? 0) > 0;
+              applyInlineRichTextStyle({ baseline: active ? 0 : 30000 });
+              return;
+            }
+            chain().toggleSuperscript().run();
+          },
+          {
+            size: 'small',
+            active: session ? (sessionStyle?.baseline ?? 0) > 0 : state.superscript,
+          },
         ),
         item(
           'subscript',
           t('tools.richText.subscript'),
           'subscript',
-          () => chain().toggleSubscript().run(),
-          { size: 'small', active: state.subscript },
+          () => {
+            if (session) {
+              const active = (sessionStyle?.baseline ?? 0) < 0;
+              applyInlineRichTextStyle({ baseline: active ? 0 : -25000 });
+              return;
+            }
+            chain().toggleSubscript().run();
+          },
+          {
+            size: 'small',
+            active: session ? (sessionStyle?.baseline ?? 0) < 0 : state.subscript,
+          },
         ),
         item(
           'small-caps',
           t('tools.richText.smallCaps'),
           'smallCaps',
           () => chain().toggleSmallCaps().run(),
-          { size: 'small', active: state.smallCaps },
+          { size: 'small', active: state.smallCaps, disabled: Boolean(session) },
         ),
         item('code', t('tools.richText.code'), 'codeMark', () => chain().toggleCode().run(), {
           size: 'small',
           active: state.code,
+          disabled: Boolean(session),
         }),
         {
           kind: 'color',
@@ -427,9 +524,11 @@ function fontGroup(input: RichTextRibbonInput): RibbonGroup {
           label: t('tools.richText.color'),
           icon: 'fontColor',
           size: 'small',
-          value: /^#[0-9a-f]{6}$/i.test(state.color) ? state.color : '#111827',
-          onPick: (color) => chain().setColor(color).run(),
-          onReset: () => chain().unsetColor().run(),
+          value: /^#[0-9a-f]{6}$/i.test(colorValue) ? colorValue : '#111827',
+          onPick: (color) => inlinePatch({ color }, () => chain().setColor(color).run()),
+          onReset: () => {
+            if (!session) chain().unsetColor().run();
+          },
           resetLabel: t('tools.richText.colorDefault'),
         },
         // Word's highlighter remembers the colour; a fixed yellow made "highlight" a one-way toggle
@@ -439,9 +538,13 @@ function fontGroup(input: RichTextRibbonInput): RibbonGroup {
           label: t('tools.richText.highlight'),
           icon: 'fillColor',
           size: 'small',
-          value: state.highlightColor ?? '#FEF08A',
-          onPick: (color) => chain().setHighlight({ color }).run(),
-          onReset: () => chain().unsetHighlight().run(),
+          value: sessionStyle?.highlight ?? state.highlightColor ?? '#FEF08A',
+          onPick: (color) =>
+            inlinePatch({ highlight: color }, () => chain().setHighlight({ color }).run()),
+          onReset: () => {
+            if (session) applyInlineRichTextStyle({ highlight: undefined });
+            else chain().unsetHighlight().run();
+          },
           resetLabel: t('tools.richText.highlightNone'),
         },
         // 清除格式: back to body text — Word's eraser drops both the marks and the paragraph style
@@ -449,7 +552,24 @@ function fontGroup(input: RichTextRibbonInput): RibbonGroup {
           'clear-format',
           t('tools.richText.clearFormat'),
           'clear',
-          () => chain().setParagraph().unsetAllMarks().run(),
+          () => {
+            if (session) {
+              applyInlineRichTextStyle({
+                bold: false,
+                italic: false,
+                underline: false,
+                strike: false,
+                size: undefined,
+                color: undefined,
+                font: undefined,
+                highlight: undefined,
+                spacing: undefined,
+                baseline: undefined,
+              });
+              return;
+            }
+            chain().setParagraph().unsetAllMarks().run();
+          },
           { size: 'small' },
         ),
       ],
@@ -948,6 +1068,27 @@ const SHAPE_TEXT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 
 function shapeFormatTab(input: RichTextRibbonInput, attrs: DocShapeAttrs, pos: number): RibbonTab {
   const { editor, t, actions } = input;
   const update = (patch: Partial<DocShapeAttrs>) => applyShapeAttrs(editor, patch);
+  /** Ribbon text styles format the inline editor selection while editing, else the whole shape */
+  const styleText = (patch: RichTextStyle) => {
+    if (applyInlineRichTextStyle(patch)) return;
+    update(docShapeTextStylePatch(attrs, patch));
+  };
+  const toggleText = (flag: RichTextFlag, active: boolean | undefined) => {
+    if (toggleInlineRichTextFlag(flag)) return;
+    styleText({ [flag]: !active });
+  };
+  // While editing in place, ribbon state follows the selection / typing style, not the shape model
+  const session = getInlineRichTextSession();
+  const sessionStyle = session?.queryStyle() ?? null;
+  const sessionFlags = session?.queryFlags() ?? null;
+  const activeFlags: Record<RichTextFlag, boolean> = sessionFlags ?? {
+    bold: attrs.textBold,
+    italic: attrs.textItalic,
+    underline: attrs.textUnderline,
+    strike: attrs.textStrike,
+  };
+  const currentTextSize = sessionStyle?.size ?? attrs.textSize;
+  const currentTextColor = sessionStyle?.color ?? attrs.textColor;
   // Colours are canonical `#rrggbb` across the app (docx export upper-cases them), so the swatch
   // value is normalised before it lands in the node attributes
   const hex = (color: string) => normalizeHex(color) ?? color;
@@ -957,7 +1098,7 @@ function shapeFormatTab(input: RichTextRibbonInput, attrs: DocShapeAttrs, pos: n
   const strokeWidthValue = SHAPE_STROKE_WIDTHS.find(
     (width) => Math.abs(width - attrs.strokeWidth) < 0.01,
   );
-  const textSizeValue = SHAPE_TEXT_SIZES.find((size) => size === Math.round(attrs.textSize));
+  const textSizeValue = SHAPE_TEXT_SIZES.find((size) => size === Math.round(currentTextSize));
 
   return {
     id: 'shape-format',
@@ -1060,12 +1201,12 @@ function shapeFormatTab(input: RichTextRibbonInput, attrs: DocShapeAttrs, pos: n
             [
               ...SHAPE_TEXT_SIZES.map((size) => ({ value: String(size), label: String(size) })),
               ...(textSizeValue === undefined
-                ? [{ value: 'custom', label: String(Math.round(attrs.textSize)) }]
+                ? [{ value: 'custom', label: String(Math.round(currentTextSize)) }]
                 : []),
             ],
             (value) => {
               if (value === 'custom') return;
-              update({ textSize: Number(value) });
+              styleText({ size: Number(value) });
             },
             'xs',
           ),
@@ -1074,29 +1215,36 @@ function shapeFormatTab(input: RichTextRibbonInput, attrs: DocShapeAttrs, pos: n
             id: 'shape-text-color',
             label: t('tools.richText.color'),
             icon: 'fontColor',
-            value: attrs.textColor,
-            onPick: (color) => update({ textColor: hex(color) }),
+            value: currentTextColor,
+            onPick: (color) => styleText({ color: hex(color) }),
           },
           item(
             'shape-bold',
             t('tools.richText.bold'),
             'bold',
-            () => update({ textBold: !attrs.textBold }),
-            { size: 'small', active: attrs.textBold },
+            () => toggleText('bold', activeFlags.bold),
+            { size: 'small', active: activeFlags.bold },
           ),
           item(
             'shape-italic',
             t('tools.richText.italic'),
             'italic',
-            () => update({ textItalic: !attrs.textItalic }),
-            { size: 'small', active: attrs.textItalic },
+            () => toggleText('italic', activeFlags.italic),
+            { size: 'small', active: activeFlags.italic },
           ),
           item(
             'shape-underline',
             t('tools.richText.underline'),
             'underline',
-            () => update({ textUnderline: !attrs.textUnderline }),
-            { size: 'small', active: attrs.textUnderline },
+            () => toggleText('underline', activeFlags.underline),
+            { size: 'small', active: activeFlags.underline },
+          ),
+          item(
+            'shape-strike',
+            t('tools.richText.strike'),
+            'strike',
+            () => toggleText('strike', activeFlags.strike),
+            { size: 'small', active: activeFlags.strike },
           ),
           {
             kind: 'menu',

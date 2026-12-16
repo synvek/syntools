@@ -1,5 +1,12 @@
 import { resolvePresetGeometry, shapeAdjustValues } from '../../core/drawing/shapeDefs';
 import { shapePathD } from '../../core/drawing/svgPath';
+import {
+  applyStyleToAllRuns,
+  normalizeRichTextRuns,
+  runsFromText,
+  type RichTextRun,
+  type RichTextStyle,
+} from '../../core/richText/runs';
 
 /**
  * Floating shapes on a sheet (SHEET-02 / P4-SH0).
@@ -37,6 +44,9 @@ export interface SheetShapeConfig {
   textBold?: boolean;
   textItalic?: boolean;
   textUnderline?: boolean;
+  textStrike?: boolean;
+  /** Rich text runs; when present they override the single-style text fields above */
+  textRuns?: RichTextRun[];
   textAlign?: SheetShapeTextAlign;
   /** Stacking order, smaller is lower */
   z: number;
@@ -68,6 +78,47 @@ export const SHAPE_DEFAULT_STROKE = '#2F5597';
 export const DEFAULT_SHAPE_TEXT_SIZE = 14;
 export const DEFAULT_SHAPE_TEXT_COLOR = '#FFFFFF';
 export const DEFAULT_SHAPE_TEXT_ALIGN: SheetShapeTextAlign = 'center';
+
+/** Base (whole-shape) text style; individual rich runs override fields on top of this */
+export function shapeTextBaseStyle(shape: SheetShapeConfig): RichTextStyle {
+  return {
+    bold: shape.textBold ?? false,
+    italic: shape.textItalic ?? false,
+    underline: shape.textUnderline ?? false,
+    strike: shape.textStrike ?? false,
+    size: shape.textSize ?? DEFAULT_SHAPE_TEXT_SIZE,
+    color: shape.textColor ?? DEFAULT_SHAPE_TEXT_COLOR,
+  };
+}
+
+/** Materialize effective runs: rich runs when stored, otherwise the legacy single style */
+export function shapeTextRuns(shape: SheetShapeConfig): RichTextRun[] {
+  if (shape.textRuns && shape.textRuns.length > 0) {
+    return normalizeRichTextRuns(shape.textRuns);
+  }
+  return runsFromText(shape.text ?? '', shapeTextBaseStyle(shape));
+}
+
+/**
+ * Whole-shape text style patch (ribbon / panel controls): updates the base fields and, when the
+ * shape already carries rich runs, applies the patch to every run so partial formatting isn't lost.
+ */
+export function shapeTextStylePatch(
+  shape: SheetShapeConfig,
+  patch: RichTextStyle,
+): Partial<SheetShapeConfig> {
+  const next: Partial<SheetShapeConfig> = {};
+  if (patch.bold !== undefined) next.textBold = patch.bold;
+  if (patch.italic !== undefined) next.textItalic = patch.italic;
+  if (patch.underline !== undefined) next.textUnderline = patch.underline;
+  if (patch.strike !== undefined) next.textStrike = patch.strike;
+  if (patch.size !== undefined) next.textSize = patch.size;
+  if (patch.color !== undefined) next.textColor = patch.color;
+  if (shape.textRuns && shape.textRuns.length > 0) {
+    next.textRuns = applyStyleToAllRuns(shapeTextRuns(shape), patch);
+  }
+  return next;
+}
 
 const clampInt = (value: number, min: number): number =>
   Number.isFinite(value) ? Math.max(min, Math.round(value)) : min;

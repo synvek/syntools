@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Ribbon } from '@/core/components/ribbon/Ribbon';
 import { RIBBON_ICON_BUTTON } from '@/core/components/ribbon/ribbonTheme';
 import { RibbonIcon } from '@/core/components/ribbon/ribbonIcons';
+import { useInlineRichTextSessionVersion } from '@/core/richText/useInlineSession';
 import type { EditorMenu } from '@/core/components/editorChrome';
 import {
   DEFAULT_BORDER,
@@ -74,6 +75,8 @@ export function SpreadsheetRibbon({
   const [activeTabId, setActiveTabId] = useState<string | undefined>(undefined);
   const lastBaseTabRef = useRef('home');
   const shapeSelected = Boolean(selectedShape);
+  const sessionVersion = useInlineRichTextSessionVersion();
+  void sessionVersion;
 
   const readFormat = useCallback(() => {
     setFormat(host ? host.getFormatState() : null);
@@ -208,7 +211,10 @@ export function SpreadsheetRibbon({
       onSendShapeBack,
     ],
   );
-  const tabs = useMemo(() => buildSheetRibbonTabs(fullCtx), [fullCtx]);
+  const tabs = useMemo(() => {
+    void sessionVersion;
+    return buildSheetRibbonTabs(fullCtx);
+  }, [fullCtx, sessionVersion]);
 
   const { t } = ctx;
   // Save state lives in the title cluster on the right (next to the document name), so the quick

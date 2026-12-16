@@ -4,7 +4,20 @@ import { resolvePresetGeometry } from '../../core/drawing/shapeDefs';
 import { SHAPE_GROUPS, SHAPE_PRESETS } from '../../core/drawing/shapeCatalog';
 import type { ImageLayer } from './imageLayer';
 import { IMAGE_LAYERS } from './imageLayer';
-import { findSelectedShape, type DocShapeAttrs, type ShapeDash } from './shapeNode';
+import {
+  normalizeRichTextRuns,
+  replaceRunsText,
+  type RichTextStyle,
+} from '../../core/richText/runs';
+import {
+  docShapeIsRichText,
+  docShapeTextBaseStyle,
+  docShapeTextRuns,
+  docShapeTextStylePatch,
+  findSelectedShape,
+  type DocShapeAttrs,
+  type ShapeDash,
+} from './shapeNode';
 import { shapePathD } from './shapeSvg';
 import { applyShapeAttrs, useSelectedShape } from './useSelectedShape';
 
@@ -107,6 +120,10 @@ export function ShapePanel({ editor, onClose }: ShapePanelProps) {
   const update = (attrs: Partial<DocShapeAttrs>) => applyShapeAttrs(editor, attrs);
 
   const attrs = selected?.attrs;
+  const styleText = (patch: RichTextStyle) => {
+    if (!attrs) return;
+    update(docShapeTextStylePatch(attrs, patch));
+  };
 
   return (
     <div
@@ -254,7 +271,17 @@ export function ShapePanel({ editor, onClose }: ShapePanelProps) {
               placeholder={t('tools.richText.shapeTextPlaceholder')}
               value={attrs.text}
               rows={2}
-              onChange={(event) => update({ text: event.target.value })}
+              onChange={(event) => {
+                const nextText = event.target.value;
+                const base = docShapeTextBaseStyle(attrs);
+                const runs = normalizeRichTextRuns(
+                  replaceRunsText(docShapeTextRuns(attrs), nextText),
+                );
+                update({
+                  text: nextText,
+                  textRuns: docShapeIsRichText(runs, base) ? runs : null,
+                });
+              }}
               className="w-full rounded-md border border-gray-300 bg-white px-1.5 py-1 text-xs dark:border-gray-600 dark:bg-gray-900"
             />
           </label>
@@ -265,28 +292,29 @@ export function ShapePanel({ editor, onClose }: ShapePanelProps) {
               value={attrs.textSize}
               min={6}
               max={96}
-              onChange={(textSize) => update({ textSize })}
+              onChange={(size) => styleText({ size })}
             />
             <input
               type="color"
               aria-label={t('tools.richText.color')}
               value={attrs.textColor}
-              onChange={(event) => update({ textColor: event.target.value })}
+              onChange={(event) => styleText({ color: event.target.value })}
               className="h-7 w-9 rounded border border-gray-300 bg-transparent dark:border-gray-600"
             />
             {(
               [
-                ['textBold', 'bold', 'font-bold', 'B'],
-                ['textItalic', 'italic', 'italic', 'I'],
-                ['textUnderline', 'underline', 'underline', 'U'],
+                ['textBold', 'bold', 'bold', 'font-bold', 'B'],
+                ['textItalic', 'italic', 'italic', 'italic', 'I'],
+                ['textUnderline', 'underline', 'underline', 'underline', 'U'],
+                ['textStrike', 'strike', 'strike', 'line-through', 'S'],
               ] as const
-            ).map(([key, labelKey, className, letter]) => (
+            ).map(([key, flag, labelKey, className, letter]) => (
               <button
                 key={key}
                 type="button"
                 aria-label={t(`tools.richText.${labelKey}`)}
                 aria-pressed={attrs[key]}
-                onClick={() => update({ [key]: !attrs[key] } as Partial<DocShapeAttrs>)}
+                onClick={() => styleText({ [flag]: !attrs[key] })}
                 className={`h-7 w-7 rounded-md border text-xs ${className} ${
                   attrs[key]
                     ? 'border-blue-600 bg-blue-50 dark:bg-blue-950'

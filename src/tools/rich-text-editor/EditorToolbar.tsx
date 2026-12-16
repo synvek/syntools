@@ -6,6 +6,7 @@ import { Ribbon } from '@/core/components/ribbon/Ribbon';
 import type { EditorMenu } from '@/core/components/editorChrome';
 import { fontPreviewOptions } from '@/core/components/ribbon/ribbonPreviewOptions';
 import { RIBBON_ICON_BUTTON } from '@/core/components/ribbon/ribbonTheme';
+import { useInlineRichTextSessionVersion } from '@/core/richText/useInlineSession';
 import { RibbonIcon } from '@/core/components/ribbon/ribbonIcons';
 import { findSelectedFootnote } from './footnotes';
 import { findSelectedEndnote } from './endnotes';
@@ -232,6 +233,7 @@ export function EditorToolbar({ editor, menu, headerRight, ...actions }: EditorT
   const [activeTabId, setActiveTabId] = useState<string | undefined>(undefined);
   // "更改形状" gallery of the shape tab: presets apply to the selected shape, not the draw tool
   const [changeShapeOpen, setChangeShapeOpen] = useState(false);
+  useInlineRichTextSessionVersion();
   const lastBaseTabRef = useRef('home');
   const contextTabId = state?.contextTab ?? null;
   const handleActiveTabChange = (tabId: string): void => {

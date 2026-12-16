@@ -238,6 +238,7 @@ export function Ribbon({
     <div
       ref={containerRef}
       data-testid={testId}
+      data-ribbon-root="true"
       className={`${RIBBON_SHELL} relative ${className}`}
     >
       <RibbonTabStrip

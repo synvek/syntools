@@ -135,6 +135,41 @@ describe('extractDocxShapes', () => {
     expect(other.attrs.layer).toBe('wrap-right');
   });
 
+  it('多 run 文字样式读回为 textRuns，换行保留为段落', () => {
+    const txbx =
+      '<wps:txbx><w:txbxContent>' +
+      '<w:p><w:pPr><w:jc w:val="right"/></w:pPr>' +
+      '<w:r><w:rPr><w:b/><w:color w:val="FF0000"/><w:sz w:val="30"/></w:rPr><w:t>红</w:t></w:r>' +
+      '<w:r><w:rPr><w:i/><w:strike/><w:color w:val="00AA00"/></w:rPr><w:t>绿</w:t></w:r>' +
+      '</w:p>' +
+      '<w:p><w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t>第二行</w:t></w:r></w:p>' +
+      '</w:txbxContent></wps:txbx>';
+    const xml = `${DOC_HEAD}${drawingXml(
+      `<wp:inline><wp:extent cx="1619250" cy="952500"/><wp:docPr id="101" name="Shape 101"/>` +
+        `<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">` +
+        `<wps:wsp><wps:cNvPr id="101" name="Shape 101"/><wps:cNvSpPr/>` +
+        `<wps:spPr><a:xfrm rot="0"><a:off x="0" y="0"/><a:ext cx="1619250" cy="952500"/></a:xfrm>` +
+        `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr>${txbx}` +
+        `<wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:inline>`,
+    )}</w:body></w:document>`;
+    const [shape] = extractDocxShapes(xml).shapes;
+    expect(shape.attrs.text).toBe('红绿\n第二行');
+    expect(shape.attrs.textAlign).toBe('right');
+    expect(shape.attrs.textBold).toBe(true);
+    expect(shape.attrs.textColor).toBe('#ff0000');
+    expect(shape.attrs.textSize).toBe(20);
+    expect(shape.attrs.textRuns).toEqual([
+      expect.objectContaining({ text: '红', bold: true, color: '#ff0000', size: 20 }),
+      expect.objectContaining({
+        text: '绿\n',
+        italic: true,
+        strike: true,
+        color: '#00aa00',
+      }),
+      expect.objectContaining({ text: '第二行', underline: true }),
+    ]);
+  });
+
   it('形状文字不参与可见文本流（否则锚定永远不相等）', () => {
     const xml = `${DOC_HEAD}${drawingXml(inlineDrawing({ prst: 'rect', text: '形状文字' }))}</w:body></w:document>`;
     expect(extractDocxShapes(xml).blocks).toEqual([]);

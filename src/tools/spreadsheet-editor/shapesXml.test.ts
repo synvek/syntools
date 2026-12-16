@@ -141,6 +141,46 @@ describe('xdr:sp 结构', () => {
     });
   });
 
+  it('富文本多 run 样式写进多个 a:r 并可原样回读', async () => {
+    const original = shape({
+      text: '红绿',
+      textRuns: [
+        { text: '红', bold: true, color: '#ff0000', size: 20 },
+        { text: '绿', italic: true, color: '#00aa00', underline: true, strike: true },
+      ],
+      textAlign: 'right',
+    });
+    const xml = buildShapeElementXml(original, 2);
+    expect(xml.match(/<a:r>/g) ?? []).toHaveLength(2);
+    expect(xml).toContain('<a:t>红</a:t>');
+    expect(xml).toContain('<a:t>绿</a:t>');
+    expect(xml).toContain('sz="2000"');
+    expect(xml).toContain('strike="sngStrike"');
+    expect(xml).toContain('<a:srgbClr val="FF0000"/>');
+    expect(xml).toContain('<a:srgbClr val="00AA00"/>');
+    expect(xml).toContain('<a:pPr algn="r"/>');
+
+    const exported = await exportSnapshotToBytes(makeSnapshot({ syntoolsShapes: [original] }));
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) return;
+    const imported = await importXlsxToSnapshot(fileOf(exported.value, 'rich-shapes.xlsx'));
+    expect(imported.ok).toBe(true);
+    if (!imported.ok) return;
+    const [restored] = imported.value.syntoolsShapes ?? [];
+    expect(restored?.text).toBe('红绿');
+    expect(restored?.textAlign).toBe('right');
+    expect(restored?.textRuns).toEqual([
+      expect.objectContaining({ text: '红', bold: true, color: '#ff0000', size: 20 }),
+      expect.objectContaining({
+        text: '绿',
+        italic: true,
+        color: '#00aa00',
+        underline: true,
+        strike: true,
+      }),
+    ]);
+  });
+
   it('锚点偏移按 EMU 换算，且 ext 与 spPr 的 ext 一致', () => {
     const xml = buildShapeAnchorXml(shape(), 2);
     expect(xml.startsWith('<xdr:oneCellAnchor>')).toBe(true);
