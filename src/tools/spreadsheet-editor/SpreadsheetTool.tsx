@@ -1295,7 +1295,7 @@ export default function SpreadsheetTool() {
       {/* 工作表区域：图表以浮层形式贴在同一区域内，可拖动 / 缩放 / 改数据 */}
       <div
         ref={surfaceRef}
-        className="relative overflow-hidden rounded-lg border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900"
+        className="relative isolate overflow-hidden rounded-lg border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900"
         onPointerDownCapture={handleSurfacePointerDownCapture}
       >
         <div

@@ -292,6 +292,7 @@ export function SpreadsheetRibbon({
       moreLabel={t('common.more')}
       onCollapsedChange={onCollapsedChange}
       testId="sheet-ribbon"
+      className="z-30"
     />
   );
 }

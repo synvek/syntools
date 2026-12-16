@@ -140,6 +140,23 @@ test('spreadsheet: selecting a shape opens the contextual 形状格式 tab, not 
   const gallery = page.getByTestId('shape-change-menu');
   await expect(gallery).toBeVisible();
   await expect(changeShape).toHaveAttribute('aria-pressed', 'true');
+  // The gallery floats over the grid: shape / chart overlays must never paint above it
+  const stacking = await page.evaluate(() => {
+    const menu = document.querySelector('[data-testid="shape-change-menu"]') as HTMLElement | null;
+    const shapeEl = document.querySelector('[data-testid="sheet-shape"]') as HTMLElement | null;
+    if (!menu || !shapeEl) return null;
+    const a = menu.getBoundingClientRect();
+    const b = shapeEl.getBoundingClientRect();
+    const left = Math.max(a.left, b.left);
+    const right = Math.min(a.right, b.right);
+    const top = Math.max(a.top, b.top);
+    const bottom = Math.min(a.bottom, b.bottom);
+    if (right <= left || bottom <= top) return { overlap: false, topmost: 'none' };
+    const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+    return { overlap: true, insideMenu: Boolean(hit && menu.contains(hit)) };
+  });
+  expect(stacking?.overlap).toBe(true);
+  expect(stacking?.insideMenu).toBe(true);
   const beforePath = await shape.locator('svg path').getAttribute('d');
   await gallery.locator('[data-shape-preset="ellipse"]').click();
   await expect(gallery).toHaveCount(0);
