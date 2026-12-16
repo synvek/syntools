@@ -54,6 +54,12 @@ describe('chartStrings', () => {
       'chartAxisY',
       'chartDataLabels',
       'chartGridlines',
+      'chartType',
+      'chartDataGroup',
+      'chartTextGroup',
+      'chartAxisGroup',
+      'chartLabelsGroup',
+      'chartActionsGroup',
     ];
     for (const lng of LANGUAGES) {
       for (const key of required) {

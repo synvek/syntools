@@ -11,6 +11,7 @@ import {
 } from './commands';
 import { EMPTY_SHEET_FORMAT, type SheetFormatState } from './sheetFormat';
 import type { SheetShapeConfig } from './shapes';
+import type { ChartConfig, ChartData } from './charts';
 import type { RibbonGroup, RibbonItem, RibbonTab } from '@/core/components/ribbon/types';
 
 /**
@@ -128,6 +129,12 @@ function makeCtx(overrides: Partial<SheetRibbonContext> = {}): SheetRibbonContex
     removeShape: () => undefined,
     bringShapeFront: () => undefined,
     sendShapeBack: () => undefined,
+    selectedChart: null,
+    chartData: null,
+    updateChart: () => undefined,
+    pickChartRange: () => undefined,
+    removeChart: () => undefined,
+    exportChart: () => undefined,
     ...overrides,
   };
 }
@@ -574,5 +581,241 @@ describe('contextual shape format tab', () => {
     expect(bringShapeFront).toHaveBeenCalledTimes(1);
     expect(sendShapeBack).toHaveBeenCalledTimes(1);
     expect(removeShape).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('sheet contextual chart format tab', () => {
+  const chart = (overrides: Partial<ChartConfig> = {}): ChartConfig => ({
+    id: 'chart-1',
+    type: 'bar',
+    range: { startRow: 0, startColumn: 0, endRow: 2, endColumn: 1 },
+    x: 40,
+    y: 40,
+    width: 360,
+    height: 240,
+    ...overrides,
+  });
+
+  const data = (seriesCount = 2): ChartData => ({
+    categories: ['A', 'B'],
+    series: Array.from({ length: seriesCount }, (_, index) => ({
+      name: `S${index + 1}`,
+      data: [1, 2],
+    })),
+    rangeLabel: 'A1:B3',
+  });
+
+  const chartItems = (ctx: SheetRibbonContext): RibbonItem[] =>
+    allItems(buildSheetRibbonTabs(ctx).filter((tab) => tab.id === 'chart-format'));
+
+  const itemById = (items: RibbonItem[], id: string): RibbonItem => {
+    const item = items.find((entry) => entry.id === id);
+    if (!item) throw new Error(`${id} missing`);
+    return item;
+  };
+
+  it('is absent without a selection and appended after the seven base tabs when selected', () => {
+    expect(buildSheetRibbonTabs(makeCtx()).some((tab) => tab.id === 'chart-format')).toBe(false);
+
+    const tabs = buildSheetRibbonTabs(makeCtx({ selectedChart: chart(), chartData: data() }));
+    expect(tabs.map((tab) => tab.id)).toEqual([
+      'home',
+      'insert',
+      'layout',
+      'formulas',
+      'data',
+      'review',
+      'view',
+      'chart-format',
+    ]);
+    expect(tabs[tabs.length - 1]?.label).toBe('tools.sheet.chartSettings');
+    expect(tabs[tabs.length - 1]?.groups.map((group) => group.id)).toEqual([
+      'chart-type',
+      'chart-data',
+      'chart-text',
+      'chart-axis',
+      'chart-labels',
+      'chart-actions',
+    ]);
+  });
+
+  it('wires chart type, range, selection, title, legend, axes, labels and gridlines', () => {
+    const updateChart = vi.fn();
+    const pickChartRange = vi.fn();
+    const items = chartItems(
+      makeCtx({
+        selectedChart: chart({
+          title: '旧标题',
+          legend: 'right',
+          axisTitles: { x: '月份', y: '销量' },
+        }),
+        chartData: data(2),
+        updateChart,
+        pickChartRange,
+      }),
+    );
+
+    const type = itemById(items, 'type');
+    if (type.kind !== 'select') throw new Error('type must be a select');
+    expect(type.value).toBe('bar');
+    expect(type.options.map((option) => option.value)).toEqual([
+      'bar',
+      'line',
+      'area',
+      'pie',
+      'scatter',
+      'radar',
+      'combo',
+    ]);
+    type.onChange('line');
+    expect(updateChart).toHaveBeenLastCalledWith({ type: 'line' });
+
+    const range = itemById(items, 'range');
+    if (range.kind !== 'select') throw new Error('range must be a select');
+    expect(range.editable).toBe(true);
+    expect(range.value).toBe('A1:B3');
+    expect(range.fromDraft?.('nope')).toBe('A1:B3');
+    expect(range.fromDraft?.('b2:c4')).toBe('b2:c4');
+    range.onChange('b2:c4');
+    expect(updateChart).toHaveBeenLastCalledWith({
+      range: { startRow: 1, startColumn: 1, endRow: 3, endColumn: 2 },
+    });
+
+    const useSelection = itemById(items, 'use-selection');
+    if (useSelection.kind !== 'button') throw new Error('use-selection must be a button');
+    useSelection.onSelect();
+    expect(pickChartRange).toHaveBeenCalledTimes(1);
+
+    const title = itemById(items, 'title');
+    if (title.kind !== 'select') throw new Error('title must be a select');
+    expect(title.value).toBe('旧标题');
+    title.onChange('新标题');
+    expect(updateChart).toHaveBeenLastCalledWith({ title: '新标题' });
+    title.onChange('   ');
+    expect(updateChart).toHaveBeenLastCalledWith({ title: undefined });
+
+    const legend = itemById(items, 'legend');
+    if (legend.kind !== 'select') throw new Error('legend must be a select');
+    expect(legend.value).toBe('right');
+    expect(legend.options.map((option) => option.value)).toEqual([
+      'none',
+      'top',
+      'right',
+      'bottom',
+      'left',
+    ]);
+    legend.onChange('top');
+    expect(updateChart).toHaveBeenLastCalledWith({ legend: 'top' });
+
+    const axisX = itemById(items, 'axis-x');
+    if (axisX.kind !== 'select') throw new Error('axis-x must be a select');
+    expect(axisX.value).toBe('月份');
+    axisX.onChange('');
+    expect(updateChart).toHaveBeenLastCalledWith({ axisTitles: { y: '销量' } });
+
+    const onlyY = chartItems(
+      makeCtx({
+        selectedChart: chart({ axisTitles: { y: '销量' } }),
+        chartData: data(1),
+        updateChart,
+      }),
+    );
+    const axisY = itemById(onlyY, 'axis-y');
+    if (axisY.kind !== 'select') throw new Error('axis-y must be a select');
+    axisY.onChange('');
+    expect(updateChart).toHaveBeenLastCalledWith({ axisTitles: undefined });
+
+    const secondary = itemById(items, 'secondary');
+    if (secondary.kind !== 'toggle') throw new Error('secondary must be a toggle');
+    expect(secondary.active).toBe(false);
+    secondary.onSelect();
+    expect(updateChart).toHaveBeenLastCalledWith({ secondary: true });
+
+    const dataLabels = itemById(items, 'data-labels');
+    if (dataLabels.kind !== 'toggle') throw new Error('data-labels must be a toggle');
+    expect(dataLabels.active).toBe(false);
+    dataLabels.onSelect();
+    expect(updateChart).toHaveBeenLastCalledWith({ dataLabels: true });
+
+    const gridlines = itemById(items, 'gridlines');
+    if (gridlines.kind !== 'toggle') throw new Error('gridlines must be a toggle');
+    expect(gridlines.active).toBe(true);
+    gridlines.onSelect();
+    expect(updateChart).toHaveBeenLastCalledWith({ showGridlines: false });
+  });
+
+  it('reflects active formatting toggles and hides inapplicable options', () => {
+    const updateChart = vi.fn();
+    const active = chartItems(
+      makeCtx({
+        selectedChart: chart({
+          type: 'line',
+          secondary: true,
+          dataLabels: true,
+          showGridlines: false,
+        }),
+        chartData: data(2),
+        updateChart,
+      }),
+    );
+    const secondary = itemById(active, 'secondary');
+    if (secondary.kind !== 'toggle') throw new Error('secondary must be a toggle');
+    expect(secondary.active).toBe(true);
+    secondary.onSelect();
+    expect(updateChart).toHaveBeenLastCalledWith({ secondary: false });
+
+    const labels = itemById(active, 'data-labels');
+    if (labels.kind !== 'toggle') throw new Error('data-labels must be a toggle');
+    expect(labels.active).toBe(true);
+    labels.onSelect();
+    expect(updateChart).toHaveBeenLastCalledWith({ dataLabels: false });
+
+    const gridlines = itemById(active, 'gridlines');
+    if (gridlines.kind !== 'toggle') throw new Error('gridlines must be a toggle');
+    expect(gridlines.active).toBe(false);
+    gridlines.onSelect();
+    expect(updateChart).toHaveBeenLastCalledWith({ showGridlines: true });
+
+    // Pie charts have no axes and no gridlines toggle
+    const pie = chartItems(
+      makeCtx({ selectedChart: chart({ type: 'pie' }), chartData: data(2), updateChart }),
+    );
+    expect(pie.some((item) => item.id === 'gridlines')).toBe(false);
+    expect(pie.some((item) => item.id === 'axis-x')).toBe(false);
+    expect(pie.some((item) => item.id === 'secondary')).toBe(false);
+
+    // A single series cannot use a secondary axis; radar charts have no axis title inputs
+    const single = chartItems(
+      makeCtx({ selectedChart: chart({ type: 'bar' }), chartData: data(1), updateChart }),
+    );
+    expect(single.some((item) => item.id === 'axis-x')).toBe(true);
+    expect(single.some((item) => item.id === 'secondary')).toBe(false);
+    const radar = chartItems(
+      makeCtx({ selectedChart: chart({ type: 'radar' }), chartData: data(2), updateChart }),
+    );
+    expect(radar.some((item) => item.id === 'axis-x')).toBe(false);
+    expect(radar.some((item) => item.id === 'gridlines')).toBe(true);
+  });
+
+  it('wires export and remove actions', () => {
+    const exportChart = vi.fn();
+    const removeChart = vi.fn();
+    const items = chartItems(
+      makeCtx({
+        selectedChart: chart(),
+        chartData: data(),
+        exportChart,
+        removeChart,
+      }),
+    );
+    const exportPng = itemById(items, 'export-png');
+    if (exportPng.kind !== 'button') throw new Error('export-png must be a button');
+    exportPng.onSelect();
+    expect(exportChart).toHaveBeenCalledTimes(1);
+
+    const remove = itemById(items, 'remove');
+    if (remove.kind !== 'button') throw new Error('remove must be a button');
+    remove.onSelect();
+    expect(removeChart).toHaveBeenCalledTimes(1);
   });
 });

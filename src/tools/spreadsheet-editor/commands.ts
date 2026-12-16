@@ -2,12 +2,32 @@ import { createElement } from 'react';
 import { editorMenuItem, type EditorMenu } from '@/core/components/editorChrome';
 import { fontPreviewOptions } from '@/core/components/ribbon/ribbonPreviewOptions';
 import { ShapeMenu } from '@/core/components/shape/ShapeMenu';
-import type { RibbonMenuItem, RibbonTab } from '@/core/components/ribbon/types';
+import type {
+  RibbonGroup,
+  RibbonItem,
+  RibbonMenuItem,
+  RibbonTab,
+} from '@/core/components/ribbon/types';
 import {
   applyInlineRichTextStyle,
   getInlineRichTextSession,
   toggleInlineRichTextFlag,
 } from '@/core/richText/inlineSession';
+import {
+  CHART_LEGEND_LABEL_KEY,
+  CHART_LEGEND_POSITIONS,
+  CHART_TYPES,
+  CHART_TYPE_LABEL_KEY,
+  buildRangeLabel,
+  chartText,
+  parseRangeLabel,
+  supportsAxisTitles,
+  supportsSecondaryAxis,
+  type ChartConfig,
+  type ChartData,
+  type ChartLegendPosition,
+  type ChartType,
+} from './charts';
 import {
   DEFAULT_SHAPE_TEXT_ALIGN,
   DEFAULT_SHAPE_TEXT_SIZE,
@@ -186,6 +206,13 @@ export interface SheetRibbonContext extends SheetCommandContext {
   removeShape: () => void;
   bringShapeFront: () => void;
   sendShapeBack: () => void;
+  /** Selected floating chart: drives the contextual 图表设置 tab (absent when nothing is selected) */
+  selectedChart: ChartConfig | null;
+  chartData: ChartData | null;
+  updateChart: (patch: Partial<ChartConfig>) => void;
+  pickChartRange: () => void;
+  removeChart: () => void;
+  exportChart: () => void;
 }
 
 /** One command, described once and reused by the menu bar and the ribbon */
@@ -1281,6 +1308,225 @@ function shapeFormatTab(ctx: SheetRibbonContext, shape: SheetShapeConfig): Ribbo
 }
 
 /**
+ * Contextual 图表设置 tab: the chart overlay only renders the picture, so type / data / formatting /
+ * export / delete all live here — exactly like the 形状格式 tab for shapes.
+ */
+function chartFormatTab(ctx: SheetRibbonContext, chart: ChartConfig): RibbonTab {
+  const update = (patch: Partial<ChartConfig>) => ctx.updateChart(patch);
+  const rangeLabel = buildRangeLabel(chart.range);
+  const showAxes = supportsAxisTitles(chart.type);
+  const showSecondary =
+    supportsSecondaryAxis(chart.type) && (ctx.chartData?.series.length ?? 0) > 1;
+  /**
+   * 轴标题的写入：两个输入框共用一个 `axisTitles`，清空后要把整个字段去掉，
+   * 否则快照里会留下 `{ x: undefined }` 这种空壳（导出侧会当成"没有"，但比较起来很吵）。
+   */
+  const patchAxisTitles = (patch: { x?: string; y?: string }) => {
+    const next = { ...chart.axisTitles, ...patch };
+    const cleaned =
+      next.x || next.y
+        ? { ...(next.x ? { x: next.x } : {}), ...(next.y ? { y: next.y } : {}) }
+        : undefined;
+    update({ axisTitles: cleaned });
+  };
+  const axisSelect = (axis: 'x' | 'y', labelKey: string) => {
+    const axisLabel = ctx.t(labelKey);
+    return {
+      kind: 'select' as const,
+      id: `axis-${axis}`,
+      label: axisLabel,
+      value: chart.axisTitles?.[axis] ?? '',
+      width: 'sm' as const,
+      editable: true,
+      display: axisLabel,
+      options: [],
+      onChange: (value: string) =>
+        patchAxisTitles(axis === 'x' ? { x: chartText(value) } : { y: chartText(value) }),
+    };
+  };
+  const secondaryItem = {
+    kind: 'toggle' as const,
+    id: 'secondary',
+    label: ctx.t('tools.sheet.chartSecondary'),
+    hint: ctx.t('tools.sheet.chartSecondaryHint'),
+    icon: 'chart',
+    size: 'small' as const,
+    active: chart.secondary === true,
+    onSelect: () => update({ secondary: chart.secondary !== true }),
+  };
+
+  const groups: RibbonGroup[] = [
+    {
+      id: 'chart-type',
+      label: ctx.t('tools.sheet.chartType'),
+      priority: 9,
+      items: [],
+      rows: [
+        [
+          {
+            kind: 'select',
+            id: 'type',
+            label: ctx.t('tools.sheet.chartType'),
+            value: chart.type,
+            width: 'sm',
+            options: CHART_TYPES.map((type) => ({
+              value: type,
+              label: ctx.t(`tools.sheet.${CHART_TYPE_LABEL_KEY[type]}`),
+            })),
+            onChange: (value) => update({ type: value as ChartType }),
+          },
+        ],
+      ],
+    },
+    {
+      id: 'chart-data',
+      label: ctx.t('tools.sheet.chartDataGroup'),
+      priority: 8,
+      items: [],
+      rows: [
+        [
+          {
+            kind: 'select',
+            id: 'range',
+            label: ctx.t('tools.sheet.chartRange'),
+            value: rangeLabel,
+            width: 'md',
+            editable: true,
+            display: rangeLabel,
+            options: [],
+            fromDraft: (draft) => (parseRangeLabel(draft) ? draft : rangeLabel),
+            onChange: (value) => {
+              const parsed = parseRangeLabel(value);
+              if (parsed) update({ range: parsed });
+            },
+          },
+          {
+            kind: 'button',
+            id: 'use-selection',
+            label: ctx.t('tools.sheet.chartUseSelection'),
+            icon: 'grid',
+            size: 'small',
+            onSelect: () => ctx.pickChartRange(),
+          },
+        ],
+      ],
+    },
+    {
+      id: 'chart-text',
+      label: ctx.t('tools.sheet.chartTextGroup'),
+      priority: 7,
+      items: [],
+      rows: [
+        [
+          {
+            kind: 'select',
+            id: 'title',
+            label: ctx.t('tools.sheet.chartTitleLabel'),
+            value: chart.title ?? '',
+            width: 'md',
+            editable: true,
+            display: ctx.t('tools.sheet.chartTitlePlaceholder'),
+            options: [],
+            onChange: (value) => update({ title: chartText(value) }),
+          },
+        ],
+        [
+          {
+            kind: 'select',
+            id: 'legend',
+            label: ctx.t('tools.sheet.chartLegendLabel'),
+            value: chart.legend ?? 'bottom',
+            width: 'sm',
+            options: CHART_LEGEND_POSITIONS.map((position) => ({
+              value: position,
+              label: ctx.t(`tools.sheet.${CHART_LEGEND_LABEL_KEY[position]}`),
+            })),
+            onChange: (value) => update({ legend: value as ChartLegendPosition }),
+          },
+        ],
+      ],
+    },
+  ];
+
+  if (showAxes || showSecondary) {
+    const rows: RibbonItem[][] = [];
+    if (showAxes) {
+      rows.push([
+        axisSelect('x', 'tools.sheet.chartAxisX'),
+        axisSelect('y', 'tools.sheet.chartAxisY'),
+      ]);
+    }
+    if (showSecondary) rows.push([secondaryItem]);
+    groups.push({
+      id: 'chart-axis',
+      label: ctx.t('tools.sheet.chartAxisGroup'),
+      priority: 6,
+      items: [],
+      rows,
+    });
+  }
+
+  groups.push(
+    {
+      id: 'chart-labels',
+      label: ctx.t('tools.sheet.chartLabelsGroup'),
+      priority: 5,
+      items: [
+        {
+          kind: 'toggle',
+          id: 'data-labels',
+          label: ctx.t('tools.sheet.chartDataLabels'),
+          size: 'large',
+          active: chart.dataLabels === true,
+          onSelect: () => update({ dataLabels: chart.dataLabels !== true }),
+        },
+        ...(chart.type !== 'pie'
+          ? [
+              {
+                kind: 'toggle' as const,
+                id: 'gridlines',
+                label: ctx.t('tools.sheet.chartGridlines'),
+                size: 'large' as const,
+                active: chart.showGridlines !== false,
+                onSelect: () => update({ showGridlines: chart.showGridlines === false }),
+              },
+            ]
+          : []),
+      ],
+    },
+    {
+      id: 'chart-actions',
+      label: ctx.t('tools.sheet.chartActionsGroup'),
+      priority: 4,
+      items: [
+        {
+          kind: 'button',
+          id: 'export-png',
+          label: ctx.t('tools.sheet.chartExportPng'),
+          icon: 'download',
+          size: 'large',
+          onSelect: () => ctx.exportChart(),
+        },
+        {
+          kind: 'button',
+          id: 'remove',
+          label: ctx.t('tools.sheet.chartRemove'),
+          icon: 'trash',
+          size: 'large',
+          onSelect: () => ctx.removeChart(),
+        },
+      ],
+    },
+  );
+
+  return {
+    id: 'chart-format',
+    label: ctx.t('tools.sheet.chartSettings'),
+    groups,
+  };
+}
+
+/**
  * The seven Excel tabs. Group ids are stable so `data-testid="ribbon-<group>-<item>"` selectors and
  * the low-priority groups of the overflow logic stay predictable.
  */
@@ -1799,5 +2045,6 @@ export function buildSheetRibbonTabs(ctx: SheetRibbonContext): RibbonTab[] {
     },
   ];
   if (ctx.selectedShape) tabs.push(shapeFormatTab(ctx, ctx.selectedShape));
+  else if (ctx.selectedChart) tabs.push(chartFormatTab(ctx, ctx.selectedChart));
   return tabs;
 }

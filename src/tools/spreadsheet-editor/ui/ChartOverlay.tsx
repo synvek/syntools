@@ -1,26 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Icon } from '@/core/components/Icon';
-import {
-  CHART_LEGEND_LABEL_KEY,
-  CHART_LEGEND_POSITIONS,
-  CHART_TYPES,
-  CHART_TYPE_LABEL_KEY,
-  buildChartOption,
-  buildRangeLabel,
-  chartText,
-  parseRangeLabel,
-  supportsAxisTitles,
-  supportsSecondaryAxis,
-  type ChartConfig,
-  type ChartData,
-  type ChartLegendPosition,
-  type ChartType,
-} from '../charts';
+import { buildChartOption, buildRangeLabel, type ChartConfig, type ChartData } from '../charts';
 import { createChartRenderer, type ChartRenderer } from '../chartRender';
 
-const TYPES: ChartType[] = CHART_TYPES;
-const TYPE_LABEL_KEY: Record<ChartType, string> = CHART_TYPE_LABEL_KEY;
 const MIN_WIDTH = 260;
 const MIN_HEIGHT = 200;
 
@@ -32,9 +14,8 @@ export interface ChartOverlayProps {
   bounds: { width: number; height: number };
   onSelect: () => void;
   onChange: (patch: Partial<ChartConfig>) => void;
-  /** Update the data range from the current sheet selection */
-  onPickRange: () => void;
-  onClose: () => void;
+  /** Hands the PNG exporter to the sheet so the contextual 图表设置 tab can trigger it */
+  registerExporter?: (id: string, exporter: (() => void) | null) => void;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -42,8 +23,8 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 /**
- * Floating chart on the sheet: sits above the sheet canvas and can be dragged, resized, and have its
- * data range and type changed.
+ * Floating chart on the sheet: renders only the chart and can be dragged / resized like a shape.
+ * Type, data range, formatting, export and delete all live in the contextual 图表设置 ribbon tab.
  *
  * Dragging / resizing listens for pointer events on window (rather than setPointerCapture +
  * onPointerMove): pointer capture fails or drops events in some environments (automation, certain
@@ -56,26 +37,19 @@ export function ChartOverlay({
   bounds,
   onSelect,
   onChange,
-  onPickRange,
-  onClose,
+  registerExporter,
 }: ChartOverlayProps) {
   const { t } = useTranslation();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const instanceRef = useRef<ChartRenderer | null>(null);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [rangeText, setRangeText] = useState(() => buildRangeLabel(config.range));
-  /** P1-8 的格式化面板：与工具栏分开，避免把 7 个类型按钮挤到看不见 */
-  const [settingsOpen, setSettingsOpen] = useState(false);
 
   // Read the latest values inside gesture callbacks (avoids stale closures)
   const latest = useRef({ config, bounds, onChange });
   latest.current = { config, bounds, onChange };
-
-  // Sync the input when the range changes from outside (e.g. "use selection")
-  useEffect(() => {
-    setRangeText(buildRangeLabel(config.range));
-  }, [config.range]);
+  const registerRef = useRef(registerExporter);
+  registerRef.current = registerExporter;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -132,6 +106,22 @@ export function ChartOverlay({
     config.showGridlines,
   ]);
 
+  /** Export lives on the ribbon, which triggers the renderer registered by this overlay */
+  useEffect(() => {
+    if (!ready) return;
+    const exportPng = () => {
+      const instance = instanceRef.current;
+      if (!instance) return;
+      const url = instance.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#ffffff' });
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `chart-${buildRangeLabel(latest.current.config.range).replace(/[^\w-]+/g, '_')}.png`;
+      anchor.click();
+    };
+    registerRef.current?.(config.id, exportPng);
+    return () => registerRef.current?.(config.id, null);
+  }, [ready, config.id]);
+
   /**
    * Attach pointermove / pointerup to window for the duration of a gesture.
    * Movement is computed from "geometry at gesture start + accumulated delta", so per-frame reads of
@@ -161,8 +151,6 @@ export function ChartOverlay({
   };
 
   const startDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    // Buttons and inputs in the header keep working normally
-    if ((event.target as HTMLElement).closest('button, input')) return;
     beginGesture(event, (total, start) => {
       const area = latest.current.bounds;
       // The sheet area is a fixed-height overflow-hidden container, so keep the whole chart inside
@@ -188,38 +176,6 @@ export function ChartOverlay({
     });
   };
 
-  const commitRange = () => {
-    const parsed = parseRangeLabel(rangeText);
-    if (!parsed) {
-      setRangeText(buildRangeLabel(config.range));
-      return;
-    }
-    onChange({ range: parsed });
-  };
-
-  /**
-   * 轴标题的写入：两个输入框共用一个 `axisTitles`，清空后要把整个字段去掉，
-   * 否则快照里会留下 `{ x: undefined }` 这种空壳（导出侧会当成"没有"，但比较起来很吵）。
-   */
-  const patchAxisTitles = (patch: { x?: string; y?: string }) => {
-    const next = { ...config.axisTitles, ...patch };
-    const cleaned =
-      next.x || next.y
-        ? { ...(next.x ? { x: next.x } : {}), ...(next.y ? { y: next.y } : {}) }
-        : undefined;
-    onChange({ axisTitles: cleaned });
-  };
-
-  const exportPng = () => {
-    const instance = instanceRef.current;
-    if (!instance) return;
-    const url = instance.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#ffffff' });
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `chart-${buildRangeLabel(config.range).replace(/[^\w-]+/g, '_')}.png`;
-    anchor.click();
-  };
-
   return (
     <section
       data-testid="sheet-chart-overlay"
@@ -229,7 +185,7 @@ export function ChartOverlay({
         onSelect();
       }}
       // z-50: Univer render layers bring their own z-index, so the overlay must sit above them to stay interactive
-      className={`absolute z-50 flex flex-col overflow-hidden rounded-lg border bg-white shadow-lg dark:bg-gray-900 ${
+      className={`absolute z-50 overflow-hidden rounded-lg border bg-white shadow-lg dark:bg-gray-900 ${
         selected
           ? 'border-blue-500 ring-2 ring-blue-500/40'
           : 'border-gray-300 dark:border-gray-600'
@@ -237,201 +193,17 @@ export function ChartOverlay({
       style={{ left: config.x, top: config.y, width: config.width, height: config.height }}
     >
       <div
+        ref={hostRef}
+        data-testid="sheet-chart-canvas"
         onPointerDown={startDrag}
         title={t('tools.sheet.chartDragHint')}
-        className="flex cursor-move flex-wrap items-center gap-1 border-b border-gray-200 bg-gray-50 px-1.5 py-1 dark:border-gray-700 dark:bg-gray-800"
-      >
-        <span aria-hidden="true" className="px-0.5 text-gray-400">
-          ⠿
-        </span>
-        <input
-          type="text"
-          aria-label={t('tools.sheet.chartRange')}
-          value={rangeText}
-          onChange={(event) => setRangeText(event.target.value)}
-          onBlur={commitRange}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              commitRange();
-            }
-          }}
-          className="w-20 rounded border border-gray-300 bg-white px-1 py-0.5 text-xs text-gray-700 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200"
-        />
-        <button
-          type="button"
-          title={t('tools.sheet.chartUseSelection')}
-          aria-label={t('tools.sheet.chartUseSelection')}
-          onClick={onPickRange}
-          className="flex h-6 w-6 items-center justify-center rounded text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-700"
-        >
-          <Icon name="grid" className="h-3.5 w-3.5" />
-        </button>
-
-        <div className="ml-auto flex items-center gap-1">
-          {TYPES.map((item) => (
-            <button
-              key={item}
-              type="button"
-              aria-pressed={config.type === item}
-              title={t(`tools.sheet.${TYPE_LABEL_KEY[item]}`)}
-              onClick={() => onChange({ type: item })}
-              className={`h-6 rounded px-1.5 text-[11px] transition-colors ${
-                config.type === item
-                  ? 'bg-blue-600 text-white'
-                  : 'text-gray-600 hover:bg-gray-200 dark:text-gray-300 dark:hover:bg-gray-700'
-              }`}
-            >
-              {t(`tools.sheet.${TYPE_LABEL_KEY[item]}`)}
-            </button>
-          ))}
-          {/* 次坐标轴只对柱/线/面积/组合有意义，且至少两个系列才有"主 + 次"可言 */}
-          {supportsSecondaryAxis(config.type) && (data?.series.length ?? 0) > 1 ? (
-            <button
-              type="button"
-              aria-pressed={config.secondary === true}
-              title={t('tools.sheet.chartSecondaryHint')}
-              onClick={() => onChange({ secondary: config.secondary !== true })}
-              className={`h-6 rounded border px-1.5 text-[11px] transition-colors ${
-                config.secondary
-                  ? 'border-blue-600 bg-blue-600 text-white'
-                  : 'border-gray-300 text-gray-600 hover:bg-gray-200 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700'
-              }`}
-            >
-              {t('tools.sheet.chartSecondary')}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            aria-pressed={settingsOpen}
-            title={t('tools.sheet.chartSettings')}
-            aria-label={t('tools.sheet.chartSettings')}
-            onClick={() => setSettingsOpen((open) => !open)}
-            className={`flex h-6 w-6 items-center justify-center rounded ${
-              settingsOpen
-                ? 'bg-blue-600 text-white'
-                : 'text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-700'
-            }`}
-          >
-            <span aria-hidden="true" className="text-xs leading-none">
-              ⚙
-            </span>
-          </button>
-          <button
-            type="button"
-            title={t('tools.sheet.chartExportPng')}
-            aria-label={t('tools.sheet.chartExportPng')}
-            onClick={exportPng}
-            className="flex h-6 w-6 items-center justify-center rounded text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-700"
-          >
-            <Icon name="download" className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            title={t('tools.sheet.chartRemove')}
-            aria-label={t('tools.sheet.chartRemove')}
-            onClick={onClose}
-            className="flex h-6 w-6 items-center justify-center rounded text-red-600 hover:bg-gray-200 dark:hover:bg-gray-700"
-          >
-            <Icon name="close" className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </div>
-
-      {/* 图表设置（P1-8）：标题 / 图例位置 / 轴标题 / 数据标签 / 网格线 */}
-      {settingsOpen ? (
-        <div
-          data-testid="sheet-chart-settings"
-          className="absolute right-1.5 top-9 z-10 w-56 space-y-1.5 rounded-md border border-gray-300 bg-white p-2 text-[11px] text-gray-700 shadow-xl dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200"
-        >
-          <label className="block">
-            <span className="block text-gray-500 dark:text-gray-400">
-              {t('tools.sheet.chartTitleLabel')}
-            </span>
-            <input
-              type="text"
-              aria-label={t('tools.sheet.chartTitleLabel')}
-              value={config.title ?? ''}
-              placeholder={t('tools.sheet.chartTitlePlaceholder')}
-              onChange={(event) => onChange({ title: chartText(event.target.value) })}
-              className="mt-0.5 w-full rounded border border-gray-300 bg-white px-1 py-0.5 dark:border-gray-600 dark:bg-gray-900"
-            />
-          </label>
-          <label className="flex items-center justify-between gap-1">
-            <span className="text-gray-500 dark:text-gray-400">
-              {t('tools.sheet.chartLegendLabel')}
-            </span>
-            <select
-              aria-label={t('tools.sheet.chartLegendLabel')}
-              value={config.legend ?? 'bottom'}
-              onChange={(event) => onChange({ legend: event.target.value as ChartLegendPosition })}
-              className="rounded border border-gray-300 bg-white px-1 py-0.5 dark:border-gray-600 dark:bg-gray-900"
-            >
-              {CHART_LEGEND_POSITIONS.map((position) => (
-                <option key={position} value={position}>
-                  {t(`tools.sheet.${CHART_LEGEND_LABEL_KEY[position]}`)}
-                </option>
-              ))}
-            </select>
-          </label>
-          {/* 饼图没有轴，雷达图的"轴"是各指标名：两者都不给轴标题输入（导出侧同样不写） */}
-          {supportsAxisTitles(config.type) ? (
-            <>
-              <label className="block">
-                <span className="block text-gray-500 dark:text-gray-400">
-                  {t('tools.sheet.chartAxisX')}
-                </span>
-                <input
-                  type="text"
-                  aria-label={t('tools.sheet.chartAxisX')}
-                  value={config.axisTitles?.x ?? ''}
-                  onChange={(event) => patchAxisTitles({ x: chartText(event.target.value) })}
-                  className="mt-0.5 w-full rounded border border-gray-300 bg-white px-1 py-0.5 dark:border-gray-600 dark:bg-gray-900"
-                />
-              </label>
-              <label className="block">
-                <span className="block text-gray-500 dark:text-gray-400">
-                  {t('tools.sheet.chartAxisY')}
-                </span>
-                <input
-                  type="text"
-                  aria-label={t('tools.sheet.chartAxisY')}
-                  value={config.axisTitles?.y ?? ''}
-                  onChange={(event) => patchAxisTitles({ y: chartText(event.target.value) })}
-                  className="mt-0.5 w-full rounded border border-gray-300 bg-white px-1 py-0.5 dark:border-gray-600 dark:bg-gray-900"
-                />
-              </label>
-            </>
-          ) : null}
-          <label className="flex items-center gap-1.5">
-            <input
-              type="checkbox"
-              checked={config.dataLabels === true}
-              onChange={(event) => onChange({ dataLabels: event.target.checked })}
-            />
-            <span>{t('tools.sheet.chartDataLabels')}</span>
-          </label>
-          {config.type !== 'pie' ? (
-            <label className="flex items-center gap-1.5">
-              <input
-                type="checkbox"
-                checked={config.showGridlines !== false}
-                onChange={(event) => onChange({ showGridlines: event.target.checked })}
-              />
-              <span>{t('tools.sheet.chartGridlines')}</span>
-            </label>
-          ) : null}
-        </div>
+        className="h-full w-full cursor-move"
+      />
+      {!data || failed ? (
+        <p className="pointer-events-none absolute inset-0 flex items-center justify-center px-3 text-center text-xs text-amber-600 dark:text-amber-400">
+          {t('tools.sheet.chartEmpty')}
+        </p>
       ) : null}
-
-      <div className="relative min-h-0 flex-1">
-        <div ref={hostRef} data-testid="sheet-chart-canvas" className="h-full w-full" />
-        {!data || failed ? (
-          <p className="absolute inset-0 flex items-center justify-center px-3 text-center text-xs text-amber-600 dark:text-amber-400">
-            {t('tools.sheet.chartEmpty')}
-          </p>
-        ) : null}
-      </div>
 
       {/* Resize handle: bottom-right corner */}
       <div

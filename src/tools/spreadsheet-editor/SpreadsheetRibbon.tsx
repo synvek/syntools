@@ -18,8 +18,10 @@ import {
   type SheetRibbonHost,
 } from './commands';
 import type { SheetShapeConfig } from './shapes';
+import type { ChartConfig, ChartData } from './charts';
 
 const NOOP = () => undefined;
+const CONTEXTUAL_TAB_IDS = new Set(['shape-format', 'chart-format']);
 
 /** Everything the ribbon needs except the two pieces of live state it owns (`host` / `format`) */
 export type RibbonBaseContext = Omit<SheetCommandContext, 'host' | 'format'>;
@@ -39,6 +41,13 @@ export interface SpreadsheetRibbonProps {
   onRemoveShape?: () => void;
   onBringShapeFront?: () => void;
   onSendShapeBack?: () => void;
+  /** Selected floating chart + its actions: drives the contextual 图表设置 tab */
+  selectedChart?: ChartConfig | null;
+  chartData?: ChartData | null;
+  onUpdateChart?: (patch: Partial<ChartConfig>) => void;
+  onPickChartRange?: () => void;
+  onRemoveChart?: () => void;
+  onExportChart?: () => void;
   /** Feeds the viewport height calculation: the ribbon changes the space above the canvas */
   onCollapsedChange?: (collapsed: boolean) => void;
 }
@@ -60,6 +69,12 @@ export function SpreadsheetRibbon({
   onRemoveShape,
   onBringShapeFront,
   onSendShapeBack,
+  selectedChart = null,
+  chartData = null,
+  onUpdateChart,
+  onPickChartRange,
+  onRemoveChart,
+  onExportChart,
   onCollapsedChange,
 }: SpreadsheetRibbonProps) {
   const [format, setFormat] = useState<SheetFormatState | null>(null);
@@ -75,6 +90,7 @@ export function SpreadsheetRibbon({
   const [activeTabId, setActiveTabId] = useState<string | undefined>(undefined);
   const lastBaseTabRef = useRef('home');
   const shapeSelected = Boolean(selectedShape);
+  const chartSelected = Boolean(selectedChart);
   /** “更改形状” gallery of the contextual shape tab */
   const [shapeChangeOpen, setShapeChangeOpen] = useState(false);
   const toggleShapeChange = useCallback(() => setShapeChangeOpen((value) => !value), []);
@@ -172,15 +188,16 @@ export function SpreadsheetRibbon({
 
   const handleActiveTabChange = useCallback((tabId: string): void => {
     setActiveTabId(tabId);
-    if (tabId !== 'shape-format') lastBaseTabRef.current = tabId;
+    if (!CONTEXTUAL_TAB_IDS.has(tabId)) lastBaseTabRef.current = tabId;
   }, []);
 
   useEffect(() => {
     setActiveTabId((current) => {
       if (shapeSelected) return 'shape-format';
-      return current === 'shape-format' ? lastBaseTabRef.current : current;
+      if (chartSelected) return 'chart-format';
+      return CONTEXTUAL_TAB_IDS.has(current ?? '') ? lastBaseTabRef.current : current;
     });
-  }, [shapeSelected]);
+  }, [shapeSelected, chartSelected]);
 
   const fullCtx = useMemo<SheetRibbonContext>(
     () => ({
@@ -202,6 +219,12 @@ export function SpreadsheetRibbon({
       removeShape: onRemoveShape ?? NOOP,
       bringShapeFront: onBringShapeFront ?? NOOP,
       sendShapeBack: onSendShapeBack ?? NOOP,
+      selectedChart,
+      chartData,
+      updateChart: onUpdateChart ?? NOOP,
+      pickChartRange: onPickChartRange ?? NOOP,
+      removeChart: onRemoveChart ?? NOOP,
+      exportChart: onExportChart ?? NOOP,
     }),
     [
       ctx,
@@ -220,6 +243,12 @@ export function SpreadsheetRibbon({
       onRemoveShape,
       onBringShapeFront,
       onSendShapeBack,
+      selectedChart,
+      chartData,
+      onUpdateChart,
+      onPickChartRange,
+      onRemoveChart,
+      onExportChart,
     ],
   );
   const tabs = useMemo(() => {

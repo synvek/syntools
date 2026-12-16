@@ -346,6 +346,62 @@ test('spreadsheet: imported charts do not show the old import notice', async ({ 
   await expect(page.getByText(/已导入.*图表/)).toHaveCount(0);
 });
 
+test('spreadsheet: chart settings live in the contextual 图表设置 tab', async ({ page }) => {
+  await page.goto('/tools/spreadsheet-editor?template=sales');
+  await expect(page.locator('canvas').first()).toBeVisible();
+  await page.waitForTimeout(1500);
+  await page.getByTestId('sheet-tabs').getByRole('tab', { name: 'Summary' }).click();
+  await page.waitForTimeout(500);
+
+  const chart = page.getByTestId('sheet-chart-overlay');
+  await expect(chart).toHaveCount(1);
+  const before = await chart.boundingBox();
+  if (!before) throw new Error('chart is not laid out');
+  await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(before.x + before.width / 2 + 40, before.y + before.height / 2 + 30, {
+    steps: 6,
+  });
+  await page.mouse.up();
+  const after = await chart.boundingBox();
+  expect(Math.round(after!.x - before.x)).toBe(40);
+  expect(Math.round(after!.y - before.y)).toBe(30);
+
+  await expect(page.getByRole('tab', { name: '图表设置', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  // The overlay renders only the chart: no buttons / inputs / settings popover anymore
+  await expect(chart.locator('button')).toHaveCount(0);
+  await expect(chart.locator('input')).toHaveCount(0);
+  await expect(page.getByTestId('sheet-chart-settings')).toHaveCount(0);
+
+  const title = page.getByTestId('ribbon-chart-text-title').locator('input');
+  await title.fill('销售趋势');
+  await title.press('Enter');
+  await expect(title).toHaveValue('销售趋势');
+
+  const legend = page.getByTestId('ribbon-chart-text-legend').getByRole('combobox');
+  await legend.click();
+  await page.getByRole('option', { name: '顶部' }).click();
+  await expect(legend).toContainText('顶部');
+
+  const gridlines = page.getByTestId('ribbon-chart-labels-gridlines');
+  await expect(gridlines).toHaveAttribute('aria-pressed', 'true');
+  await gridlines.click();
+  await expect(gridlines).toHaveAttribute('aria-pressed', 'false');
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByTestId('ribbon-chart-actions-export-png').click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^chart-.*\.png$/);
+
+  await page.getByTestId('ribbon-chart-actions-remove').click();
+  await expect(chart).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: '图表设置', exact: true })).toHaveCount(0);
+});
+
 test('spreadsheet: shapes export as native xdr:sp anchors', async ({ page }) => {
   await openEditor(page);
   await insertShape(page, 'ellipse');

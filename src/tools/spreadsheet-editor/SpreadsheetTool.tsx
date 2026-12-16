@@ -682,6 +682,22 @@ export default function SpreadsheetTool() {
     () => visibleShapes.find((shape) => shape.id === selectedShapeId) ?? null,
     [visibleShapes, selectedShapeId],
   );
+  /** Selected chart + its rendered data: drives the contextual 图表设置 ribbon tab */
+  const selectedChart = useMemo(
+    () => visibleCharts.find((item) => item.id === selectedChartId) ?? null,
+    [visibleCharts, selectedChartId],
+  );
+  const selectedChartData = selectedChartId ? (chartDataMap[selectedChartId] ?? null) : null;
+  /** PNG exporters registered by the mounted ChartOverlay instances (keyed by chart id) */
+  const chartExportersRef = useRef(new Map<string, () => void>());
+  const registerChartExporter = useCallback((id: string, exporter: (() => void) | null) => {
+    if (exporter) chartExportersRef.current.set(id, exporter);
+    else chartExportersRef.current.delete(id);
+  }, []);
+  const handleExportChart = useCallback(() => {
+    if (!selectedChartId) return;
+    chartExportersRef.current.get(selectedChartId)?.();
+  }, [selectedChartId]);
 
   /** Pictures visible on the active sheet, painted in z order (below the shapes) */
   const visibleImages = useMemo(
@@ -1217,6 +1233,18 @@ export default function SpreadsheetTool() {
         onSendShapeBack={() => {
           if (selectedShapeId) reorderShape(selectedShapeId, 'back');
         }}
+        selectedChart={selectedChart}
+        chartData={selectedChartData}
+        onUpdateChart={(patch) => {
+          if (selectedChartId) updateChart(selectedChartId, patch);
+        }}
+        onPickChartRange={() => {
+          if (selectedChartId) pickRangeForChart(selectedChartId);
+        }}
+        onRemoveChart={() => {
+          if (selectedChartId) removeChart(selectedChartId);
+        }}
+        onExportChart={handleExportChart}
         onCollapsedChange={setRibbonCollapsed}
         headerRight={
           <SheetHeaderStrip
@@ -1290,9 +1318,9 @@ export default function SpreadsheetTool() {
         />
       ) : null}
 
-      {/* 形状属性在 Ribbon 的上下文「形状格式」选项卡里编辑，工作表上不再插入额外工具条 */}
+      {/* 形状属性 / 图表设置在 Ribbon 的上下文选项卡里编辑，工作表上不再插入额外工具条 */}
 
-      {/* 工作表区域：图表以浮层形式贴在同一区域内，可拖动 / 缩放 / 改数据 */}
+      {/* 工作表区域：图表以浮层形式贴在同一区域内，可拖动 / 缩放；设置项在 Ribbon 的图表设置里 */}
       <div
         ref={surfaceRef}
         className="relative isolate overflow-hidden rounded-lg border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900"
@@ -1362,8 +1390,7 @@ export default function SpreadsheetTool() {
                 bounds={chartBounds}
                 onSelect={() => handleSelectChart(config.id)}
                 onChange={(patch) => updateChart(config.id, patch)}
-                onPickRange={() => pickRangeForChart(config.id)}
-                onClose={() => removeChart(config.id)}
+                registerExporter={registerChartExporter}
               />
             ))}
           </>
