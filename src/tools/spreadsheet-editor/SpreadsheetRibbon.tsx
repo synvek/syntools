@@ -75,6 +75,13 @@ export function SpreadsheetRibbon({
   const [activeTabId, setActiveTabId] = useState<string | undefined>(undefined);
   const lastBaseTabRef = useRef('home');
   const shapeSelected = Boolean(selectedShape);
+  /** “更改形状” gallery of the contextual shape tab */
+  const [shapeChangeOpen, setShapeChangeOpen] = useState(false);
+  const toggleShapeChange = useCallback(() => setShapeChangeOpen((value) => !value), []);
+  const selectedShapeId = selectedShape?.id ?? null;
+  useEffect(() => {
+    setShapeChangeOpen(false);
+  }, [selectedShapeId]);
   const sessionVersion = useInlineRichTextSessionVersion();
   void sessionVersion;
 
@@ -190,6 +197,8 @@ export function SpreadsheetRibbon({
       setBorderColor,
       selectedShape,
       updateShape: onUpdateShape ?? NOOP,
+      shapeChangeOpen,
+      toggleShapeChange,
       removeShape: onRemoveShape ?? NOOP,
       bringShapeFront: onBringShapeFront ?? NOOP,
       sendShapeBack: onSendShapeBack ?? NOOP,
@@ -206,6 +215,8 @@ export function SpreadsheetRibbon({
       borderColor,
       selectedShape,
       onUpdateShape,
+      shapeChangeOpen,
+      toggleShapeChange,
       onRemoveShape,
       onBringShapeFront,
       onSendShapeBack,

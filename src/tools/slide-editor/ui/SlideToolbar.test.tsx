@@ -70,7 +70,7 @@ describe('SlideToolbar contextual shape tab', () => {
 
     act(() => useSlideStore.getState().select([shape.id]));
     expect(tab('形状格式')).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByTestId('ribbon-shape-change-shape-prst')).toBeInTheDocument();
+    expect(screen.getByTestId('ribbon-shape-change-change-shape')).toBeInTheDocument();
     expect(screen.getByTestId('ribbon-shape-style-stroke-width')).toBeInTheDocument();
     expect(screen.getByTestId('ribbon-shape-text-bold')).toBeInTheDocument();
 
@@ -104,13 +104,13 @@ describe('SlideToolbar contextual shape tab', () => {
     act(() => useSlideStore.getState().select([shape.id]));
     expect(screen.getByRole('tab', { name: '形状格式' })).toHaveAttribute('aria-selected', 'true');
 
-    // 更改形状 → 椭圆
-    const presetBox = within(screen.getByTestId('ribbon-shape-change-shape-prst')).getByRole(
-      'combobox',
-    );
-    fireEvent.click(presetBox);
-    fireEvent.click(screen.getByRole('option', { name: '椭圆' }));
+    // 更改形状 → 椭圆（与文字处理器一致的形状库网格）
+    fireEvent.click(screen.getByTestId('ribbon-shape-change-change-shape'));
+    const gallery = screen.getByTestId('shape-change-menu');
+    expect(gallery).toBeInTheDocument();
+    fireEvent.click(gallery.querySelector('[data-shape-preset="ellipse"]') as HTMLElement);
     expect(currentShape(shape.id).geom.prst).toBe('ellipse');
+    expect(screen.queryByTestId('shape-change-menu')).toBeNull();
 
     // 线宽 4 / 透明度 50% / 阴影
     const strokeWidthBox = within(screen.getByTestId('ribbon-shape-style-stroke-width')).getByRole(

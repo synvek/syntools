@@ -123,6 +123,8 @@ function makeCtx(overrides: Partial<SheetRibbonContext> = {}): SheetRibbonContex
     setBorderColor: () => undefined,
     selectedShape: null,
     updateShape: () => undefined,
+    shapeChangeOpen: false,
+    toggleShapeChange: () => undefined,
     removeShape: () => undefined,
     bringShapeFront: () => undefined,
     sendShapeBack: () => undefined,
@@ -422,26 +424,34 @@ describe('contextual shape format tab', () => {
     ]);
     expect(tabs[tabs.length - 1]?.label).toBe('tools.sheet.shapeFormat');
     expect(tabs[tabs.length - 1]?.groups.map((group) => group.id)).toEqual([
-      'shape',
+      'shape-change',
       'shape-style',
       'shape-text',
       'shape-arrange',
     ]);
   });
 
-  it('changes the preset geometry and clears stale adjustment values', () => {
+  it('changes the preset geometry through the 更改形状 gallery and clears stale adjustment values', () => {
     const updateShape = vi.fn();
-    const item = shapeItems(makeCtx({ selectedShape: shape, updateShape })).find(
-      (entry) => entry.id === 'shape-prst',
-    );
-    if (item?.kind !== 'select') throw new Error('shape-prst must be a select');
-    expect(
-      item.options.some((option) => option.heading && option.value.startsWith('__group_')),
-    ).toBe(true);
-    expect(item.options.some((option) => option.value === 'rect')).toBe(true);
-
-    item.onChange('ellipse');
+    const toggleShapeChange = vi.fn();
+    const shapeTab = buildSheetRibbonTabs(
+      makeCtx({ selectedShape: shape, updateShape, shapeChangeOpen: true, toggleShapeChange }),
+    ).find((tab) => tab.id === 'shape-format');
+    const group = shapeTab?.groups.find((entry) => entry.id === 'shape-change');
+    const button = shapeItems(
+      makeCtx({ selectedShape: shape, updateShape, shapeChangeOpen: true, toggleShapeChange }),
+    ).find((entry) => entry.id === 'change-shape');
+    expect(button?.kind).toBe('toggle');
+    if (button?.kind === 'toggle') {
+      expect(button.active).toBe(true);
+      button.onSelect();
+      expect(toggleShapeChange).toHaveBeenCalledTimes(1);
+    }
+    expect(group?.overlay).toBeTruthy();
+    const gallery = group?.overlay as { props: { onPick: (prst: string) => void } };
+    gallery.props.onPick('ellipse');
     expect(updateShape).toHaveBeenCalledWith({ prst: 'ellipse', adj: undefined });
+    expect(toggleShapeChange).toHaveBeenCalledTimes(2);
   });
 
   it('edits fill, stroke, stroke width and rotation with clamping and normalization', () => {

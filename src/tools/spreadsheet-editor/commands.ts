@@ -1,7 +1,8 @@
+import { createElement } from 'react';
 import { editorMenuItem, type EditorMenu } from '@/core/components/editorChrome';
 import { fontPreviewOptions } from '@/core/components/ribbon/ribbonPreviewOptions';
+import { ShapeMenu } from '@/core/components/shape/ShapeMenu';
 import type { RibbonMenuItem, RibbonTab } from '@/core/components/ribbon/types';
-import { SHAPE_GROUPS, SHAPE_PRESETS } from '@/core/drawing/shapeCatalog';
 import {
   applyInlineRichTextStyle,
   getInlineRichTextSession,
@@ -179,6 +180,9 @@ export interface SheetRibbonContext extends SheetCommandContext {
   /** Selected floating shape: drives the contextual 形状格式 tab (absent when nothing is selected) */
   selectedShape: SheetShapeConfig | null;
   updateShape: (patch: Partial<SheetShapeConfig>) => void;
+  /** “更改形状” visual gallery of the contextual tab */
+  shapeChangeOpen: boolean;
+  toggleShapeChange: () => void;
   removeShape: () => void;
   bringShapeFront: () => void;
   sendShapeBack: () => void;
@@ -1013,31 +1017,33 @@ function shapeFormatTab(ctx: SheetRibbonContext, shape: SheetShapeConfig): Ribbo
     label: ctx.t('tools.sheet.shapeFormat'),
     groups: [
       {
-        id: 'shape',
+        id: 'shape-change',
         label: ctx.t('tools.sheet.shapeChange'),
         priority: 9,
         items: [
           {
-            kind: 'select',
-            id: 'shape-prst',
+            kind: 'toggle',
+            id: 'change-shape',
             label: ctx.t('tools.sheet.shapeChange'),
-            value: shape.prst,
-            width: 'md',
-            listWidth: 'wide',
-            options: SHAPE_GROUPS.flatMap((group) => [
-              {
-                value: `__group_${group.id}`,
-                label: ctx.t(`tools.sheet.${group.labelKey}`),
-                heading: true,
-              },
-              ...SHAPE_PRESETS.filter((preset) => preset.group === group.id).map((preset) => ({
-                value: preset.prst,
-                label: ctx.t(`tools.sheet.${preset.labelKey}`),
-              })),
-            ]),
-            onChange: (value) => update({ prst: value, adj: undefined }),
+            icon: 'changeShape',
+            active: ctx.shapeChangeOpen,
+            onSelect: ctx.toggleShapeChange,
           },
         ],
+        overlay: ctx.shapeChangeOpen
+          ? createElement(ShapeMenu, {
+              open: true,
+              mode: 'change',
+              tool: 'sheet',
+              label: ctx.t('tools.sheet.shapeChange'),
+              activePrst: shape.prst,
+              onPick: (prst: string) => {
+                update({ prst, adj: undefined });
+                ctx.toggleShapeChange();
+              },
+              onClose: ctx.toggleShapeChange,
+            })
+          : null,
       },
       {
         id: 'shape-style',

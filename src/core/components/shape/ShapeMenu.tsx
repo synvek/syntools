@@ -1,31 +1,39 @@
 import { useTranslation } from 'react-i18next';
 import { Z_FLYOUT } from '@/core/components/ribbon/ribbonTheme';
 import { useMenuNavigation } from '@/core/hooks/useMenuNavigation';
-import { resolvePresetGeometry } from '../../core/drawing/shapeDefs';
-import { SHAPE_GROUPS, SHAPE_PRESETS } from '../../core/drawing/shapeCatalog';
-import { shapePathD } from './shapeSvg';
+import { resolvePresetGeometry } from '../../drawing/shapeDefs';
+import { SHAPE_GROUPS, SHAPE_PRESETS } from '../../drawing/shapeCatalog';
+import { shapePathD } from '../../drawing/svgPath';
 
-interface ShapeMenuProps {
+export interface ShapeMenuProps {
   open: boolean;
   /** 当前选中形状的预设，命中时高亮（从工具栏换形状） */
   activePrst: string | null;
-  /** 选一个预设 → 进入拖拽绘制（Word / Excel 的行为：选完形状再画） */
+  /** 选一个预设 → 进入拖拽绘制（draw）或更换选中形状（change） */
   onPick: (prst: string) => void;
-  /** 打开完整样式面板（尺寸/旋转/文字等长尾属性） */
-  onOpenPanel: () => void;
+  /** 打开完整样式面板（尺寸/旋转/文字等长尾属性），仅 draw 模式显示 */
+  onOpenPanel?: () => void;
   onClose: () => void;
   /**
    * `draw`（默认）：插入形状，选完预设进入拖拽绘制；`change`：更换选中形状的预设，选完立即生效。
    * 两种模式共用同一套网格，只是提示语与收尾方式不同。
    */
   mode?: 'draw' | 'change';
+  /** 共享形状标签所在的 i18n 命名空间：richText / sheet / slide */
+  tool: string;
+  /** 菜单的可访问名称（已翻译） */
+  label: string;
+  /** draw 模式的提示语与“更多样式”文案 */
+  hint?: string;
+  moreLabel?: string;
+  testId?: string;
 }
 
 /**
- * 形状库下拉（对应 Word「更改形状」的网格）。
+ * 共享形状库浮层（对应 Office「更改形状」/「插入形状」的网格）。
  *
- * 与侧边面板的区别是职责：这里只负责"挑一个形状"，挑完立刻生效；
- * 尺寸、旋转、文字排版这些长尾属性仍然回到面板里改。
+ * 三个编辑器共用同一套形状目录与交互：只负责“挑一个形状”，挑完立刻生效；
+ * 尺寸、旋转、文字排版这些长尾属性仍然回到各自的面板里改。
  */
 export function ShapeMenu({
   open,
@@ -34,6 +42,11 @@ export function ShapeMenu({
   onOpenPanel,
   onClose,
   mode = 'draw',
+  tool,
+  label,
+  hint,
+  moreLabel,
+  testId,
 }: ShapeMenuProps) {
   const { t } = useTranslation();
   // Hooks must run before the conditional return: the parent mounts this overlay only while open,
@@ -41,40 +54,37 @@ export function ShapeMenu({
   const { rootRef, onKeyDown } = useMenuNavigation(open, onClose);
   if (!open) return null;
   const drawing = mode === 'draw';
+  const closeLabel = t(`tools.${tool}.insertPanelClose`);
 
   return (
     <div
       ref={rootRef}
       onKeyDown={onKeyDown}
-      data-testid={drawing ? 'rich-text-shape-menu' : 'rich-text-shape-change'}
+      data-testid={testId ?? (drawing ? 'shape-menu' : 'shape-change-menu')}
       role="menu"
-      aria-label={
-        drawing ? t('tools.richText.shapeInsert') : t('tools.richText.ribbon.changeShape')
-      }
+      aria-label={label}
       className={`absolute left-0 top-full ${Z_FLYOUT} mt-1 w-[268px] rounded-lg border border-gray-200 bg-white p-2 shadow-xl dark:border-gray-700 dark:bg-gray-900`}
     >
-      {drawing ? (
-        <p className="mb-1 px-1 text-[11px] text-gray-500 dark:text-gray-400">
-          {t('tools.richText.shapeDrawHint')}
-        </p>
+      {drawing && hint ? (
+        <p className="mb-1 px-1 text-[11px] text-gray-500 dark:text-gray-400">{hint}</p>
       ) : null}
       <div className="max-h-[280px] overflow-auto">
         {SHAPE_GROUPS.map((group) => (
           <div key={group.id} className="mb-1.5">
             <p className="mb-0.5 text-[11px] font-medium text-gray-500 dark:text-gray-400">
-              {t(`tools.richText.${group.labelKey}`)}
+              {t(`tools.${tool}.${group.labelKey}`)}
             </p>
             <div className="grid grid-cols-8 gap-1">
               {SHAPE_PRESETS.filter((preset) => preset.group === group.id).map((preset) => {
-                const label = t(`tools.richText.${preset.labelKey}`);
+                const presetLabel = t(`tools.${tool}.${preset.labelKey}`);
                 return (
                   <button
                     key={preset.prst}
                     type="button"
                     role="menuitem"
                     data-shape-preset={preset.prst}
-                    title={label}
-                    aria-label={label}
+                    title={presetLabel}
+                    aria-label={presetLabel}
                     aria-pressed={activePrst === preset.prst}
                     onClick={() => onPick(preset.prst)}
                     className={`flex h-7 w-7 items-center justify-center rounded border transition-colors ${
@@ -98,13 +108,13 @@ export function ShapeMenu({
         ))}
       </div>
       <div className="mt-1 flex items-center justify-end gap-1 border-t border-gray-200 pt-1 dark:border-gray-700">
-        {drawing ? (
+        {drawing && onOpenPanel && moreLabel ? (
           <button
             type="button"
             onClick={onOpenPanel}
             className="rounded-md border border-gray-300 px-2 py-1 text-[11px] text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
           >
-            {t('tools.richText.shapeMoreStyles')}
+            {moreLabel}
           </button>
         ) : null}
         <button
@@ -112,7 +122,7 @@ export function ShapeMenu({
           onClick={onClose}
           className="rounded-md px-2 py-1 text-[11px] text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
         >
-          {t('tools.richText.shapeClose')}
+          {closeLabel}
         </button>
       </div>
     </div>

@@ -112,7 +112,8 @@ test.describe('word processor ribbon', () => {
 
     // 更改形状 opens the same visual gallery as 插入 → 形状 (no preset codes in a text menu)
     await page.getByRole('button', { name: '更改形状', exact: true }).click();
-    const gallery = page.getByTestId('rich-text-shape-change');
+    // 更改形状 opens the shared visual shape library, matching the word processor
+    const gallery = page.getByTestId('shape-change-menu');
     await expect(gallery).toBeVisible();
     await gallery.locator('[data-shape-preset="ellipse"]').click();
     await expect(shape).toHaveAttribute('data-shape-prst', 'ellipse');
@@ -600,7 +601,7 @@ test.describe('slide editor ribbon', () => {
     // Selecting the shape activates the contextual 形状格式 tab (not a second toolbar)
     const shapeTab = page.getByRole('tab', { name: '形状格式', exact: true });
     await expect(shapeTab).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByTestId('ribbon-shape-change-shape-prst')).toBeVisible();
+    await expect(page.getByTestId('ribbon-shape-change-change-shape')).toBeVisible();
     await expect(page.getByTestId('ribbon-shape-style-stroke-width')).toBeVisible();
     await expect(page.getByTestId('ribbon-shape-text-bold')).toBeVisible();
     // The generic arrange / grouping / lock buttons stay on 开始, not in shape properties
@@ -609,11 +610,15 @@ test.describe('slide editor ribbon', () => {
     await expect(page.getByTestId('ribbon-arrange-group')).toHaveCount(0);
     await expect(page.getByTestId('ribbon-arrange-lock')).toHaveCount(0);
 
-    // 更改形状 swaps the preset geometry
-    const presetBox = page.getByTestId('ribbon-shape-change-shape-prst').getByRole('combobox');
-    await presetBox.click();
-    await page.getByRole('listbox').getByRole('option', { name: '椭圆', exact: true }).click();
-    await expect(presetBox).toContainText('椭圆');
+    // 更改形状 swaps the preset geometry through the same visual gallery as the word processor
+    const changeShape = page.getByTestId('ribbon-shape-change-change-shape');
+    await changeShape.click();
+    const gallery = page.getByTestId('shape-change-menu');
+    await expect(gallery).toBeVisible();
+    await expect(changeShape).toHaveAttribute('aria-pressed', 'true');
+    await gallery.locator('[data-shape-preset="ellipse"]').click();
+    await expect(gallery).toHaveCount(0);
+    await expect(changeShape).toHaveAttribute('aria-pressed', 'false');
 
     // 形状样式: fill / outline width / opacity / shadow
     await page.getByTestId('ribbon-shape-style-fill').click();

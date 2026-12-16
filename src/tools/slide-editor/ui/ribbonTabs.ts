@@ -1,5 +1,7 @@
+import { createElement } from 'react';
 import type { TFunction } from 'i18next';
 import { fontPreviewOptions } from '@/core/components/ribbon/ribbonPreviewOptions';
+import { ShapeMenu } from '@/core/components/shape/ShapeMenu';
 import type {
   RibbonGroup,
   RibbonItem,
@@ -15,7 +17,6 @@ import type {
   SlideElement,
   TextAlign,
 } from '../model/types';
-import { SHAPE_GROUPS, SHAPE_PRESETS } from '../model/shapes';
 import { toggleInlineRichTextFlag } from '@/core/richText/inlineSession';
 
 /**
@@ -68,6 +69,9 @@ export interface SlideRibbonContext {
   masterView: boolean;
   /** Active selected shape: drives the contextual 形状格式 tab (null when not a shape) */
   shape: ShapeElement | null;
+  /** “更改形状” visual gallery of the contextual tab */
+  shapeChangeOpen: boolean;
+  toggleShapeChange: () => void;
   /* --------------------------------- commands -------------------------------- */
   undo: () => void;
   redo: () => void;
@@ -218,13 +222,6 @@ export function nextSlideActiveTab(
 /** Contextual 形状格式 tab: appears only while a shape is the active selection (PowerPoint behaviour) */
 function shapeFormatTab(ctx: SlideRibbonContext, shape: ShapeElement): RibbonTab {
   const { t } = ctx;
-  const shapePresetOptions: RibbonSelectOption[] = SHAPE_GROUPS.flatMap((group) => [
-    { value: `__group_${group.id}`, label: t(`tools.slide.${group.labelKey}`), heading: true },
-    ...SHAPE_PRESETS.filter((preset) => preset.group === group.id).map((preset) => ({
-      value: preset.prst,
-      label: t(`tools.slide.${preset.labelKey}`),
-    })),
-  ]);
 
   return {
     id: 'shape-format',
@@ -235,16 +232,9 @@ function shapeFormatTab(ctx: SlideRibbonContext, shape: ShapeElement): RibbonTab
         label: t('tools.slide.grpShapes'),
         priority: 9,
         items: [
-          select(
-            'shape-prst',
-            t('tools.slide.changeShape'),
-            shape.geom.prst,
-            shapePresetOptions,
-            (prst) => ctx.applyShapePreset(prst),
-            'md',
-            false,
-            { listWidth: 'wide' },
-          ),
+          item('change-shape', t('tools.slide.changeShape'), 'changeShape', ctx.toggleShapeChange, {
+            active: ctx.shapeChangeOpen,
+          }),
           item('edit-points', t('tools.slide.editPoints'), 'nodes', ctx.togglePathEdit, {
             size: 'small',
             active: ctx.pathEdit,
@@ -254,6 +244,20 @@ function shapeFormatTab(ctx: SlideRibbonContext, shape: ShapeElement): RibbonTab
             size: 'small',
           }),
         ],
+        overlay: ctx.shapeChangeOpen
+          ? createElement(ShapeMenu, {
+              open: true,
+              mode: 'change',
+              tool: 'slide',
+              label: t('tools.slide.changeShape'),
+              activePrst: shape.geom.prst,
+              onPick: (prst: string) => {
+                ctx.applyShapePreset(prst);
+                ctx.toggleShapeChange();
+              },
+              onClose: ctx.toggleShapeChange,
+            })
+          : null,
       },
       {
         id: 'shape-style',

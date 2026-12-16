@@ -56,6 +56,8 @@ function makeContext(overrides: Partial<SlideRibbonContext> = {}): SlideRibbonCo
     painterActive: false,
     masterView: false,
     shape: null,
+    shapeChangeOpen: false,
+    toggleShapeChange: vi.fn(),
     undo: vi.fn(),
     redo: vi.fn(),
     stepFontSize: vi.fn(),
@@ -150,7 +152,14 @@ describe('slide contextual shape tab', () => {
   });
 
   it('appends 形状格式 with only change / style / text commands when a shape is active', () => {
-    const ctx = makeContext({ shape, applyShapePreset: vi.fn() });
+    const applyShapePreset = vi.fn();
+    const toggleShapeChange = vi.fn();
+    const ctx = makeContext({
+      shape,
+      applyShapePreset,
+      toggleShapeChange,
+      shapeChangeOpen: true,
+    });
     const tabs = buildSlideRibbonTabs(ctx);
     expect(tabs.map((tab) => tab.id)).toEqual([
       'home',
@@ -171,16 +180,22 @@ describe('slide contextual shape tab', () => {
       'shape-text',
     ]);
 
-    // 更改形状 lists grouped presets (headings + options) and applies the picked preset
-    const preset = itemOf(tab, 'shape-change', 'shape-prst');
-    expect(preset.kind).toBe('select');
-    if (preset.kind === 'select') {
-      expect(preset.value).toBe('rect');
-      expect(preset.options.some((option) => option.heading)).toBe(true);
-      expect(preset.options.some((option) => option.value === 'ellipse')).toBe(true);
-      preset.onChange('ellipse');
-      expect(ctx.applyShapePreset).toHaveBeenCalledWith('ellipse');
+    // 更改形状 opens the shared visual gallery and applies the picked preset
+    const changeShape = itemOf(tab, 'shape-change', 'change-shape');
+    expect(changeShape.kind).toBe('toggle');
+    if (changeShape.kind === 'toggle') {
+      expect(changeShape.active).toBe(true);
+      changeShape.onSelect();
+      expect(toggleShapeChange).toHaveBeenCalledTimes(1);
     }
+    const gallery = groupOf(tab, 'shape-change').overlay as {
+      props: { onPick: (prst: string) => void; activePrst: string };
+    };
+    expect(gallery).toBeTruthy();
+    expect(gallery.props.activePrst).toBe('rect');
+    gallery.props.onPick('ellipse');
+    expect(applyShapePreset).toHaveBeenCalledWith('ellipse');
+    expect(toggleShapeChange).toHaveBeenCalledTimes(2);
 
     const editText = itemOf(tab, 'shape-change', 'edit-text');
     expect(editText.kind).toBe('button');

@@ -21,7 +21,7 @@ import {
   type ImageLayer,
 } from './imageLayer';
 import { MM_TO_PX } from './pageSetup';
-import { ShapeMenu } from './ShapeMenu';
+import { ShapeMenu } from '@/core/components/shape/ShapeMenu';
 import { StyleGallery } from './StyleGallery';
 import type { NamedStyle } from './namedStyles';
 import type { RichTextFlag, RichTextStyle } from '../../core/richText/runs';
@@ -1122,6 +1122,8 @@ function shapeFormatTab(input: RichTextRibbonInput, attrs: DocShapeAttrs, pos: n
           ? createElement(ShapeMenu, {
               open: true,
               mode: 'change',
+              tool: 'richText',
+              label: t('tools.richText.ribbon.changeShape'),
               activePrst: attrs.prst,
               onPick: (prst: string) => {
                 update({ prst, adj: null });

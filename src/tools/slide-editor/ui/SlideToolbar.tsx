@@ -149,6 +149,10 @@ export function SlideToolbar({
   const contextTabId = resolveSlideContextTab(active);
   const [activeTabId, setActiveTabId] = useState<string | undefined>(undefined);
   const lastBaseTabRef = useRef('home');
+  /** “更改形状” gallery of the contextual shape tab */
+  const [shapeChangeOpen, setShapeChangeOpen] = useState(false);
+  const toggleShapeChange = useCallback(() => setShapeChangeOpen((value) => !value), []);
+  const activeId = active?.id ?? null;
   const handleActiveTabChange = useCallback((tabId: string) => {
     setActiveTabId(tabId);
     if (!(SLIDE_CONTEXT_TAB_IDS as readonly string[]).includes(tabId))
@@ -157,6 +161,9 @@ export function SlideToolbar({
   useEffect(() => {
     setActiveTabId((current) => nextSlideActiveTab(current, contextTabId, lastBaseTabRef.current));
   }, [contextTabId]);
+  useEffect(() => {
+    setShapeChangeOpen(false);
+  }, [activeId, contextTabId]);
 
   const session = getInlineRichTextSession();
   const sessionStyle = session?.queryStyle();
@@ -273,6 +280,8 @@ export function SlideToolbar({
     pathEdit: Boolean(pathEditId),
     canEditPoints: active?.type === 'shape' && hasCustomGeometry(active.geom),
     shape: selectedShape,
+    shapeChangeOpen,
+    toggleShapeChange,
     allLocked,
     anyHidden,
     painterActive: formatPainter !== null,

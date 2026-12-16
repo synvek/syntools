@@ -134,6 +134,18 @@ test('spreadsheet: selecting a shape opens the contextual 形状格式 tab, not 
   await rotate.press('Enter');
   await expect(shape).toHaveAttribute('style', /rotate\(90deg\)/);
 
+  // 更改形状 opens the same visual shape library as the word processor
+  const changeShape = page.getByTestId('ribbon-shape-change-change-shape');
+  await changeShape.click();
+  const gallery = page.getByTestId('shape-change-menu');
+  await expect(gallery).toBeVisible();
+  await expect(changeShape).toHaveAttribute('aria-pressed', 'true');
+  const beforePath = await shape.locator('svg path').getAttribute('d');
+  await gallery.locator('[data-shape-preset="ellipse"]').click();
+  await expect(gallery).toHaveCount(0);
+  await expect(changeShape).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(async () => shape.locator('svg path').getAttribute('d')).not.toBe(beforePath);
+
   // Text content is edited by double-clicking the shape, not through a ribbon text field;
   // text styling buttons live in the contextual 文本样式 group
   await expect(page.getByTestId('ribbon-shape-text-shape-text')).toHaveCount(0);

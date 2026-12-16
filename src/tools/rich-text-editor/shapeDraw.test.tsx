@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Editor } from '@tiptap/core';
 import { describe, expect, it, vi } from 'vitest';
-import { ShapeMenu } from './ShapeMenu';
+import { ShapeMenu } from '@/core/components/shape/ShapeMenu';
 import { createExtensions } from './extensions';
 import { SHAPE_PRESETS, findSelectedShape, shapeSpec } from './shapeNode';
 import { CLICK_SLOP, drawRect, isClickGesture, toCanvasPx } from './shapeDraw';
@@ -95,6 +95,8 @@ describe('ShapeMenu', () => {
     render(
       <ShapeMenu
         open
+        tool="richText"
+        label="tools.richText.ribbon.changeShape"
         activePrst={null}
         onPick={onPick}
         onOpenPanel={() => {}}
@@ -111,12 +113,14 @@ describe('ShapeMenu', () => {
     render(
       <ShapeMenu
         open={false}
+        tool="richText"
+        label="tools.richText.ribbon.changeShape"
         activePrst={null}
         onPick={() => {}}
         onOpenPanel={() => {}}
         onClose={() => {}}
       />,
     );
-    expect(screen.queryByTestId('rich-text-shape-menu')).toBeNull();
+    expect(screen.queryByTestId('shape-menu')).toBeNull();
   });
 });
