@@ -84,12 +84,14 @@ describe('幻灯片右键菜单', () => {
     expect(screen.getByRole('menuitem', { name: 'tools.slide.paste' })).not.toBeDisabled();
   });
 
-  it('元素菜单：纯矩形没有正文，不提供「编辑文字」', () => {
+  it('元素菜单：没有正文的形状也可以编辑文字（从空段落开始）', () => {
     const [, shape] = seedDoc();
+    const onEditText = vi.fn();
     useSlideStore.getState().select([shape.id]);
-    open(elementMenu(shape.id));
+    open(elementMenu(shape.id), onEditText);
 
-    expect(screen.queryByRole('menuitem', { name: 'tools.slide.editText' })).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'tools.slide.editText' }));
+    expect(onEditText).toHaveBeenCalledWith(shape.id);
   });
 
   it('元素菜单：编辑文字把右键命中的元素交给调用方', () => {

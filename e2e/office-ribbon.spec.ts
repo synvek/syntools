@@ -230,6 +230,97 @@ test.describe('slide editor ribbon', () => {
     await bold.click();
     await expect(bold).toHaveAttribute('aria-pressed', 'true');
   });
+
+  test('shape selection opens the contextual 形状格式 tab and double-click edits text', async ({
+    page,
+  }) => {
+    await page.goto('/tools/slide-editor');
+    const canvas = page.getByLabel('slide canvas');
+    await expect(canvas).toBeVisible();
+    await expect.poll(() => page.locator('canvas').count()).toBeGreaterThanOrEqual(3);
+
+    // Insert a preset shape by drawing on the canvas (pick-then-draw)
+    await page.getByRole('tab', { name: '插入', exact: true }).click();
+    await page.getByRole('button', { name: '形状', exact: true }).click();
+    const panel = page.getByTestId('insert-panel');
+    await expect(panel).toBeVisible();
+    await panel.locator('[data-shape-preset="rect"]').click();
+    await expect(panel).toHaveCount(0);
+
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error('slide canvas is not laid out');
+    const centerX = box.x + box.width / 2;
+    const centerY = box.y + box.height / 2;
+    await page.mouse.move(centerX - 110, centerY - 70);
+    await page.mouse.down();
+    await page.mouse.move(centerX + 110, centerY + 70, { steps: 8 });
+    await page.mouse.up();
+    await expect(page.getByText('已选中 1 个元素')).toBeVisible();
+
+    // Selecting the shape activates the contextual 形状格式 tab (not a second toolbar)
+    const shapeTab = page.getByRole('tab', { name: '形状格式', exact: true });
+    await expect(shapeTab).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('ribbon-shape-change-shape-prst')).toBeVisible();
+    await expect(page.getByTestId('ribbon-shape-style-stroke-width')).toBeVisible();
+    await expect(page.getByTestId('ribbon-shape-text-bold')).toBeVisible();
+
+    // 更改形状 swaps the preset geometry
+    const presetBox = page.getByTestId('ribbon-shape-change-shape-prst').getByRole('combobox');
+    await presetBox.click();
+    await page.getByRole('listbox').getByRole('option', { name: '椭圆', exact: true }).click();
+    await expect(presetBox).toContainText('椭圆');
+
+    // 形状样式: fill / outline width / opacity / shadow
+    await page.getByTestId('ribbon-shape-style-fill').click();
+    await page.getByRole('button', { name: '#C00000' }).click();
+    await expect(
+      page.getByTestId('ribbon-shape-style-fill').locator('span[aria-hidden="true"]'),
+    ).toHaveCSS('background-color', 'rgb(192, 0, 0)');
+
+    const strokeWidth = page.getByTestId('ribbon-shape-style-stroke-width').getByRole('combobox');
+    await strokeWidth.click();
+    await page.getByRole('listbox').getByRole('option', { name: '4', exact: true }).click();
+    await expect(strokeWidth).toContainText('4');
+
+    const opacity = page.getByTestId('ribbon-shape-style-opacity').getByRole('combobox');
+    await opacity.click();
+    await page.getByRole('listbox').getByRole('option', { name: '50', exact: true }).click();
+    await expect(opacity).toContainText('50');
+
+    const shadow = page.getByTestId('ribbon-shape-style-shadow');
+    await expect(shadow).toHaveAttribute('aria-pressed', 'false');
+    await shadow.click();
+    await expect(shadow).toHaveAttribute('aria-pressed', 'true');
+
+    // Double-click the empty shape → inline text editing, commit with Cmd/Ctrl+Enter
+    await page.mouse.dblclick(centerX, centerY);
+    const editor = page.getByLabel('edit text');
+    await expect(editor).toBeVisible();
+    await expect(editor).toBeFocused();
+    await page.keyboard.type('季度汇总');
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect(editor).toHaveCount(0);
+
+    // The text now belongs to the shape body: reopening shows it
+    await page.mouse.dblclick(centerX, centerY);
+    await expect(editor).toBeVisible();
+    await expect(editor).toHaveValue('季度汇总');
+    await page.keyboard.press('Escape');
+    await expect(editor).toHaveCount(0);
+
+    // Contextual text formatting still drives the shape text
+    const bold = page.getByTestId('ribbon-shape-text-bold');
+    await bold.click();
+    await expect(bold).toHaveAttribute('aria-pressed', 'true');
+
+    // Clicking blank canvas drops the shape tab and restores the previous base tab (插入)
+    await page.mouse.click(box.x + box.width - 30, box.y + box.height / 2);
+    await expect(shapeTab).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: '插入', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
 });
 
 test.describe('spreadsheet ribbon', () => {

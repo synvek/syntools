@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   anchorToPx,
@@ -147,6 +147,40 @@ function ShapeNode({
   const latest = useRef({ shape, layout, viewport, bounds, onChange });
   latest.current = { shape, layout, viewport, bounds, onChange };
   const zoom = viewportZoom(viewport);
+  /** Inline text editing: double-click a shape and type, like Word's shape text */
+  const [editing, setEditing] = useState(false);
+  const editingRef = useRef(false);
+  const textEditorRef = useRef<HTMLDivElement | null>(null);
+  const lastDownRef = useRef<{ at: number; x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    if (!editing) return;
+    const editor = textEditorRef.current;
+    if (!editor) return;
+    editor.textContent = latest.current.shape.text ?? '';
+    editor.focus();
+    const range = document.createRange();
+    range.selectNodeContents(editor);
+    range.collapse(false);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }, [editing]);
+
+  const beginEditing = (): void => {
+    if (editingRef.current) return;
+    editingRef.current = true;
+    setEditing(true);
+  };
+
+  const finishEditing = (): void => {
+    if (!editingRef.current) return;
+    editingRef.current = false;
+    const next = textEditorRef.current?.textContent ?? '';
+    const current = latest.current.shape.text ?? '';
+    setEditing(false);
+    if (next !== current) latest.current.onChange({ text: next });
+  };
 
   /** Window-level drag loop: geometry is fixed at gesture start, the delta is accumulated */
   const beginGesture = (
@@ -201,7 +235,26 @@ function ShapeNode({
   };
 
   const startDrag = (event: React.PointerEvent<HTMLDivElement>): void => {
-    if ((event.target as HTMLElement).closest('button, input')) return;
+    if ((event.target as HTMLElement).closest('button, input, [contenteditable="true"]')) return;
+    // Preventative pointerdown in beginGesture hides browser dblclick ordering on some platforms,
+    // so the double-click is detected from two quick presses on the shape body instead.
+    if (event.button === 0) {
+      const now = Date.now();
+      const last = lastDownRef.current;
+      if (
+        last &&
+        now - last.at <= 350 &&
+        Math.hypot(event.clientX - last.x, event.clientY - last.y) <= 6
+      ) {
+        lastDownRef.current = null;
+        event.preventDefault();
+        event.stopPropagation();
+        onSelect();
+        beginEditing();
+        return;
+      }
+      lastDownRef.current = { at: now, x: event.clientX, y: event.clientY };
+    }
     // Pointer deltas are screen px; the anchor lives in content px, so both are divided by zoom
     beginGesture(event, (total, origin) => {
       const delta = screenDeltaToContent(total.x, total.y, latest.current.viewport);
@@ -329,7 +382,38 @@ function ShapeNode({
         </svg>
       </div>
 
-      {shape.text ? (
+      {editing ? (
+        <div
+          className="absolute inset-0 z-10 flex items-center justify-center overflow-hidden px-2"
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <div
+            ref={textEditorRef}
+            data-testid="sheet-shape-text-editor"
+            role="textbox"
+            aria-label={t('tools.sheet.shapeText')}
+            contentEditable
+            suppressContentEditableWarning
+            onBlur={finishEditing}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                finishEditing();
+              }
+            }}
+            className="max-h-full w-full overflow-hidden text-center outline-none"
+            style={{
+              fontSize: 14 * zoom,
+              color: '#ffffff',
+              lineHeight: 1.25,
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
+              cursor: 'text',
+            }}
+          />
+        </div>
+      ) : shape.text ? (
         <div
           className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden px-2 text-center"
           style={{ fontSize: 14 * zoom, color: '#ffffff', lineHeight: 1.25 }}
@@ -338,7 +422,7 @@ function ShapeNode({
         </div>
       ) : null}
 
-      {selected ? (
+      {selected && !editing ? (
         <>
           {HANDLES.map((handle) => (
             <div

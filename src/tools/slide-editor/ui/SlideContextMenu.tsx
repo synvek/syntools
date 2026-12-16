@@ -121,8 +121,7 @@ export function SlideContextMenu({
   const hit = target.elementId
     ? elements.find((element) => element.id === target.elementId)
     : undefined;
-  const canEditText =
-    Boolean(onEditText) && (hit?.type === 'text' || (hit?.type === 'shape' && Boolean(hit.body)));
+  const canEditText = Boolean(onEditText) && (hit?.type === 'text' || hit?.type === 'shape');
   const canUngroup = picked.some((element) => element.type === 'group');
   /** M2-7: only a placeholder box can be swapped for a diagram; charts/formulas keep their own panel */
   const diagramTarget = hit?.type === 'placeholder' ? hit : undefined;

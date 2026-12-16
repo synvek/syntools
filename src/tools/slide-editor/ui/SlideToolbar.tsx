@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Ribbon } from '@/core/components/ribbon/Ribbon';
@@ -15,6 +15,7 @@ import {
 } from '../model/factory';
 import { createMediaFromFile, mediaKind } from '../model/media';
 import { hasCustomGeometry } from '../../../core/drawing/custGeom';
+import { resolvePresetGeometry } from '../../../core/drawing/shapeDefs';
 import {
   alignOf,
   alignPatch,
@@ -48,7 +49,14 @@ import {
 import type { RunStyle, ShapeGeometry, SlideElement } from '../model/types';
 import { containerElements, useSlideStore } from '../store';
 import { InsertPanel } from './InsertPanel';
-import { buildSlideRibbonTabs, type SlideRightTab, type SlideRibbonContext } from './ribbonTabs';
+import {
+  buildSlideRibbonTabs,
+  nextSlideActiveTab,
+  resolveSlideContextTab,
+  SLIDE_CONTEXT_TAB_IDS,
+  type SlideRightTab,
+  type SlideRibbonContext,
+} from './ribbonTabs';
 
 /**
  * Slide editor ribbon — eight Office tabs (开始 / 插入 / 绘图 / 设计 / 动画 / 放映 / 审阅 / 视图).
@@ -133,6 +141,19 @@ export function SlideToolbar({
 
   const apply = (updater: (element: SlideElement) => Partial<SlideElement> | null) =>
     patchSelectedWith(updater);
+
+  const selectedShape = active?.type === 'shape' ? active : null;
+  const contextTabId = resolveSlideContextTab(active);
+  const [activeTabId, setActiveTabId] = useState<string | undefined>(undefined);
+  const lastBaseTabRef = useRef('home');
+  const handleActiveTabChange = useCallback((tabId: string) => {
+    setActiveTabId(tabId);
+    if (!(SLIDE_CONTEXT_TAB_IDS as readonly string[]).includes(tabId))
+      lastBaseTabRef.current = tabId;
+  }, []);
+  useEffect(() => {
+    setActiveTabId((current) => nextSlideActiveTab(current, contextTabId, lastBaseTabRef.current));
+  }, [contextTabId]);
 
   const run = active ? runStyleOf(active) : undefined;
   const hasSelection = selection.length > 0;
@@ -234,6 +255,7 @@ export function SlideToolbar({
     penMode,
     pathEdit: Boolean(pathEditId),
     canEditPoints: active?.type === 'shape' && hasCustomGeometry(active.geom),
+    shape: selectedShape,
     allLocked,
     anyHidden,
     painterActive: formatPainter !== null,
@@ -258,6 +280,11 @@ export function SlideToolbar({
     insertLine,
     insertTable,
     insertShape,
+    applyShapePreset: (prst) =>
+      apply((element) => (element.type === 'shape' ? { geom: resolvePresetGeometry(prst) } : null)),
+    editText: () => {
+      if (active) useSlideStore.getState().setPendingTextEdit(active.id);
+    },
     pickImage: () => fileInputRef.current?.click(),
     pickMedia: () => mediaInputRef.current?.click(),
     openInsertPanel: setInsertPanel,
@@ -347,6 +374,8 @@ export function SlideToolbar({
         ariaLabel={t('tools.slide.ribbonLabel')}
         accent="orange"
         tabs={tabs}
+        activeTabId={activeTabId}
+        onActiveTabChange={handleActiveTabChange}
         menu={menu}
         quickAccess={quickAccess}
         headerRight={headerRight}

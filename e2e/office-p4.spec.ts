@@ -153,6 +153,35 @@ test('spreadsheet: selecting a shape opens the contextual 形状格式 tab, not 
   );
 });
 
+test('spreadsheet: double-clicking a shape edits its text in place', async ({ page }) => {
+  await openEditor(page);
+  await insertShape(page);
+
+  const shape = page.getByTestId('sheet-shape');
+  const box = await shape.boundingBox();
+  if (!box) throw new Error('shape is not laid out');
+  const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+
+  // Double-click the shape body → inline editor (not the ribbon text box)
+  await page.mouse.dblclick(center.x, center.y);
+  const editor = page.getByTestId('sheet-shape-text-editor');
+  await expect(editor).toBeVisible();
+  await expect(editor).toBeFocused();
+  await page.keyboard.type('季度汇总');
+  await page.keyboard.press('Enter');
+  await expect(editor).toHaveCount(0);
+  await expect(shape).toContainText('季度汇总');
+
+  // Reopening shows the committed text; Escape also finishes editing with the new text
+  await page.mouse.dblclick(center.x, center.y);
+  await expect(editor).toBeVisible();
+  await expect(editor).toHaveText('季度汇总');
+  await page.keyboard.type('（修订）');
+  await page.keyboard.press('Escape');
+  await expect(editor).toHaveCount(0);
+  await expect(shape).toContainText('季度汇总（修订）');
+});
+
 test('spreadsheet: imported charts do not show the old import notice', async ({ page }) => {
   await page.goto('/tools/spreadsheet-editor?template=sales');
   await expect(page.locator('canvas').first()).toBeVisible();

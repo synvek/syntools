@@ -8,7 +8,14 @@ import type {
   RibbonSelectOption,
   RibbonTab,
 } from '@/core/components/ribbon/types';
-import type { RunStyle, ShapeGeometry, TextAlign } from '../model/types';
+import type {
+  RunStyle,
+  ShapeElement,
+  ShapeGeometry,
+  SlideElement,
+  TextAlign,
+} from '../model/types';
+import { SHAPE_GROUPS, SHAPE_PRESETS } from '../model/shapes';
 
 /**
  * Ribbon layout of the slide editor.
@@ -58,6 +65,8 @@ export interface SlideRibbonContext {
   anyHidden: boolean;
   painterActive: boolean;
   masterView: boolean;
+  /** Active selected shape: drives the contextual 形状格式 tab (null when not a shape) */
+  shape: ShapeElement | null;
   /* --------------------------------- commands -------------------------------- */
   undo: () => void;
   redo: () => void;
@@ -76,6 +85,10 @@ export interface SlideRibbonContext {
   insertLine: () => void;
   insertTable: () => void;
   insertShape: (geom: ShapeGeometry) => void;
+  /** Swap the selected shape's preset geometry */
+  applyShapePreset: (prst: string) => void;
+  /** Enter inline text editing for the active shape */
+  editText: () => void;
   pickImage: () => void;
   /** 插入视频 / 音频（M2-1） */
   pickMedia: () => void;
@@ -181,6 +194,204 @@ function select(
 
 const numericOptions = (values: readonly number[]) =>
   values.map((value) => ({ value: String(value), label: String(value) }));
+
+export const SLIDE_CONTEXT_TAB_IDS = ['shape-format'] as const;
+export type SlideContextTabId = (typeof SLIDE_CONTEXT_TAB_IDS)[number];
+
+/** One source of truth for which contextual tab exists for the active element */
+export function resolveSlideContextTab(active: SlideElement | undefined): SlideContextTabId | null {
+  return active?.type === 'shape' ? 'shape-format' : null;
+}
+
+/** Entering a contextual tab activates it; leaving restores the last non-contextual tab */
+export function nextSlideActiveTab(
+  current: string | undefined,
+  contextTabId: SlideContextTabId | null,
+  lastBaseTab: string,
+): string | undefined {
+  if (contextTabId) return contextTabId;
+  if (current && (SLIDE_CONTEXT_TAB_IDS as readonly string[]).includes(current)) return lastBaseTab;
+  return current;
+}
+
+/** Contextual 形状格式 tab: appears only while a shape is the active selection (PowerPoint behaviour) */
+function shapeFormatTab(
+  ctx: SlideRibbonContext,
+  shape: ShapeElement,
+  arrangeGroup: RibbonGroup,
+): RibbonTab {
+  const { t } = ctx;
+  const shapePresetOptions: RibbonSelectOption[] = SHAPE_GROUPS.flatMap((group) => [
+    { value: `__group_${group.id}`, label: t(`tools.slide.${group.labelKey}`), heading: true },
+    ...SHAPE_PRESETS.filter((preset) => preset.group === group.id).map((preset) => ({
+      value: preset.prst,
+      label: t(`tools.slide.${preset.labelKey}`),
+    })),
+  ]);
+
+  return {
+    id: 'shape-format',
+    label: t('tools.slide.tabShapeFormat'),
+    groups: [
+      {
+        id: 'shape-change',
+        label: t('tools.slide.grpShapes'),
+        priority: 9,
+        items: [
+          select(
+            'shape-prst',
+            t('tools.slide.changeShape'),
+            shape.geom.prst,
+            shapePresetOptions,
+            (prst) => ctx.applyShapePreset(prst),
+            'md',
+            false,
+            { listWidth: 'wide' },
+          ),
+          item('edit-points', t('tools.slide.editPoints'), 'nodes', ctx.togglePathEdit, {
+            size: 'small',
+            active: ctx.pathEdit,
+            disabled: !ctx.pathEdit && !ctx.canEditPoints,
+          }),
+          item('edit-text', t('tools.slide.editText'), 'text', ctx.editText, {
+            size: 'small',
+          }),
+        ],
+      },
+      {
+        id: 'shape-style',
+        label: t('tools.slide.grpShapeStyles'),
+        priority: 8,
+        items: [],
+        rows: [
+          [
+            {
+              kind: 'color',
+              id: 'fill',
+              label: t('tools.slide.fill'),
+              icon: 'bucket',
+              value: ctx.fillColor || null,
+              disabled: !ctx.canFill,
+              onPick: (color) => ctx.applyFill(color),
+              onReset: () => ctx.applyFill(null),
+              resetLabel: t('tools.slide.noFill'),
+            },
+            {
+              kind: 'color',
+              id: 'stroke',
+              label: t('tools.slide.stroke'),
+              icon: 'borders',
+              value: ctx.strokeColor || null,
+              disabled: !ctx.canStroke,
+              onPick: (color) => ctx.applyStroke(color),
+              onReset: () => ctx.applyStrokeWidth(0),
+              resetLabel: t('tools.slide.noStroke'),
+            },
+            select(
+              'stroke-width',
+              t('tools.slide.strokeWidth'),
+              String(ctx.strokeWidth),
+              numericOptions(STROKE_WIDTHS),
+              (value) => ctx.applyStrokeWidth(Number(value)),
+              'xs',
+              !ctx.canStroke,
+            ),
+            select(
+              'opacity',
+              t('tools.slide.opacity'),
+              String(Math.round(ctx.opacity * 100)),
+              numericOptions(OPACITY_PRESETS),
+              (value) => ctx.applyOpacity(Number(value)),
+              'xs',
+              !ctx.hasSelection,
+            ),
+            item(
+              'shadow',
+              t('tools.slide.panelShadow'),
+              'shadow',
+              () => ctx.applyShadow(!ctx.shadow),
+              { size: 'small', active: ctx.shadow, disabled: !ctx.canShadow },
+            ),
+          ],
+        ],
+      },
+      {
+        id: 'shape-text',
+        label: t('tools.slide.grpText'),
+        priority: 7,
+        items: [],
+        rows: [
+          [
+            select(
+              'font-size',
+              t('tools.slide.fontSize'),
+              String(ctx.fontSize),
+              numericOptions(SLIDE_FONT_SIZES),
+              (size) => ctx.applyRunStyle({ size: Number(size) }),
+              'xs',
+              !ctx.canText,
+              { editable: true },
+            ),
+            {
+              kind: 'color',
+              id: 'text-color',
+              label: t('tools.slide.color'),
+              icon: 'fontColor',
+              value: ctx.run?.color ?? null,
+              disabled: !ctx.canText,
+              onPick: (color) => ctx.applyRunStyle({ color }),
+            },
+            item(
+              'bold',
+              t('tools.slide.bold'),
+              'bold',
+              () => ctx.applyRunStyle({ bold: !ctx.run?.bold }),
+              { size: 'small', active: Boolean(ctx.run?.bold), disabled: !ctx.canText },
+            ),
+            item(
+              'italic',
+              t('tools.slide.italic'),
+              'italic',
+              () => ctx.applyRunStyle({ italic: !ctx.run?.italic }),
+              { size: 'small', active: Boolean(ctx.run?.italic), disabled: !ctx.canText },
+            ),
+            item(
+              'underline',
+              t('tools.slide.underline'),
+              'underline',
+              () => ctx.applyRunStyle({ underline: !ctx.run?.underline }),
+              { size: 'small', active: Boolean(ctx.run?.underline), disabled: !ctx.canText },
+            ),
+          ],
+          [
+            item(
+              'align-left',
+              t('tools.slide.alignLeft'),
+              'alignLeftCell',
+              () => ctx.applyAlign('left'),
+              { size: 'small', active: ctx.align === 'left', disabled: !ctx.canText },
+            ),
+            item(
+              'align-center',
+              t('tools.slide.alignCenter'),
+              'alignCenterCell',
+              () => ctx.applyAlign('center'),
+              { size: 'small', active: ctx.align === 'center', disabled: !ctx.canText },
+            ),
+            item(
+              'align-right',
+              t('tools.slide.alignRight'),
+              'alignRightCell',
+              () => ctx.applyAlign('right'),
+              { size: 'small', active: ctx.align === 'right', disabled: !ctx.canText },
+            ),
+          ],
+        ],
+      },
+      arrangeGroup,
+    ],
+  };
+}
 
 export function buildSlideRibbonTabs(ctx: SlideRibbonContext): RibbonTab[] {
   const { t } = ctx;
@@ -322,7 +533,7 @@ export function buildSlideRibbonTabs(ctx: SlideRibbonContext): RibbonTab[] {
     ],
   };
 
-  return [
+  const tabs: RibbonTab[] = [
     {
       id: 'home',
       label: t('tools.slide.tabHome'),
@@ -758,4 +969,6 @@ export function buildSlideRibbonTabs(ctx: SlideRibbonContext): RibbonTab[] {
       ],
     },
   ];
+  if (ctx.shape) tabs.push(shapeFormatTab(ctx, ctx.shape, arrangeGroup));
+  return tabs;
 }

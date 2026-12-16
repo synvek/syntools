@@ -8,7 +8,7 @@ import { createStage, type StageHandle } from '../render/stage';
 import { openTextEditor, type TextEditorHandle } from '../render/textEditor';
 import { containerElements, useSlideStore } from '../store';
 import { elementsAtPath } from '../model/tree';
-import { createShapeElement } from '../model/factory';
+import { createShapeElement, createTextBody } from '../model/factory';
 import { getMediaUrl } from '../model/media';
 import { threadsForSlide } from '../../../core/comments/model';
 import type { SlideElement } from '../model/types';
@@ -316,11 +316,12 @@ export function SlideCanvas({ onRuntimeFailure }: { onRuntimeFailure: () => void
       if (!wrapper) return;
       const state = useSlideStore.getState();
       const element = containerElements(state).find((item) => item.id === id);
+      // A shape without a body is still text-capable: editing one starts from an empty paragraph
       const body =
         element?.type === 'text'
           ? element.body
           : element?.type === 'shape'
-            ? element.body
+            ? (element.body ?? createTextBody(''))
             : undefined;
       if (!element || !body) return;
       closeEditor();
