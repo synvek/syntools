@@ -115,4 +115,33 @@ describe('sheet shape inline text editing', () => {
     expect(screen.queryByTestId('sheet-shape-text-editor')).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  it('renders shape text with its run style and mirrors it in the inline editor', () => {
+    const shape = makeShape({
+      text: '样式',
+      textSize: 18,
+      textColor: '#ff8800',
+      textBold: true,
+      textItalic: true,
+      textUnderline: true,
+      textAlign: 'left',
+    });
+    const { dragSurface } = renderLayer(shape);
+    const box = screen.getByText('样式').parentElement as HTMLElement;
+    expect(box.style.fontSize).toBe('18px');
+    expect(box.style.fontWeight).toBe('700');
+    expect(box.style.fontStyle).toBe('italic');
+    expect(box.style.textDecoration).toBe('underline');
+    expect(box.style.textAlign).toBe('left');
+    expect(box.style.color).not.toBe('');
+
+    pointerDown(dragSurface, 80, 40);
+    pointerDown(dragSurface, 80, 40);
+    const editor = screen.getByTestId('sheet-shape-text-editor');
+    expect(editor.style.fontSize).toBe('18px');
+    expect(editor.style.fontWeight).toBe('700');
+    expect(editor.style.fontStyle).toBe('italic');
+    expect(editor.style.textDecoration).toBe('underline');
+    expect(editor.style.textAlign).toBe('left');
+  });
 });

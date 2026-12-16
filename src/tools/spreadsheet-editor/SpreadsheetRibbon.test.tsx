@@ -52,6 +52,12 @@ describe('SpreadsheetRibbon contextual shape tab', () => {
     );
     expect(screen.getByTestId('ribbon-shape-style-shape-fill')).toBeTruthy();
     expect(screen.queryByTestId('ribbon-shape-text-shape-text')).toBeNull();
+    expect(screen.getByTestId('ribbon-shape-text-font-size')).toBeTruthy();
+    expect(screen.getByTestId('ribbon-shape-text-color')).toBeTruthy();
+    expect(screen.getByTestId('ribbon-shape-text-bold')).toBeTruthy();
+    expect(screen.getByTestId('ribbon-shape-text-italic')).toBeTruthy();
+    expect(screen.getByTestId('ribbon-shape-text-underline')).toBeTruthy();
+    expect(screen.getByTestId('ribbon-shape-text-align-center')).toBeTruthy();
     expect(screen.getByTestId('ribbon-shape-arrange-shape-remove')).toBeTruthy();
 
     rerender(<SpreadsheetRibbon ctx={ctx} host={null} selectedShape={null} />);
@@ -78,8 +84,15 @@ describe('SpreadsheetRibbon contextual shape tab', () => {
     expect(screen.getByTestId('ribbon-tab-shape-format').getAttribute('aria-selected')).toBe(
       'true',
     );
-    // Text content editing lives on the shape itself (double-click), not in the ribbon
+    // Text content editing lives on the shape itself (double-click); styles live in the ribbon
     expect(screen.queryByTestId('ribbon-shape-text-shape-text')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('ribbon-shape-text-bold'));
+    fireEvent.click(screen.getByTestId('ribbon-shape-text-italic'));
+    fireEvent.click(screen.getByTestId('ribbon-shape-text-underline'));
+    expect(onUpdateShape).toHaveBeenCalledWith({ textBold: true });
+    expect(onUpdateShape).toHaveBeenCalledWith({ textItalic: true });
+    expect(onUpdateShape).toHaveBeenCalledWith({ textUnderline: true });
 
     fireEvent.click(screen.getByTestId('ribbon-shape-arrange-shape-bring-front'));
     fireEvent.click(screen.getByTestId('ribbon-shape-arrange-shape-send-back'));

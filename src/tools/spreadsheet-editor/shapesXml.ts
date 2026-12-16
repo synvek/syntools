@@ -4,6 +4,7 @@ import { emuToPx } from '../../core/drawing/geometry';
 import { escapeXml, parseShapeGeometry, prstGeomXml } from '../../core/drawing/drawingml';
 import {
   attr,
+  boolAttr,
   childOf,
   childrenOf,
   localNameOf,
@@ -11,7 +12,7 @@ import {
   textOf,
   type XmlNode,
 } from '../../core/drawing/xmlNode';
-import type { SheetShapeConfig } from './shapes';
+import { DEFAULT_SHAPE_TEXT_SIZE, type SheetShapeConfig } from './shapes';
 import {
   DEFAULT_SPAN_METRICS,
   EMU_PER_PX,
@@ -82,12 +83,30 @@ export function buildShapePlan(source: ShapePlanSource): XlsxShapePlan {
 function txBodyXml(shape: SheetShapeConfig): string {
   const text = (shape.text ?? '').trim();
   if (!text) return '';
+  const size =
+    shape.textSize && Number.isFinite(shape.textSize) && shape.textSize > 0
+      ? shape.textSize
+      : DEFAULT_SHAPE_TEXT_SIZE;
+  const attrs = [
+    'lang="zh-CN"',
+    'altLang="en-US"',
+    `sz="${Math.round(size * 100)}"`,
+    ...(shape.textBold ? ['b="1"'] : []),
+    ...(shape.textItalic ? ['i="1"'] : []),
+    ...(shape.textUnderline ? ['u="sng"'] : []),
+    'dirty="0"',
+  ].join(' ');
+  const color = shape.textColor
+    ? `<a:solidFill><a:srgbClr val="${hexOf(shape.textColor)}"/></a:solidFill>`
+    : '';
+  const rPr = color ? `<a:rPr ${attrs}>${color}</a:rPr>` : `<a:rPr ${attrs}/>`;
+  const align = shape.textAlign === 'left' ? 'l' : shape.textAlign === 'right' ? 'r' : 'ctr';
   return (
     '<xdr:txBody>' +
     '<a:bodyPr vertOverflow="clip" horzOverflow="clip" wrap="square" rtlCol="0" anchor="ctr" anchorCtr="1"/>' +
     '<a:lstStyle/>' +
-    '<a:p><a:pPr algn="ctr"/>' +
-    '<a:r><a:rPr lang="zh-CN" altLang="en-US" sz="1400" dirty="0"/><a:t>' +
+    `<a:p><a:pPr algn="${align}"/>` +
+    `<a:r>${rPr}<a:t>` +
     escapeXml(text) +
     '</a:t></a:r></a:p></xdr:txBody>'
   );
@@ -268,6 +287,30 @@ function strokeColor(spPr: XmlNode | undefined): string | null {
   return value && /^[0-9a-fA-F]{6}$/.test(value) ? `#${value.toLowerCase()}` : null;
 }
 
+/** Read the single run/paragraph style back out of `txBody` (b/i/u, sz, colour, alignment) */
+function parseTextStyle(textBody: XmlNode | undefined): Partial<SheetShapeConfig> {
+  if (!textBody) return {};
+  const nodes = childrenOf(textBody);
+  const rPr = collect(nodes, 'rPr')[0];
+  const pPr = collect(nodes, 'pPr')[0];
+  const out: Partial<SheetShapeConfig> = {};
+  const align = attr(pPr, 'algn');
+  if (align === 'l') out.textAlign = 'left';
+  else if (align === 'r') out.textAlign = 'right';
+  else if (align === 'ctr') out.textAlign = 'center';
+  if (boolAttr(rPr, 'b')) out.textBold = true;
+  if (boolAttr(rPr, 'i')) out.textItalic = true;
+  const underline = attr(rPr, 'u');
+  if (underline && underline !== 'none') out.textUnderline = true;
+  const size = numAttr(rPr, 'sz');
+  if (size && size > 0) out.textSize = Math.round((size / 100) * 10) / 10;
+  const solid = childOf(rPr, 'solidFill');
+  const srgb = solid ? childOf(solid, 'srgbClr') : undefined;
+  const color = attr(srgb, 'val');
+  if (color && /^[0-9a-fA-F]{6}$/.test(color)) out.textColor = `#${color.toLowerCase()}`;
+  return out;
+}
+
 /** One `xdr:oneCellAnchor` (or `twoCellAnchor`) → a shape config */
 function parseAnchor(
   node: XmlNode,
@@ -314,6 +357,7 @@ function parseAnchor(
     fill: fillColor(spPr) ?? '#4472c4',
     stroke: strokeColor(spPr) ?? '#2f5597',
     strokeWidth: Math.round(emuToPx(numAttr(childOf(spPr, 'ln'), 'w') ?? 0) * 10) / 10,
+    ...parseTextStyle(textBody),
     ...(text ? { text } : {}),
     z: index,
   };

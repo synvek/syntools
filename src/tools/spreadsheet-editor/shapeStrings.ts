@@ -407,6 +407,7 @@ const EXTRA_COPY: Record<
   string,
   {
     shapeFormat: string;
+    shapeTextStyle: string;
     shapeChange: string;
     shapeStyle: string;
     shapeArrange: string;
@@ -416,6 +417,7 @@ const EXTRA_COPY: Record<
 > = {
   zh: {
     shapeFormat: '形状格式',
+    shapeTextStyle: '文本样式',
     shapeChange: '更改形状',
     shapeStyle: '形状样式',
     shapeArrange: '排列',
@@ -424,6 +426,7 @@ const EXTRA_COPY: Record<
   },
   en: {
     shapeFormat: 'Shape format',
+    shapeTextStyle: 'Text Style',
     shapeChange: 'Change Shape',
     shapeStyle: 'Shape Styles',
     shapeArrange: 'Arrange',
@@ -433,6 +436,7 @@ const EXTRA_COPY: Record<
   },
   'zh-TW': {
     shapeFormat: '圖形格式',
+    shapeTextStyle: '文字樣式',
     shapeChange: '變更圖形',
     shapeStyle: '圖形樣式',
     shapeArrange: '排列',
@@ -441,6 +445,7 @@ const EXTRA_COPY: Record<
   },
   ja: {
     shapeFormat: '図形の書式',
+    shapeTextStyle: 'テキスト スタイル',
     shapeChange: '図形の変更',
     shapeStyle: '図形のスタイル',
     shapeArrange: '配置',
@@ -449,6 +454,7 @@ const EXTRA_COPY: Record<
   },
   fr: {
     shapeFormat: 'Format de la forme',
+    shapeTextStyle: 'Styles de texte',
     shapeChange: 'Modifier la forme',
     shapeStyle: 'Styles de forme',
     shapeArrange: 'Disposition',
@@ -458,6 +464,7 @@ const EXTRA_COPY: Record<
   },
   de: {
     shapeFormat: 'Formformat',
+    shapeTextStyle: 'Textstile',
     shapeChange: 'Form ändern',
     shapeStyle: 'Formstile',
     shapeArrange: 'Anordnen',
@@ -467,6 +474,7 @@ const EXTRA_COPY: Record<
   },
   it: {
     shapeFormat: 'Formato forma',
+    shapeTextStyle: 'Stili testo',
     shapeChange: 'Cambia forma',
     shapeStyle: 'Stili forma',
     shapeArrange: 'Disponi',
@@ -476,6 +484,7 @@ const EXTRA_COPY: Record<
   },
   es: {
     shapeFormat: 'Formato de forma',
+    shapeTextStyle: 'Estilos de texto',
     shapeChange: 'Cambiar forma',
     shapeStyle: 'Estilos de forma',
     shapeArrange: 'Organizar',
@@ -485,6 +494,7 @@ const EXTRA_COPY: Record<
   },
   pt: {
     shapeFormat: 'Formato da forma',
+    shapeTextStyle: 'Estilos de texto',
     shapeChange: 'Alterar forma',
     shapeStyle: 'Estilos de forma',
     shapeArrange: 'Organizar',

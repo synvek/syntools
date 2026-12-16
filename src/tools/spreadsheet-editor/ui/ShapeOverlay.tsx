@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   anchorToPx,
   contentVisibleBox,
+  DEFAULT_SHAPE_TEXT_ALIGN,
+  DEFAULT_SHAPE_TEXT_COLOR,
+  DEFAULT_SHAPE_TEXT_SIZE,
   pxToAnchor,
   screenDeltaToContent,
   shapeLayerClip,
@@ -40,6 +43,21 @@ interface DragOrigin {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), Math.max(min, max));
+}
+
+/** One run style for the shape text: the canvas text and the inline editor share this exactly */
+function shapeTextStyle(shape: SheetShapeConfig, zoom: number): CSSProperties {
+  return {
+    fontSize: (shape.textSize ?? DEFAULT_SHAPE_TEXT_SIZE) * zoom,
+    color: shape.textColor ?? DEFAULT_SHAPE_TEXT_COLOR,
+    lineHeight: 1.25,
+    textAlign: shape.textAlign ?? DEFAULT_SHAPE_TEXT_ALIGN,
+    fontWeight: shape.textBold ? 700 : 400,
+    fontStyle: shape.textItalic ? 'italic' : 'normal',
+    textDecoration: shape.textUnderline ? 'underline' : 'none',
+    whiteSpace: 'pre-wrap',
+    wordBreak: 'break-word',
+  };
 }
 
 const HANDLE_STYLE: Record<Handle, string> = {
@@ -402,23 +420,20 @@ function ShapeNode({
                 finishEditing();
               }
             }}
-            className="max-h-full w-full overflow-hidden text-center outline-none"
+            className="max-h-full w-full overflow-hidden outline-none"
             style={{
-              fontSize: 14 * zoom,
-              color: '#ffffff',
-              lineHeight: 1.25,
-              whiteSpace: 'pre-wrap',
-              wordBreak: 'break-word',
+              ...shapeTextStyle(shape, zoom),
               cursor: 'text',
             }}
           />
         </div>
       ) : shape.text ? (
         <div
-          className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden px-2 text-center"
-          style={{ fontSize: 14 * zoom, color: '#ffffff', lineHeight: 1.25 }}
+          data-testid="sheet-shape-text"
+          className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden px-2"
+          style={shapeTextStyle(shape, zoom)}
         >
-          <span className="line-clamp-3">{shape.text}</span>
+          <span className="line-clamp-3 w-full">{shape.text}</span>
         </div>
       ) : null}
 

@@ -101,6 +101,46 @@ describe('xdr:sp 结构', () => {
     expect(xml).toContain('<a:avLst><a:gd name="adj1" fmla="val 25000"/></a:avLst>');
   });
 
+  it('文字样式写进 txBody 并可原样回读', async () => {
+    const original = shape({
+      text: '样式',
+      textSize: 18,
+      textColor: '#ff8800',
+      textBold: true,
+      textItalic: true,
+      textUnderline: true,
+      textAlign: 'left',
+    });
+    const xml = buildShapeElementXml(original, 2);
+    expect(xml).toContain('sz="1800"');
+    expect(xml).toContain('b="1"');
+    expect(xml).toContain('i="1"');
+    expect(xml).toContain('u="sng"');
+    expect(xml).toContain('<a:srgbClr val="FF8800"/>');
+    expect(xml).toContain('<a:pPr algn="l"/>');
+    // Default text keeps the legacy compact run properties (no explicit colour override)
+    expect(buildShapeElementXml(shape({ text: '默认' }), 2)).toContain(
+      '<a:rPr lang="zh-CN" altLang="en-US" sz="1400" dirty="0"/>',
+    );
+
+    const exported = await exportSnapshotToBytes(makeSnapshot({ syntoolsShapes: [original] }));
+    expect(exported.ok).toBe(true);
+    if (!exported.ok) return;
+    const imported = await importXlsxToSnapshot(fileOf(exported.value, 'styled-shapes.xlsx'));
+    expect(imported.ok).toBe(true);
+    if (!imported.ok) return;
+    const [restored] = imported.value.syntoolsShapes ?? [];
+    expect(restored).toMatchObject({
+      text: '样式',
+      textSize: 18,
+      textColor: '#ff8800',
+      textBold: true,
+      textItalic: true,
+      textUnderline: true,
+      textAlign: 'left',
+    });
+  });
+
   it('锚点偏移按 EMU 换算，且 ext 与 spPr 的 ext 一致', () => {
     const xml = buildShapeAnchorXml(shape(), 2);
     expect(xml.startsWith('<xdr:oneCellAnchor>')).toBe(true);

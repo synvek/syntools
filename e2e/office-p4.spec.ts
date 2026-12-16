@@ -134,9 +134,16 @@ test('spreadsheet: selecting a shape opens the contextual 形状格式 tab, not 
   await rotate.press('Enter');
   await expect(shape).toHaveAttribute('style', /rotate\(90deg\)/);
 
-  // Text content is edited by double-clicking the shape, not through a ribbon text field
+  // Text content is edited by double-clicking the shape, not through a ribbon text field;
+  // text styling buttons live in the contextual 文本样式 group
   await expect(page.getByTestId('ribbon-shape-text-shape-text')).toHaveCount(0);
-  await expect(page.locator('[data-ribbon-group="shape-text"]')).toHaveCount(0);
+  await expect(page.locator('[data-ribbon-group="shape-text"]')).toHaveCount(1);
+  await expect(page.getByTestId('ribbon-shape-text-font-size')).toBeVisible();
+  await expect(page.getByTestId('ribbon-shape-text-color')).toBeVisible();
+  await expect(page.getByTestId('ribbon-shape-text-bold')).toBeVisible();
+  await expect(page.getByTestId('ribbon-shape-text-italic')).toBeVisible();
+  await expect(page.getByTestId('ribbon-shape-text-underline')).toBeVisible();
+  await expect(page.getByTestId('ribbon-shape-text-align-center')).toBeVisible();
 
   await page.getByTestId('ribbon-shape-style-shape-fill').click();
   await page.getByRole('button', { name: '#C00000' }).click();
@@ -170,6 +177,16 @@ test('spreadsheet: double-clicking a shape edits its text in place', async ({ pa
   await page.keyboard.press('Enter');
   await expect(editor).toHaveCount(0);
   await expect(shape).toContainText('季度汇总');
+
+  // Shape text styling from the contextual ribbon: bold / italic / underline paint the text
+  await page.getByTestId('ribbon-shape-text-bold').click();
+  await expect(page.getByTestId('ribbon-shape-text-bold')).toHaveAttribute('aria-pressed', 'true');
+  const shapeText = shape.getByTestId('sheet-shape-text');
+  await expect(shapeText).toHaveCSS('font-weight', '700');
+  await page.getByTestId('ribbon-shape-text-italic').click();
+  await expect(shapeText).toHaveCSS('font-style', 'italic');
+  await page.getByTestId('ribbon-shape-text-underline').click();
+  await expect(shapeText).toHaveCSS('text-decoration-line', 'underline');
 
   // Reopening shows the committed text; Escape also finishes editing with the new text
   await page.mouse.dblclick(center.x, center.y);

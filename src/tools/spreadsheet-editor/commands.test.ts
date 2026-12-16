@@ -424,6 +424,7 @@ describe('contextual shape format tab', () => {
     expect(tabs[tabs.length - 1]?.groups.map((group) => group.id)).toEqual([
       'shape',
       'shape-style',
+      'shape-text',
       'shape-arrange',
     ]);
   });
@@ -482,6 +483,60 @@ describe('contextual shape format tab', () => {
 
     // Shape text is edited in place by double-clicking the shape; the ribbon has no text content field
     expect(items.some((entry) => entry.id === 'shape-text')).toBe(false);
+  });
+
+  it('styles shape text from the ribbon without a text content field', () => {
+    const updateShape = vi.fn();
+    const items = shapeItems(makeCtx({ selectedShape: shape, updateShape }));
+    const byId = (id: string) => {
+      const item = items.find((entry) => entry.id === id);
+      if (!item) throw new Error(`${id} missing`);
+      return item;
+    };
+
+    const size = byId('font-size');
+    if (size.kind !== 'select') throw new Error('font-size must be a select');
+    expect(size.value).toBe('14');
+    expect(size.editable).toBe(true);
+    size.onChange('18');
+    expect(updateShape).toHaveBeenLastCalledWith({ textSize: 18 });
+    size.onChange('0');
+    expect(updateShape).toHaveBeenCalledTimes(1);
+    expect(size.fromDraft?.('abc')).toBe('14');
+    expect(size.fromDraft?.('999')).toBe('400');
+
+    const color = byId('color');
+    if (color.kind !== 'color') throw new Error('color must be a color');
+    color.onPick('#112233');
+    expect(updateShape).toHaveBeenLastCalledWith({ textColor: '#112233' });
+
+    const bold = byId('bold');
+    if (bold.kind !== 'toggle') throw new Error('bold must be a toggle');
+    expect(bold.active).toBe(false);
+    bold.onSelect();
+    expect(updateShape).toHaveBeenLastCalledWith({ textBold: true });
+
+    const italic = byId('italic');
+    if (italic.kind !== 'toggle') throw new Error('italic must be a toggle');
+    italic.onSelect();
+    expect(updateShape).toHaveBeenLastCalledWith({ textItalic: true });
+
+    const underline = byId('underline');
+    if (underline.kind !== 'toggle') throw new Error('underline must be a toggle');
+    underline.onSelect();
+    expect(updateShape).toHaveBeenLastCalledWith({ textUnderline: true });
+
+    const alignCenter = byId('align-center');
+    if (alignCenter.kind !== 'toggle') throw new Error('align-center must be a toggle');
+    expect(alignCenter.active).toBe(true);
+    const alignRight = byId('align-right');
+    if (alignRight.kind !== 'toggle') throw new Error('align-right must be a toggle');
+    alignRight.onSelect();
+    expect(updateShape).toHaveBeenLastCalledWith({ textAlign: 'right' });
+    const alignLeft = byId('align-left');
+    if (alignLeft.kind !== 'toggle') throw new Error('align-left must be a toggle');
+    alignLeft.onSelect();
+    expect(updateShape).toHaveBeenLastCalledWith({ textAlign: 'left' });
   });
 
   it('wires bring-front, send-back and delete to the shape actions', () => {

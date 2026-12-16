@@ -2,7 +2,7 @@ import { editorMenuItem, type EditorMenu } from '@/core/components/editorChrome'
 import { fontPreviewOptions } from '@/core/components/ribbon/ribbonPreviewOptions';
 import type { RibbonMenuItem, RibbonTab } from '@/core/components/ribbon/types';
 import { SHAPE_GROUPS, SHAPE_PRESETS } from '@/core/drawing/shapeCatalog';
-import type { SheetShapeConfig } from './shapes';
+import { DEFAULT_SHAPE_TEXT_ALIGN, DEFAULT_SHAPE_TEXT_SIZE, type SheetShapeConfig } from './shapes';
 import {
   BORDER_PRESETS,
   BORDER_STYLES,
@@ -980,12 +980,16 @@ const SHAPE_ROTATION_PRESETS = [0, 45, 90, 135, 180, 225, 270, 315] as const;
 const clampShapeStrokeWidth = (value: number): number =>
   Math.min(24, Math.max(0, Math.round(value * 10) / 10));
 const normalizeShapeRotation = (value: number): number => ((Math.round(value) % 360) + 360) % 360;
+const clampShapeTextSize = (value: number): number =>
+  Math.min(400, Math.max(1, Math.round(value * 10) / 10));
 
 /** Contextual 形状格式 tab: appears only while a floating shape is selected (Excel behaviour) */
 function shapeFormatTab(ctx: SheetRibbonContext, shape: SheetShapeConfig): RibbonTab {
   const update = (patch: Partial<SheetShapeConfig>) => ctx.updateShape(patch);
   const strokeWidth = String(shape.strokeWidth);
   const rotation = String(Math.round(shape.rotation ?? 0));
+  const textSize = String(shape.textSize ?? DEFAULT_SHAPE_TEXT_SIZE);
+  const textAlign = shape.textAlign ?? DEFAULT_SHAPE_TEXT_ALIGN;
 
   return {
     id: 'shape-format',
@@ -1084,6 +1088,105 @@ function shapeFormatTab(ctx: SheetRibbonContext, shape: SheetShapeConfig): Ribbo
                 const parsed = Number(value);
                 if (Number.isFinite(parsed)) update({ rotation: normalizeShapeRotation(parsed) });
               },
+            },
+          ],
+        ],
+      },
+      {
+        id: 'shape-text',
+        label: ctx.t('tools.sheet.shapeTextStyle'),
+        priority: 7,
+        items: [],
+        rows: [
+          [
+            {
+              kind: 'select',
+              id: 'font-size',
+              label: ctx.t('tools.sheet.r.fontSize'),
+              value: textSize,
+              width: 'xs',
+              editable: true,
+              display: String(DEFAULT_SHAPE_TEXT_SIZE),
+              options: FONT_SIZE_PRESETS.map((size) => ({
+                value: String(size),
+                label: String(size),
+              })),
+              fromDraft: (draft) => {
+                const parsed = Number(draft);
+                return Number.isFinite(parsed) && parsed > 0
+                  ? String(clampShapeTextSize(parsed))
+                  : textSize;
+              },
+              onChange: (value) => {
+                const parsed = Number(value);
+                if (Number.isFinite(parsed) && parsed > 0) {
+                  update({ textSize: clampShapeTextSize(parsed) });
+                }
+              },
+            },
+            {
+              kind: 'color',
+              id: 'color',
+              label: ctx.t('tools.sheet.r.fontColor'),
+              icon: 'fontColor',
+              value: shape.textColor ?? null,
+              onPick: (color) => update({ textColor: color }),
+            },
+            {
+              kind: 'toggle',
+              id: 'bold',
+              label: ctx.t('tools.sheet.r.bold'),
+              icon: 'bold',
+              size: 'small',
+              active: shape.textBold === true,
+              onSelect: () => update({ textBold: !shape.textBold }),
+            },
+            {
+              kind: 'toggle',
+              id: 'italic',
+              label: ctx.t('tools.sheet.r.italic'),
+              icon: 'italic',
+              size: 'small',
+              active: shape.textItalic === true,
+              onSelect: () => update({ textItalic: !shape.textItalic }),
+            },
+            {
+              kind: 'toggle',
+              id: 'underline',
+              label: ctx.t('tools.sheet.r.underline'),
+              icon: 'underline',
+              size: 'small',
+              active: shape.textUnderline === true,
+              onSelect: () => update({ textUnderline: !shape.textUnderline }),
+            },
+          ],
+          [
+            {
+              kind: 'toggle',
+              id: 'align-left',
+              label: ctx.t('tools.sheet.r.alignLeft'),
+              icon: 'alignLeftCell',
+              size: 'small',
+              active: textAlign === 'left',
+              onSelect: () => update({ textAlign: 'left' }),
+            },
+            {
+              kind: 'toggle',
+              id: 'align-center',
+              label: ctx.t('tools.sheet.r.alignCenter'),
+              icon: 'alignCenterCell',
+              size: 'small',
+              active: textAlign === 'center',
+              onSelect: () => update({ textAlign: 'center' }),
+            },
+            {
+              kind: 'toggle',
+              id: 'align-right',
+              label: ctx.t('tools.sheet.r.alignRight'),
+              icon: 'alignRightCell',
+              size: 'small',
+              active: textAlign === 'right',
+              onSelect: () => update({ textAlign: 'right' }),
             },
           ],
         ],

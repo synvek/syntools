@@ -12,6 +12,8 @@ import { shapePathD } from '../../core/drawing/svgPath';
  *   as the user resizes a column.
  */
 
+export type SheetShapeTextAlign = 'left' | 'center' | 'right';
+
 export interface SheetShapeConfig {
   id: string;
   /** DrawingML preset geometry name, shared with `core/drawing/SHAPE_DEFS` */
@@ -29,6 +31,13 @@ export interface SheetShapeConfig {
   strokeWidth: number;
   /** Text inside the shape (one paragraph, one run style — the documented scope) */
   text?: string;
+  /** Shape text run style; absent fields fall back to the defaults below */
+  textSize?: number;
+  textColor?: string;
+  textBold?: boolean;
+  textItalic?: boolean;
+  textUnderline?: boolean;
+  textAlign?: SheetShapeTextAlign;
   /** Stacking order, smaller is lower */
   z: number;
 }
@@ -56,6 +65,9 @@ export const DEFAULT_SHAPE_HEIGHT = 100;
 /** Colors offered to a freshly inserted shape (accent palette, not a theme reference) */
 export const SHAPE_DEFAULT_FILL = '#4472C4';
 export const SHAPE_DEFAULT_STROKE = '#2F5597';
+export const DEFAULT_SHAPE_TEXT_SIZE = 14;
+export const DEFAULT_SHAPE_TEXT_COLOR = '#FFFFFF';
+export const DEFAULT_SHAPE_TEXT_ALIGN: SheetShapeTextAlign = 'center';
 
 const clampInt = (value: number, min: number): number =>
   Number.isFinite(value) ? Math.max(min, Math.round(value)) : min;
