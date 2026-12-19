@@ -2454,6 +2454,11 @@ export default function RichTextEditorTool() {
                           }}
                           aria-hidden="true"
                         >
+                          {/* Word-style crop marks at the four corners of the text area (margin intersections) */}
+                          <span className="rte-crop-mark rte-crop-mark--tl" />
+                          <span className="rte-crop-mark rte-crop-mark--tr" />
+                          <span className="rte-crop-mark rte-crop-mark--bl" />
+                          <span className="rte-crop-mark rte-crop-mark--br" />
                           {/* Render the watermark once per sheet (matching repeated per-page printing) */}
                           {pageSetup.watermark?.text.trim() ? (
                             <span

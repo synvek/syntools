@@ -2984,16 +2984,26 @@ test.describe('document editor present mode (zh-CN)', () => {
     expect(minor).toBeGreaterThan(3.5);
     expect(minor).toBeLessThan(4);
 
-    // The vertical ruler uses the same 1cm / 1mm scale and aligns with the top of the body
+    // The horizontal ruler's tick strip starts exactly at the text area's left edge
+    const hOffset = await page
+      .locator('.rte-ruler-content:not(.rte-ruler-content--v)')
+      .evaluate((el) => {
+        const content = el.getBoundingClientRect().left;
+        const text = document.querySelector('.tiptap')!.getBoundingClientRect().left;
+        return Math.round(content - text);
+      });
+    expect(Math.abs(hOffset)).toBeLessThan(2);
+
+    // The vertical ruler uses the same 1cm / 1mm scale and its ticks align with the top of the body
     const verticalRuler = page.getByTestId('rich-text-ruler-v');
     await expect(verticalRuler).toBeVisible();
     const [vMajor, vOffset] = await verticalRuler.evaluate((el) => {
       const size = Number.parseFloat(
         getComputedStyle(el.querySelector('.rte-ruler-ticks--major')!).backgroundSize.split(' ')[1],
       );
-      const track = el.querySelector('.rte-ruler-track--v')!.getBoundingClientRect().top;
-      const content = document.querySelector('.tiptap')!.getBoundingClientRect().top;
-      return [size, Math.round(track - content)];
+      const content = el.querySelector('.rte-ruler-content--v')!.getBoundingClientRect().top;
+      const text = document.querySelector('.tiptap')!.getBoundingClientRect().top;
+      return [size, Math.round(content - text)];
     });
     expect(vMajor).toBeGreaterThan(37);
     expect(vMajor).toBeLessThan(38.5);

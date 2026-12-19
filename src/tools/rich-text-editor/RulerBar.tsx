@@ -59,7 +59,7 @@ interface RulerGeometry {
   offsetTop: number;
   /** Content area height (screen px) */
   contentHeight: number;
-  /** Top/bottom margin heights (0 in flow view) */
+  /** Visible top margin band height (page view; includes the gap above the sheet, 0 in flow view) */
   padTop: number;
   padBottom: number;
   /** Screen y of the content area's top */
@@ -70,6 +70,8 @@ interface RulerGeometry {
 
 /** Horizontal padding (matching `.rte-surface`'s `px-8`) and vertical padding (`py-8`) in flow view */
 const FLOW_PADDING_PX = 32;
+/** Top of the vertical ruler strip just below the horizontal ruler (matching `.rte-ruler`'s height) */
+const RULER_STRIP_TOP_PX = 20;
 /** Below these sizes, drawing ticks isn't worth it (very narrow window or squashed content area) */
 const MIN_RULER_WIDTH_PX = 140;
 const MIN_RULER_HEIGHT_PX = 120;
@@ -109,15 +111,22 @@ export function RulerBar({ editor, viewportRef, viewMode, zoom, metrics, margin 
       setGeo(null);
       return;
     }
+    const pageTopRel = surfaceRect.top - viewportRect.top;
+    // Vertical ruler positioning. Page view: the strip starts right below the horizontal ruler; when
+    // the page top sits lower (the workbench gap above the sheet), start the scrolling track at the
+    // strip top and let the top margin band cover the gap, so there is no extra white block between
+    // the corner and the gray margin area. Flow view: start at the content edge, no margin band.
+    const offsetTop = paged ? Math.min(pageTopRel, RULER_STRIP_TOP_PX) : pageTopRel + padTop;
+    const visiblePadTop = paged ? pageTopRel + padTop - offsetTop : 0;
     setGeo({
       offsetLeft: surfaceRect.left - viewportRect.left + (paged ? 0 : padLeft),
       width,
       padLeft: paged ? padLeft : 0,
       padRight: paged ? padRight : 0,
       contentScreenLeft: surfaceRect.left + padLeft,
-      offsetTop: surfaceRect.top - viewportRect.top + padTop,
+      offsetTop,
       contentHeight,
-      padTop: paged ? padTop : 0,
+      padTop: visiblePadTop,
       padBottom: paged ? padBottom : 0,
       contentScreenTop: surfaceRect.top + padTop,
       scrollTop: viewport.scrollTop,
