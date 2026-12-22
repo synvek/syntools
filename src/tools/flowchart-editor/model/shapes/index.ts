@@ -107,6 +107,15 @@ export interface ShapeDef {
    * The third parameter is the adjustable-parameter reader (`p('tabHeight')` etc.), with defaults declared in `ShapeDef.adjust`.
    */
   path?: (w: number, h: number, p: ParamGetter) => string;
+  /**
+   * Text area in node-local coordinates (e.g. the lifeline's header box). Defaults to the whole node;
+   * used by the canvas label/editor and the vector export so text stays inside the visible shape part.
+   */
+  labelBox?: (
+    w: number,
+    h: number,
+    p: ParamGetter,
+  ) => { x: number; y: number; width: number; height: number };
   isContainer?: boolean;
   defaultStyle?: Partial<FlowNodeStyle>;
   /**

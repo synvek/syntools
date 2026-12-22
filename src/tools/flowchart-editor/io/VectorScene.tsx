@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { absoluteRectOf, anchorOf, stubPoint } from '../core';
-import { shapeDefOf } from '../model/shapes';
+import { paramGetterFor, shapeDefOf } from '../model/shapes';
 import { iconDefOf } from '../model/icons';
 import { drawDecor, drawShape } from '../nodes/shapeDraw';
 import { columnWidths, computeTableLayout, normalizeTable, rowHeights } from '../model/table';
@@ -119,6 +119,10 @@ function ShapeNode({
   height: number;
 }): ReactElement {
   const def = shapeDefOf(node.data.kind);
+  const labelBox =
+    def && !isContainerKind(node.data.kind)
+      ? def.labelBox?.(width, height, paramGetterFor(def, style, width, height))
+      : undefined;
   return (
     <g
       transform={`translate(${round(x)} ${round(y)})`}
@@ -148,7 +152,14 @@ function ShapeNode({
           baseline
         />
       ) : (
-        <TextLines text={node.data.label} x={0} y={0} width={width} height={height} style={style} />
+        <TextLines
+          text={node.data.label}
+          x={labelBox?.x ?? 0}
+          y={labelBox?.y ?? 0}
+          width={labelBox?.width ?? width}
+          height={labelBox?.height ?? height}
+          style={style}
+        />
       )}
     </g>
   );

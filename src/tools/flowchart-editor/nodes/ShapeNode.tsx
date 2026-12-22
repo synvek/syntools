@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Handle, NodeResizer, Position, type NodeProps } from '@xyflow/react';
 import { useTranslation } from 'react-i18next';
 import { useFlowStore } from '../store';
@@ -9,7 +9,7 @@ import {
   type FlowNodeData,
   isContainerKind,
 } from '../model/types';
-import { paramValue, shapeDefOf, shapeSize } from '../model/shapes';
+import { paramGetterFor, paramValue, shapeDefOf, shapeSize } from '../model/shapes';
 import { renderInlineMarkdown } from '../model/markdown';
 import { drawDecor, drawShape } from './shapeDraw';
 import { ShapeAdjustHandles } from './ShapeAdjustHandles';
@@ -154,6 +154,14 @@ function ShapeNodeComponent({ id, data, selected, width, height }: NodeProps) {
   const justify = VERTICAL_ALIGN_FLEX[style.verticalAlign ?? 'middle'];
   const textLineHeight = style.lineHeight ?? DEFAULT_LINE_HEIGHT;
   const href = safeLinkHref(style.link);
+  /**
+   * Shape-specific text area (e.g. a lifeline's header rectangle). Shapes without one keep using the
+   * whole node box; both the editor textarea and the committed label share this area.
+   */
+  const labelBox = def?.labelBox ? def.labelBox(w, h, paramGetterFor(def, style, w, h)) : null;
+  const labelAreaStyle: CSSProperties = labelBox
+    ? { left: labelBox.x, top: labelBox.y, width: labelBox.width, height: labelBox.height }
+    : { inset: 0 };
 
   /**
    * Text auto-shrink: when content overflows, binary-search the largest font size that fits (floor 8px).
@@ -285,8 +293,9 @@ function ShapeNodeComponent({ id, data, selected, width, height }: NodeProps) {
                 commit();
               }
             }}
-            className="nodrag absolute inset-0 z-10 resize-none bg-white/90 px-2 py-1 text-[13px] outline-none dark:bg-gray-900/90"
+            className="nodrag absolute z-10 resize-none bg-white/90 px-2 py-1 text-[13px] outline-none dark:bg-gray-900/90"
             style={{
+              ...labelAreaStyle,
               color: textColor,
               fontWeight: style.bold ? 700 : 400,
               fontStyle: style.italic ? 'italic' : 'normal',
@@ -297,8 +306,9 @@ function ShapeNodeComponent({ id, data, selected, width, height }: NodeProps) {
         ) : (
           <div
             ref={labelRef}
-            className="pointer-events-none absolute inset-0 flex flex-col overflow-hidden px-2"
+            className="pointer-events-none absolute flex flex-col overflow-hidden px-2"
             style={{
+              ...labelAreaStyle,
               color: textColor,
               fontSize: fitFontSize ?? style.fontSize,
               fontWeight: style.bold ? 700 : 400,

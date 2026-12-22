@@ -23,6 +23,9 @@ export const UML_SEQUENCE_SHAPES: ShapeDef[] = [
     draw: 'path',
     size: { width: 120, height: 300 },
     path: lifelinePath,
+    // Label lives inside the header rectangle (20%..80% of the width, up to lifelineHeader high),
+    // not centered on the whole lifeline where the dashed line is.
+    labelBox: (w, _h, p) => ({ x: w * 0.2, y: 0, width: w * 0.6, height: p('lifelineHeader') }),
     adjust: [
       // Header box height: fixed pixels (40px by default), no longer scaled with the lifeline height; still draggable / adjustable in the panel
       axisAdjust({
