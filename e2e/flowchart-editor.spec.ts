@@ -1235,6 +1235,56 @@ test.describe('flowchart editor enhancements (zh-CN)', () => {
     expect(nearestAnchor).toBeLessThan(1.5);
   });
 
+  test('outline drop: the created edge matches the preview and routes from the snapped side', async ({
+    page,
+  }) => {
+    await page.goto('/tools/flowchart-editor');
+    await dropProcess(page, 140, 120);
+    await dropProcess(page, 600, 200);
+    await expect(page.locator(NODE)).toHaveCount(2);
+
+    const source = page.locator(NODE).first();
+    const target = page.locator(NODE).nth(1);
+    const box = (await target.boundingBox())!;
+    await source.hover();
+    const handle = (await source.locator('.react-flow__handle-right').boundingBox())!;
+    // Inside the target near its right edge (25% height): snaps to a right-side outline point, is outside the
+    // anchor snap radius of every fixed anchor, and is not on the 10px grid.
+    const pointer = { x: box.x + box.width - 6, y: box.y + box.height * 0.25 };
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(pointer.x, pointer.y, { steps: 12 });
+
+    const previewEnd = await page.locator('.react-flow__connection-path').evaluate((el) => {
+      const path = el as SVGPathElement;
+      const p = path.getPointAtLength(path.getTotalLength());
+      const m = path.getScreenCTM()!;
+      const sp = new DOMPoint(p.x, p.y).matrixTransform(m);
+      return { x: sp.x, y: sp.y };
+    });
+    await page.mouse.up();
+
+    await expect(page.locator(EDGE)).toHaveCount(1);
+    const end = await edgeEndpointScreen(page, 'end');
+    // The final endpoint is exactly where the preview ended (no grid-snap shift on release)
+    expect(Math.hypot(end.x - previewEnd.x, end.y - previewEnd.y)).toBeLessThan(1.5);
+    // The dynamic anchor sits on the right side of the shape, so the edge approaches horizontally from the right
+    const dynamic = target.locator('.flow-outline-handle');
+    await expect(dynamic).toHaveCount(1);
+    await expect(dynamic).toHaveAttribute('data-handlepos', 'right');
+    const approach = await page
+      .locator('.react-flow__edge-path')
+      .first()
+      .evaluate((el) => {
+        const path = el as SVGPathElement;
+        const endPoint = path.getPointAtLength(path.getTotalLength());
+        const before = path.getPointAtLength(path.getTotalLength() - 4);
+        return { dx: endPoint.x - before.x, dy: endPoint.y - before.y };
+      });
+    expect(Math.abs(approach.dx)).toBeGreaterThan(1);
+    expect(Math.abs(approach.dy)).toBeLessThan(0.5);
+  });
+
   test('reconnect: dragging an endpoint to an outline point uses a dynamic anchor', async ({
     page,
   }) => {

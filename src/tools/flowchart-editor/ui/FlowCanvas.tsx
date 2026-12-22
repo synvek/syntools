@@ -371,7 +371,9 @@ const FlowInner = forwardRef<HTMLDivElement>(function FlowInner(_props, ref) {
       // Hit-test shapes in canvas coordinates instead of elementFromPoint / closest:
       // the DOM hit test is disturbed by node internals, overlay layers (SelectionResizer / QuickConnectOverlay, etc.),
       // the 8 always-present anchor hit areas, and paint timing, causing occasional "dropped on a shape but no edge" bugs.
-      const flowPoint = screenToFlowPosition({ x: pt.x, y: pt.y });
+      // Keep the raw pointer position (no grid snapping), matching the drag preview's outline snap exactly.
+      // `screenToFlowPosition` snaps to the grid by default, which shifts the anchor away from where the preview ended.
+      const flowPoint = screenToFlowPosition({ x: pt.x, y: pt.y }, { snapToGrid: false });
       const byId = new Map(nodes.map((n) => [n.id, n] as const));
       const snap = outlineSnapAt(flowPoint, nodes, byId, {
         excludeNodeIds: [from.nodeId],
@@ -593,7 +595,8 @@ const FlowInner = forwardRef<HTMLDivElement>(function FlowInner(_props, ref) {
           if (!edge) return;
           const nodes = state.nodes;
           const byId = new Map(nodes.map((n) => [n.id, n] as const));
-          const flowPoint = screenToFlowPosition({ x: pt.x, y: pt.y });
+          // Raw pointer position (no grid snapping), so the snapped outline point matches the drag preview
+          const flowPoint = screenToFlowPosition({ x: pt.x, y: pt.y }, { snapToGrid: false });
           const keptNodeId = context.end === 'source' ? edge.target : edge.source;
           const snap = outlineSnapAt(flowPoint, nodes, byId, {
             excludeNodeIds: [keptNodeId],

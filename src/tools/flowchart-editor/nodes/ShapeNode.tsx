@@ -44,6 +44,7 @@ import {
 } from '../model/types';
 import { paramGetterFor, paramValue, shapeDefOf, shapeSize } from '../model/shapes';
 import { isOutlineAnchorHandle, resolveOutlineAnchor, shapeAnchors } from '../model/shapeAnchors';
+import type { AnchorSide } from '../model/shapeAnchors';
 import {
   hasRichLabelStyle,
   nodeLabelBaseStyle,
@@ -82,6 +83,19 @@ const HANDLES: Array<{ id: string; position: Position }> = [
  *   Right: x + width, y + height/2 → box top-left = (point.x - 1, point.y)
  * All with a 1px box and the base CSS offsets neutralized via inline styles.
  */
+function positionOfSide(side: AnchorSide): Position {
+  switch (side) {
+    case 't':
+      return Position.Top;
+    case 'b':
+      return Position.Bottom;
+    case 'l':
+      return Position.Left;
+    default:
+      return Position.Right;
+  }
+}
+
 function handleAnchorStyle(position: Position, point: { x: number; y: number }): CSSProperties {
   switch (position) {
     case Position.Top:
@@ -181,18 +195,22 @@ function ShapeNodeComponent({ id, data, selected, width, height }: NodeProps) {
         : [],
     [dynamicHandleKey],
   );
-  const dynamicHandlePoints = dynamicHandles.map((handleId) => ({
-    handleId,
-    resolved: resolveOutlineAnchor(d.kind, w, h, handleId, d.style),
-  }));
+  const dynamicHandlePoints = dynamicHandles.map((handleId) => {
+    const resolved = resolveOutlineAnchor(d.kind, w, h, handleId, d.style);
+    return {
+      handleId,
+      resolved,
+      position: resolved ? positionOfSide(resolved.side) : Position.Top,
+    };
+  });
   const handleLayoutKey = [
     ...HANDLES.map((handle) => {
       const point = handlePoints[handle.id];
       return point ? `${handle.id}:${point.x.toFixed(2)},${point.y.toFixed(2)}` : handle.id;
     }),
-    ...dynamicHandlePoints.map(({ handleId, resolved }) =>
+    ...dynamicHandlePoints.map(({ handleId, resolved, position }) =>
       resolved
-        ? `${handleId}:${resolved.point.x.toFixed(2)},${resolved.point.y.toFixed(2)}`
+        ? `${handleId}:${position}:${resolved.point.x.toFixed(2)},${resolved.point.y.toFixed(2)}`
         : handleId,
     ),
   ].join('|');
@@ -700,16 +718,17 @@ function ShapeNodeComponent({ id, data, selected, width, height }: NodeProps) {
           </Handle>
         ))}
 
-      {/* Dynamic outline anchors: React Flow measures these 1px boxes so edges ending on arbitrary outline points render */}
+      {/* Dynamic outline anchors: React Flow measures these 1px boxes so edges ending on arbitrary outline points render.
+          The handle side matches the outline side, so edge routing (source/target position) agrees with the drag preview. */}
       {!isContainer &&
-        dynamicHandlePoints.map(({ handleId, resolved }) =>
+        dynamicHandlePoints.map(({ handleId, resolved, position }) =>
           resolved ? (
             <Handle
               key={handleId}
               id={handleId}
               type="source"
-              position={Position.Top}
-              style={handleAnchorStyle(Position.Top, resolved.point)}
+              position={position}
+              style={handleAnchorStyle(position, resolved.point)}
               className="flow-outline-handle !pointer-events-none !h-px !w-px !min-h-0 !min-w-0 !border-0 !bg-transparent"
             />
           ) : null,
