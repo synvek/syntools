@@ -1,3 +1,7 @@
+** 0.17.2
+
+- fix(flowchart-editor): anchor connectors to real shape outlines
+
 ** 0.17.1
 
 - feat(rich-text-editor): add crop marks and align ruler geometry

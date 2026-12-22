@@ -44,6 +44,7 @@ import {
   type ShapeKind,
 } from '../model/types';
 import { shapeSize } from '../model/shapes';
+import { handleSideOf } from '../model/shapeAnchors';
 import { virtualizeThresholdOf } from '../model/perf';
 import { QuickConnectOverlay } from './QuickConnectOverlay';
 import { CanvasScrollbars } from './CanvasScrollbars';
@@ -368,15 +369,18 @@ const FlowInner = forwardRef<HTMLDivElement>(function FlowInner(_props, ref) {
       const tb = absoluteRectOf(target, byId);
       const dx = tb.x + tb.width / 2 - (sb.x + sb.width / 2);
       const dy = tb.y + tb.height / 2 - (sb.y + sb.height / 2);
-      let sh = 'b';
-      let th = 't';
-      if (Math.abs(dx) >= Math.abs(dy)) {
-        sh = dx >= 0 ? 'r' : 'l';
-        th = dx >= 0 ? 'l' : 'r';
-      } else {
-        sh = dy >= 0 ? 'b' : 't';
-        th = dy >= 0 ? 't' : 'b';
-      }
+      const horizontal = Math.abs(dx) >= Math.abs(dy);
+      const sh =
+        from.handleId && handleSideOf(from.handleId)
+          ? from.handleId
+          : horizontal
+            ? dx >= 0
+              ? 'r'
+              : 'l'
+            : dy >= 0
+              ? 'b'
+              : 't';
+      const th = horizontal ? (dx >= 0 ? 'l' : 'r') : dy >= 0 ? 't' : 'b';
       useFlowStore.getState().onConnect({
         source: from.nodeId,
         sourceHandle: sh,

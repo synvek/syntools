@@ -21,6 +21,8 @@ import {
   minNodeSize,
 } from './model/types';
 import { shapeDefOf, shapeSize } from './model/shapes';
+import { HANDLE_NOMINAL, shapeAnchors } from './model/shapeAnchors';
+import type { AnchorSide } from './model/shapeAnchors';
 import { migrateDoc, toDocV3 } from './model/migrate';
 import { emptyTable } from './model/table';
 
@@ -325,7 +327,7 @@ export interface HierarchyNode {
   width?: number | null;
   height?: number | null;
   parentId?: string | null;
-  data: { kind: ShapeKind };
+  data: { kind: ShapeKind; style?: Partial<FlowNodeStyle> };
 }
 
 function nodeSize(node: HierarchyNode): ShapeSize {
@@ -423,23 +425,12 @@ export function orderNodesByHierarchy<T extends HierarchyNode>(nodes: readonly T
   return [...lanes, ...tops, ...children];
 }
 
-export type AnchorSide = 't' | 'b' | 'l' | 'r';
-
-/** Anchor id → relative position inside the shape (kept in sync with HANDLES in ShapeNode) */
-const HANDLE_ANCHORS: Record<string, { fx: number; fy: number }> = {
-  't-l': { fx: 0.25, fy: 0 },
-  t: { fx: 0.5, fy: 0 },
-  't-r': { fx: 0.75, fy: 0 },
-  'b-l': { fx: 0.25, fy: 1 },
-  b: { fx: 0.5, fy: 1 },
-  'b-r': { fx: 0.75, fy: 1 },
-  l: { fx: 0, fy: 0.5 },
-  r: { fx: 1, fy: 0.5 },
-};
+export type { AnchorSide } from './model/shapeAnchors';
 
 /**
  * Position of an edge endpoint on the canvas and the side it sits on.
- * Without anchor info (imported data / free edges), takes the midpoint of the side facing the opposite end.
+ * Anchor points follow the shape's actual outline (diamond/ellipse/polygon/path etc.), so connectors always close on it.
+ * Without anchor info (imported data / free edges), takes the midpoint of the outline side facing the opposite end.
  */
 export function anchorOf<T extends HierarchyNode>(
   node: T,
@@ -448,26 +439,29 @@ export function anchorOf<T extends HierarchyNode>(
   other?: T,
 ): { point: { x: number; y: number }; side: AnchorSide } {
   const rect = absoluteRectOf(node, byId);
-  const anchor = handleId ? HANDLE_ANCHORS[handleId] : undefined;
+  const anchors = shapeAnchors(node.data.kind, rect.width, rect.height, node.data.style);
+  const anchor = handleId ? HANDLE_NOMINAL[handleId] : undefined;
   if (anchor) {
-    const side: AnchorSide =
-      anchor.fy === 0 ? 't' : anchor.fy === 1 ? 'b' : anchor.fx === 0 ? 'l' : 'r';
+    const local = anchors[handleId as string] ?? {
+      x: rect.width * anchor.fx,
+      y: rect.height * anchor.fy,
+    };
     return {
-      point: { x: rect.x + rect.width * anchor.fx, y: rect.y + rect.height * anchor.fy },
-      side,
+      point: { x: rect.x + local.x, y: rect.y + local.y },
+      side: anchor.side,
     };
   }
   const otherRect = other ? absoluteRectOf(other, byId) : rect;
   const dx = otherRect.x + otherRect.width / 2 - (rect.x + rect.width / 2);
   const dy = otherRect.y + otherRect.height / 2 - (rect.y + rect.height / 2);
-  if (Math.abs(dx) >= Math.abs(dy)) {
-    return dx >= 0
-      ? { point: { x: rect.x + rect.width, y: rect.y + rect.height / 2 }, side: 'r' }
-      : { point: { x: rect.x, y: rect.y + rect.height / 2 }, side: 'l' };
-  }
-  return dy >= 0
-    ? { point: { x: rect.x + rect.width / 2, y: rect.y + rect.height }, side: 'b' }
-    : { point: { x: rect.x + rect.width / 2, y: rect.y }, side: 't' };
+  let side: AnchorSide;
+  if (Math.abs(dx) >= Math.abs(dy)) side = dx >= 0 ? 'r' : 'l';
+  else side = dy >= 0 ? 'b' : 't';
+  const local = anchors[side] ?? {
+    x: side === 'l' ? 0 : side === 'r' ? rect.width : rect.width / 2,
+    y: side === 't' ? 0 : side === 'b' ? rect.height : rect.height / 2,
+  };
+  return { point: { x: rect.x + local.x, y: rect.y + local.y }, side };
 }
 
 /** Extend a point outward along its side's normal (the short stub at each end of orthogonal routing) */

@@ -1,5 +1,11 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { Handle, NodeResizer, Position, type NodeProps } from '@xyflow/react';
+import {
+  Handle,
+  NodeResizer,
+  Position,
+  useUpdateNodeInternals,
+  type NodeProps,
+} from '@xyflow/react';
 import { useTranslation } from 'react-i18next';
 import { useFlowStore } from '../store';
 import { nodeTransformCss, safeLinkHref } from '../core';
@@ -29,6 +35,7 @@ import {
   isContainerKind,
 } from '../model/types';
 import { paramGetterFor, paramValue, shapeDefOf, shapeSize } from '../model/shapes';
+import { shapeAnchors } from '../model/shapeAnchors';
 import {
   hasRichLabelStyle,
   nodeLabelBaseStyle,
@@ -45,17 +52,50 @@ import { useQuickConnect } from '../quickConnect';
 /**
  * Free-edge anchors: 3 on each of the top and bottom sides (including near both corners), 1 on each side, 8 in total.
  * With ConnectionMode.Loose, any anchor can start or end an edge, close to Draw.io's free-connection feel.
+ * The actual anchor points are projected onto each shape's real outline (see `model/shapeAnchors.ts`), so edges close
+ * on diamonds, ellipses, polygons, paths, etc. instead of floating at bounding-box corners.
  */
-const HANDLES: Array<{ id: string; position: Position; offset: string }> = [
-  { id: 't-l', position: Position.Top, offset: '25%' },
-  { id: 't', position: Position.Top, offset: '50%' },
-  { id: 't-r', position: Position.Top, offset: '75%' },
-  { id: 'b-l', position: Position.Bottom, offset: '25%' },
-  { id: 'b', position: Position.Bottom, offset: '50%' },
-  { id: 'b-r', position: Position.Bottom, offset: '75%' },
-  { id: 'l', position: Position.Left, offset: '50%' },
-  { id: 'r', position: Position.Right, offset: '50%' },
+const HANDLES: Array<{ id: string; position: Position }> = [
+  { id: 't-l', position: Position.Top },
+  { id: 't', position: Position.Top },
+  { id: 't-r', position: Position.Top },
+  { id: 'b-l', position: Position.Bottom },
+  { id: 'b', position: Position.Bottom },
+  { id: 'b-r', position: Position.Bottom },
+  { id: 'l', position: Position.Left },
+  { id: 'r', position: Position.Right },
 ];
+
+/**
+ * Place the 1px anchor box so React Flow's computed endpoint (`getHandlePosition`) lands exactly on `point`:
+ *   Top: x + width/2, y            → box top-left = (point.x, point.y)
+ *   Bottom: x + width/2, y + height → box top-left = (point.x, point.y - 1)
+ *   Left: x, y + height/2          → box top-left = (point.x, point.y)
+ *   Right: x + width, y + height/2 → box top-left = (point.x - 1, point.y)
+ * All with a 1px box and the base CSS offsets neutralized via inline styles.
+ */
+function handleAnchorStyle(position: Position, point: { x: number; y: number }): CSSProperties {
+  switch (position) {
+    case Position.Top:
+      return { left: point.x, top: point.y, transform: 'translate(-50%, 0)' };
+    case Position.Bottom:
+      return {
+        left: point.x,
+        top: point.y - 1,
+        bottom: 'auto',
+        transform: 'translate(-50%, 0)',
+      };
+    case Position.Left:
+      return { left: point.x, top: point.y, transform: 'translate(0, -50%)' };
+    default:
+      return {
+        left: point.x - 1,
+        right: 'auto',
+        top: point.y,
+        transform: 'translate(0, -50%)',
+      };
+  }
+}
 
 /**
  * Hover quick-connect arrows (draw.io / ProcessOn style): one click creates a same-kind connected shape in that direction
@@ -115,6 +155,20 @@ function ShapeNodeComponent({ id, data, selected, width, height }: NodeProps) {
   const fallback = shapeSize(d.kind);
   const w = width ?? fallback.width;
   const h = height ?? fallback.height;
+  /** Anchor points on the shape outline (shared with core.anchorOf so edges/jumps/export all agree) */
+  const handlePoints = shapeAnchors(d.kind, w, h, d.style);
+  const handleLayoutKey = HANDLES.map((handle) => {
+    const point = handlePoints[handle.id];
+    return point ? `${handle.id}:${point.x.toFixed(2)},${point.y.toFixed(2)}` : handle.id;
+  }).join('|');
+  const updateNodeInternals = useUpdateNodeInternals();
+  /**
+   * Anchor positions depend on shape kind, size and adjustable parameters; when they change, React Flow must
+   * re-measure the handles, otherwise edges would keep ending at the stale locations.
+   */
+  useEffect(() => {
+    if (!isContainerKind(d.kind)) updateNodeInternals(id);
+  }, [id, d.kind, handleLayoutKey, updateNodeInternals]);
   /**
    * Whether this shape is an endpoint of a selected edge. If so the four quick-connect arrows are hidden:
    * they overlap the edge-reconnect endpoint circles (and the node layer is above), stealing their pointer events.
@@ -598,16 +652,12 @@ function ShapeNodeComponent({ id, data, selected, width, height }: NodeProps) {
             type="source"
             position={handle.position}
             /**
-             * The anchor box is squeezed to 1px and placed inside the shape: React Flow computes edge endpoints from the anchor
-             * box's outer edge, so a larger box pushes the endpoint outward (a 12px box puts it ~6px outside the shape);
-             * once the box's outer edge coincides with the shape edge, the endpoint lands exactly on it.
+             * The anchor box is squeezed to 1px and positioned on the shape outline: React Flow computes edge endpoints
+             * from the anchor box's outer edge, so a larger box pushes the endpoint outward; with a 1px box whose outer
+             * edge coincides with the outline point, the endpoint lands exactly on the shape outline.
              * A 0-size box is not an option: React Flow then lacks anchor measurements and cannot start an edge from it.
              */
-            style={
-              handle.position === Position.Top || handle.position === Position.Bottom
-                ? { left: handle.offset, transform: 'translate(-50%, 0)' }
-                : { top: handle.offset, transform: 'translate(0, -50%)' }
-            }
+            style={handleAnchorStyle(handle.position, handlePoints[handle.id] ?? { x: 0, y: 0 })}
             className="!h-px !w-px !min-h-0 !min-w-0 !border-0 !bg-transparent"
           >
             {/* Visible dot (12px): centered on the anchor center (i.e. the shape edge) and carries the actual click */}

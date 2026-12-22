@@ -2,19 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useViewport } from '@xyflow/react';
 import { useFlowStore } from '../store';
-import { absoluteRectOf } from '../core';
-
-/** Relative positions and outward normals of the eight anchors inside a shape (matching HANDLES in ShapeNode) */
-const HANDLE_SIDES: Record<string, { fx: number; fy: number }> = {
-  't-l': { fx: 0.25, fy: 0 },
-  t: { fx: 0.5, fy: 0 },
-  't-r': { fx: 0.75, fy: 0 },
-  'b-l': { fx: 0.25, fy: 1 },
-  b: { fx: 0.5, fy: 1 },
-  'b-r': { fx: 0.75, fy: 1 },
-  l: { fx: 0, fy: 0.5 },
-  r: { fx: 1, fy: 0.5 },
-};
+import { anchorOf } from '../core';
 
 /** Square edge length (canvas units, scales with zoom): shorter than the arrow, covering its root while leaving most of it visible */
 const SQUARE = 9;
@@ -105,28 +93,12 @@ export function EdgeEndpointHandles() {
     for (const end of ['source', 'target'] as const) {
       const node = byId.get(end === 'source' ? edge.source : edge.target);
       if (!node) continue;
-      const rect = absoluteRectOf(node, byId);
-      const handleId = (end === 'source' ? edge.sourceHandle : edge.targetHandle) ?? '';
-      const side = HANDLE_SIDES[handleId];
-      let px: number;
-      let py: number;
-      if (side) {
-        px = rect.x + rect.width * side.fx;
-        py = rect.y + rect.height * side.fy;
-      } else {
-        // Edges without anchor info (e.g. imported data): take the midpoint of the side facing the opposite end from their relative positions
-        const other = byId.get(end === 'source' ? edge.target : edge.source);
-        const oRect = other ? absoluteRectOf(other, byId) : rect;
-        const dx = oRect.x + oRect.width / 2 - (rect.x + rect.width / 2);
-        const dy = oRect.y + oRect.height / 2 - (rect.y + rect.height / 2);
-        if (Math.abs(dx) >= Math.abs(dy)) {
-          px = rect.x + (dx >= 0 ? rect.width : 0);
-          py = rect.y + rect.height / 2;
-        } else {
-          px = rect.x + rect.width / 2;
-          py = rect.y + (dy >= 0 ? rect.height : 0);
-        }
-      }
+      const handleId = (end === 'source' ? edge.sourceHandle : edge.targetHandle) ?? null;
+      const other = byId.get(end === 'source' ? edge.target : edge.source);
+      // Shared outline-aware anchor resolution (same point as React Flow's handle endpoint)
+      const { point } = anchorOf(node, byId, handleId, other);
+      const px = point.x;
+      const py = point.y;
       // Square center = edge endpoint (the shape edge), with no outward offset
       items.push({
         key: `${edge.id}-${end}`,

@@ -980,6 +980,127 @@ test.describe('flowchart editor enhancements (zh-CN)', () => {
     await expect(page.locator(EDGE)).toHaveCount(1);
   });
 
+  test('non-rect shapes: anchors and connectors land on the real outline (diamond / ellipse)', async ({
+    page,
+  }) => {
+    await page.goto('/tools/flowchart-editor');
+    await dropProcess(page, 190, 140);
+    await dropProcess(page, 600, 180);
+    await expect(page.locator(NODE)).toHaveCount(2);
+
+    // Switch the first shape to a diamond ("判断") and the second to an ellipse
+    const diamond = page.locator(NODE).first();
+    await diamond.click({ button: 'right' });
+    await page
+      .getByTestId('flow-context-menu')
+      .getByRole('button', { name: '流程图', exact: true })
+      .click();
+    await page.getByTestId('context-shape-decision').click();
+    await expect(diamond.locator('[data-kind]')).toHaveAttribute('data-kind', 'decision');
+
+    const ellipse = page.locator(NODE).nth(1);
+    await ellipse.click({ button: 'right' });
+    await page
+      .getByTestId('flow-context-menu')
+      .getByRole('button', { name: '通用图形', exact: true })
+      .click();
+    await page.getByTestId('context-shape-ellipse').click();
+    await expect(ellipse.locator('[data-kind]')).toHaveAttribute('data-kind', 'ellipse');
+
+    // Every handle dot center lies on the diamond outline (|x|/(w/2) + |y|/(h/2) = 1), not at the bbox corners
+    const dBox = (await diamond.boundingBox())!;
+    const dHandles = await diamond.locator('.react-flow__handle').evaluateAll((els) =>
+      els.map((el) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      }),
+    );
+    expect(dHandles).toHaveLength(8);
+    for (const c of dHandles) {
+      const nx = (c.x - dBox.x) / dBox.width;
+      const ny = (c.y - dBox.y) / dBox.height;
+      const norm = Math.abs(nx - 0.5) / 0.5 + Math.abs(ny - 0.5) / 0.5;
+      expect(norm).toBeGreaterThan(0.94);
+      expect(norm).toBeLessThan(1.06);
+    }
+
+    // Ellipse handles satisfy the ellipse equation
+    const eBox = (await ellipse.boundingBox())!;
+    const eHandles = await ellipse.locator('.react-flow__handle').evaluateAll((els) =>
+      els.map((el) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      }),
+    );
+    for (const c of eHandles) {
+      const nx = (c.x - eBox.x) / eBox.width;
+      const ny = (c.y - eBox.y) / eBox.height;
+      const e = ((nx - 0.5) / 0.5) ** 2 + ((ny - 0.5) / 0.5) ** 2;
+      expect(e).toBeGreaterThan(0.88);
+      expect(e).toBeLessThan(1.12);
+    }
+
+    // Drag from the diamond's top-left anchor and release on the ellipse body:
+    // the connector starts on the diamond's upper-left edge (w/3, h/6) and ends on the ellipse outline
+    await diamond.hover();
+    const handle = (await diamond
+      .locator('.react-flow__handle-top[data-handleid="t-l"]')
+      .boundingBox())!;
+    const eCenter = { x: eBox.x + eBox.width / 2, y: eBox.y + eBox.height / 2 };
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(eCenter.x, eCenter.y, { steps: 10 });
+    await page.mouse.up();
+    await expect(page.locator(EDGE)).toHaveCount(1);
+
+    const ends = await page
+      .locator('.react-flow__edge-path')
+      .first()
+      .evaluate((el) => {
+        const path = el as SVGPathElement;
+        const m = path.getScreenCTM()!;
+        const a = path.getPointAtLength(0);
+        const b = path.getPointAtLength(path.getTotalLength());
+        const start = new DOMPoint(a.x, a.y).matrixTransform(m);
+        const end = new DOMPoint(b.x, b.y).matrixTransform(m);
+        return { start: { x: start.x, y: start.y }, end: { x: end.x, y: end.y } };
+      });
+    const dsx = (ends.start.x - dBox.x) / dBox.width;
+    const dsy = (ends.start.y - dBox.y) / dBox.height;
+    expect(dsx).toBeCloseTo(1 / 3, 1);
+    expect(dsy).toBeCloseTo(1 / 6, 1);
+    const enx = (ends.end.x - eBox.x) / eBox.width;
+    const eny = (ends.end.y - eBox.y) / eBox.height;
+    const ellipseEq = ((enx - 0.5) / 0.5) ** 2 + ((eny - 0.5) / 0.5) ** 2;
+    expect(ellipseEq).toBeGreaterThan(0.9);
+    expect(ellipseEq).toBeLessThan(1.1);
+
+    // Switching the source shape re-measures its anchors: the existing edge endpoint moves onto the new outline
+    await diamond.click({ button: 'right' });
+    await page
+      .getByTestId('flow-context-menu')
+      .getByRole('button', { name: '通用图形', exact: true })
+      .click();
+    await page.getByTestId('context-shape-roundRect').click();
+    await expect(diamond.locator('[data-kind]')).toHaveAttribute('data-kind', 'roundRect');
+    await expect
+      .poll(async () => {
+        const b = (await diamond.boundingBox())!;
+        const p = await page
+          .locator('.react-flow__edge-path')
+          .first()
+          .evaluate((el) => {
+            const path = el as SVGPathElement;
+            const m = path.getScreenCTM()!;
+            const pt = path.getPointAtLength(0);
+            const sp = new DOMPoint(pt.x, pt.y).matrixTransform(m);
+            return { x: sp.x, y: sp.y };
+          });
+        return Math.hypot((p.x - b.x) / b.width - 0.25, (p.y - b.y) / b.height);
+      })
+      .toBeLessThan(0.08);
+  });
+
   test('onboarding: opens automatically on first visit and never again after skipping', async ({
     page,
   }) => {
