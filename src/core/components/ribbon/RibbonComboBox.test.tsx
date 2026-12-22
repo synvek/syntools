@@ -171,6 +171,81 @@ describe('RibbonComboBox', () => {
     expect(screen.getByRole('option', { name: 'Georgia' })).toBeTruthy();
   });
 
+  it('shows only the visual in a visual-only trigger while keeping option labels in the list', () => {
+    render(
+      <RibbonComboBox
+        item={item({
+          trigger: 'visual',
+          options: [
+            {
+              value: 'arial',
+              label: 'Arial',
+              visual: <span data-testid="vis-arial" />,
+            },
+            { value: 'georgia', label: 'Georgia' },
+          ],
+        })}
+        accent="blue"
+        testId="ribbon-font-font-family"
+      />,
+    );
+    const trigger = screen.getByRole('combobox', { name: '字体' });
+    expect(screen.getByTestId('vis-arial')).toBeTruthy();
+    expect(trigger.textContent).not.toContain('Arial');
+    // The tooltip carries the current value so the icon stays self-explanatory
+    expect(trigger.getAttribute('title')).toBe('字体: Arial');
+
+    fireEvent.click(trigger);
+    expect(screen.getByRole('option', { name: 'Arial' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Georgia' })).toBeTruthy();
+  });
+
+  it('falls back to the label in a visual-only trigger when the value has no visual', () => {
+    render(
+      <RibbonComboBox
+        item={item({
+          trigger: 'visual',
+          value: 'noto',
+          options: [
+            { value: 'arial', label: 'Arial', visual: <span data-testid="vis-arial" /> },
+            { value: 'noto', label: 'Noto Sans' },
+          ],
+        })}
+        accent="blue"
+        testId="ribbon-font-font-family"
+      />,
+    );
+    const trigger = screen.getByRole('combobox', { name: '字体' });
+    expect(screen.queryByTestId('vis-arial')).toBeNull();
+    expect(trigger.textContent).toContain('Noto Sans');
+    expect(trigger.getAttribute('title')).toBe('字体');
+  });
+
+  it('hides the option visual in a label-only trigger while keeping it in the list', () => {
+    render(
+      <RibbonComboBox
+        item={item({
+          trigger: 'label',
+          options: [
+            {
+              value: 'arial',
+              label: 'Arial',
+              visual: <span data-testid="vis-arial" />,
+            },
+          ],
+        })}
+        accent="blue"
+        testId="ribbon-font-font-family"
+      />,
+    );
+    const trigger = screen.getByRole('combobox', { name: '字体' });
+    expect(screen.queryByTestId('vis-arial')).toBeNull();
+    expect(trigger.textContent).toContain('Arial');
+
+    fireEvent.click(trigger);
+    expect(screen.getByTestId('vis-arial')).toBeTruthy();
+  });
+
   it('falls back to the leading visual when the value matches no option', () => {
     render(
       <RibbonComboBox

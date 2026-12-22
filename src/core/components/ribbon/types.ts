@@ -93,8 +93,9 @@ export interface RibbonSelectOption {
   label: string;
   preview?: RibbonSelectPreview;
   /**
-   * Optional leading visual (mini diagram, pattern swatch, colour chip…) shown in the trigger and the
-   * option row. Decorative only: the accessible name still comes from `label`.
+   * Optional leading visual (mini diagram, pattern swatch, colour chip…) shown in the option row
+   * and, depending on `trigger`, in the closed trigger. Decorative only: the accessible name still
+   * comes from `label`.
    */
   visual?: ReactNode;
   /** Renders as a non-selectable section title inside the list */
@@ -125,6 +126,13 @@ export interface RibbonSelectItem extends RibbonItemBase {
    * such as relation presets, where the box always shows its placeholder).
    */
   leading?: ReactNode;
+  /**
+   * What the closed trigger displays: `both` (default) keeps visual + label, `visual` shows only
+   * the option pictogram (falling back to the label when the value has no visual) and puts the
+   * value in the tooltip, `label` hides the visual so only the text value is shown. The option
+   * list always keeps visual + label.
+   */
+  trigger?: 'both' | 'visual' | 'label';
   /** Editable only: stored value → the text in the input (`'15px'` → `'15'`) */
   toDraft?: (value: string) => string;
   /** Editable only: typed text → the stored value (`'18'` → `'18px'`) */

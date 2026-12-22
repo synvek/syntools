@@ -762,13 +762,14 @@ test.describe('flowchart editor enhancements (zh-CN)', () => {
     await expect(page.getByTestId('flowchart-page-boundary')).toBeVisible();
 
     await selectRibbonOption(page, 'flowchart-grid-style', '网格线');
-    await expect(page.getByTestId('flowchart-grid-style').getByRole('combobox')).toContainText(
-      '网格线',
-    );
+    const gridStyle = page.getByTestId('flowchart-grid-style').getByRole('combobox');
+    // The trigger keeps only the pattern glyph; the value stays available via tooltip
+    await expect(gridStyle).toHaveAttribute('title', '网格: 网格线');
+    await expect(gridStyle).not.toContainText('网格线');
     await selectRibbonOption(page, 'flowchart-wheel-mode', '滚轮缩放');
-    await expect(page.getByTestId('flowchart-wheel-mode').getByRole('combobox')).toContainText(
-      '滚轮缩放',
-    );
+    const wheelMode = page.getByTestId('flowchart-wheel-mode').getByRole('combobox');
+    await expect(wheelMode).toHaveAttribute('title', '滚轮: 滚轮缩放');
+    await expect(wheelMode).not.toContainText('滚轮缩放');
   });
 
   test('rulers and guides: drag a guide out of the ruler and double-click to delete', async ({

@@ -152,7 +152,7 @@ describe('buildFlowchartRibbonTabs — 结构', () => {
     }
   });
 
-  it('开始时 / 视图里的下拉框每个选项都有图形预览，关系预设带占位图标', () => {
+  it('下拉框选项保留图形+文字，选择后按控件用途只显示图形或只显示文字', () => {
     const selects = allItems(tabs).filter(
       (entry): entry is RibbonSelectItem => entry.kind === 'select',
     );
@@ -163,7 +163,33 @@ describe('buildFlowchartRibbonTabs — 结构', () => {
         expect(option.visual).toBeTruthy();
       }
     }
-    expect(findSelect(tabs, 'edge-relation', 'relation-preset').leading).toBeTruthy();
+    const visualOnly = [
+      ['layout', 'layout-direction'],
+      ['layout', 'layout-density'],
+      ['edge-line', 'edge-type'],
+      ['edge-line', 'edge-dash'],
+      ['edge-line', 'edge-jump'],
+      ['edge-arrow', 'start-arrow'],
+      ['edge-arrow', 'end-arrow'],
+      ['grid', 'grid-style'],
+      ['canvas', 'canvas-background'],
+      ['canvas', 'wheel-mode'],
+    ] as const;
+    for (const [groupId, itemId] of visualOnly) {
+      expect(findSelect(tabs, groupId, itemId).trigger).toBe('visual');
+    }
+    const labelOnly = [
+      ['edge-line', 'stroke-width'],
+      ['edge-relation', 'relation-preset'],
+      ['grid', 'grid-size'],
+      ['grid', 'align-tolerance'],
+      ['canvas', 'paper-size'],
+    ] as const;
+    for (const [groupId, itemId] of labelOnly) {
+      expect(findSelect(tabs, groupId, itemId).trigger).toBe('label');
+    }
+    // The one-shot preset picker shows its action label, not a leading pictogram
+    expect(findSelect(tabs, 'edge-relation', 'relation-preset').leading).toBeUndefined();
   });
 
   it('标签、分组、命令的 id 都唯一', () => {

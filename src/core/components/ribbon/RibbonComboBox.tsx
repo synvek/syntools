@@ -80,6 +80,12 @@ export function RibbonComboBox({
   );
   const display = item.display ?? selected?.label ?? value;
   const triggerVisual = selected?.visual ?? item.leading;
+  const triggerMode = item.trigger ?? 'both';
+  /** `visual` hides the text, but a value without a visual (or an unknown value) still needs its label */
+  const showTriggerVisual = triggerMode !== 'label' && Boolean(triggerVisual);
+  const showTriggerLabel = triggerMode !== 'visual' || !triggerVisual;
+  const triggerTitle =
+    !showTriggerLabel && display && display !== label ? `${label}: ${display}` : label;
 
   // Editable boxes may need to display a friendlier form of the stored value ('15px' → '15')
   const toDraft = item.toDraft;
@@ -317,7 +323,7 @@ export function RibbonComboBox({
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         aria-haspopup="listbox"
-        title={label}
+        title={triggerTitle}
         disabled={disabled}
         onMouseDown={(event) => {
           if (getInlineRichTextSession()) event.preventDefault();
@@ -326,17 +332,24 @@ export function RibbonComboBox({
         onKeyDown={onListKey}
         className={`flex h-6 w-full items-center justify-between gap-0.5 rounded border border-gray-300 bg-white px-1 text-[11px] text-gray-800 outline-none transition-colors focus-visible:ring-1 disabled:cursor-not-allowed disabled:opacity-40 dark:border-[#4a4a4a] dark:bg-[#252525] dark:text-[#e8e8e8] ${RIBBON_ACCENT[accent].ring}`}
       >
-        {triggerVisual ? (
+        {showTriggerVisual ? (
           <span
-            className="flex shrink-0 items-center text-gray-600 dark:text-[#c8c8c8]"
+            className={`flex items-center text-gray-600 dark:text-[#c8c8c8] ${
+              showTriggerLabel ? 'shrink-0' : 'min-w-0 flex-1 justify-center'
+            }`}
             aria-hidden="true"
           >
             {triggerVisual}
           </span>
         ) : null}
-        <span className="min-w-0 flex-1 truncate text-left" style={previewStyle(selected?.preview)}>
-          {display}
-        </span>
+        {showTriggerLabel ? (
+          <span
+            className="min-w-0 flex-1 truncate text-left"
+            style={previewStyle(selected?.preview)}
+          >
+            {display}
+          </span>
+        ) : null}
         <span className="text-gray-500 dark:text-[#a8a8a8]">{CHEVRON}</span>
       </button>
       {popup}
