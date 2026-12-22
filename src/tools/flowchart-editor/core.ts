@@ -21,7 +21,12 @@ import {
   minNodeSize,
 } from './model/types';
 import { shapeDefOf, shapeSize } from './model/shapes';
-import { HANDLE_NOMINAL, shapeAnchors } from './model/shapeAnchors';
+import {
+  HANDLE_NOMINAL,
+  isOutlineAnchorHandle,
+  resolveOutlineAnchor,
+  shapeAnchors,
+} from './model/shapeAnchors';
 import type { AnchorSide } from './model/shapeAnchors';
 import { migrateDoc, toDocV3 } from './model/migrate';
 import { emptyTable } from './model/table';
@@ -450,6 +455,22 @@ export function anchorOf<T extends HierarchyNode>(
       point: { x: rect.x + local.x, y: rect.y + local.y },
       side: anchor.side,
     };
+  }
+  if (handleId && isOutlineAnchorHandle(handleId)) {
+    // Dynamic free anchor on the outline: re-project the stored normalized point onto the current outline
+    const resolved = resolveOutlineAnchor(
+      node.data.kind,
+      rect.width,
+      rect.height,
+      handleId,
+      node.data.style,
+    );
+    if (resolved) {
+      return {
+        point: { x: rect.x + resolved.point.x, y: rect.y + resolved.point.y },
+        side: resolved.side,
+      };
+    }
   }
   const otherRect = other ? absoluteRectOf(other, byId) : rect;
   const dx = otherRect.x + otherRect.width / 2 - (rect.x + rect.width / 2);

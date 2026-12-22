@@ -879,3 +879,119 @@ export function shapeAnchorPoint(
   if (!HANDLE_NOMINAL[handleId]) return null;
   return shapeAnchors(kind, w, h, style)[handleId] ?? null;
 }
+
+/* --------------------------- Free outline anchors (dynamic) --------------------------- */
+
+/**
+ * Dynamic anchor handles are encoded in the edge's `sourceHandle` / `targetHandle` as
+ * `outline:<fx>:<fy>` where `fx` / `fy` are the local anchor position normalized to the node size.
+ * Normalized fractions keep the anchor on the outline when the shape is resized, and the string travels with
+ * documents / clipboard / undo without adding edge fields.
+ */
+export const OUTLINE_ANCHOR_PREFIX = 'outline:';
+
+const OUTLINE_HANDLE_RE = /^outline:(-?(?:\d+\.?\d*|\.\d+)):(-?(?:\d+\.?\d*|\.\d+))$/;
+
+export function isOutlineAnchorHandle(handleId: string | null | undefined): boolean {
+  return typeof handleId === 'string' && handleId.startsWith(OUTLINE_ANCHOR_PREFIX);
+}
+
+export function parseOutlineAnchorHandle(handleId: string): { fx: number; fy: number } | null {
+  const m = OUTLINE_HANDLE_RE.exec(handleId);
+  if (!m) return null;
+  const fx = Number(m[1]);
+  const fy = Number(m[2]);
+  if (!Number.isFinite(fx) || !Number.isFinite(fy)) return null;
+  return { fx, fy };
+}
+
+/** Encode a local outline point as a dynamic handle id (fractions of the node width / height) */
+export function outlineAnchorHandleForPoint(point: AnchorPoint, w: number, h: number): string {
+  const fx = w > 0 ? Math.max(0, Math.min(1, point.x / w)) : 0.5;
+  const fy = h > 0 ? Math.max(0, Math.min(1, point.y / h)) : 0.5;
+  return `${OUTLINE_ANCHOR_PREFIX}${fx.toFixed(5)}:${fy.toFixed(5)}`;
+}
+
+/** Side of the bounding box facing a local outline point (outward normal approximation) */
+export function outlineSideOfPoint(local: AnchorPoint, w: number, h: number): AnchorSide {
+  const nx = w > 0 ? (local.x - w / 2) / (w / 2) : 0;
+  const ny = h > 0 ? (local.y - h / 2) / (h / 2) : 0;
+  if (Math.abs(nx) >= Math.abs(ny)) return nx >= 0 ? 'r' : 'l';
+  return ny >= 0 ? 'b' : 't';
+}
+
+/** Nearest point on the shape outline to a local point */
+export function shapeOutlinePointAt(
+  kind: ShapeKind,
+  w: number,
+  h: number,
+  local: AnchorPoint,
+  style?: Partial<FlowNodeStyle>,
+): AnchorPoint | null {
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return null;
+  const geo = geometryFor(kind, w, h, style);
+  return nearestOnOutline(geo.subpaths, local);
+}
+
+/** Whether a local point lies inside the shape's filled region (any closed contour) */
+export function shapeOutlineContains(
+  kind: ShapeKind,
+  w: number,
+  h: number,
+  local: AnchorPoint,
+  style?: Partial<FlowNodeStyle>,
+): boolean {
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return false;
+  const geo = geometryFor(kind, w, h, style);
+  if (geo.closed.length === 0) {
+    return local.x >= 0 && local.x <= w && local.y >= 0 && local.y <= h;
+  }
+  return geo.closed.some((c) => pointInPolygon(c.pts, local));
+}
+
+/** Local point + side of a dynamic (outline) anchor handle, projected onto the current outline */
+export function resolveOutlineAnchor(
+  kind: ShapeKind,
+  w: number,
+  h: number,
+  handleId: string,
+  style?: Partial<FlowNodeStyle>,
+): { point: AnchorPoint; side: AnchorSide } | null {
+  const frac = parseOutlineAnchorHandle(handleId);
+  if (!frac) return null;
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return null;
+  const nominal: AnchorPoint = { x: frac.fx * w, y: frac.fy * h };
+  const geo = geometryFor(kind, w, h, style);
+  const point = nearestOnOutline(geo.subpaths, nominal) ?? nominal;
+  return { point, side: outlineSideOfPoint(point, w, h) };
+}
+
+const outlinePathCache = new Map<string, string>();
+
+/** SVG path data of the shape outline in local coordinates (used for the drag-time outline highlight) */
+export function shapeOutlinePath(
+  kind: ShapeKind,
+  w: number,
+  h: number,
+  style?: Partial<FlowNodeStyle>,
+): string {
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return '';
+  const key = geometryKey(kind, w, h, style);
+  const cached = outlinePathCache.get(key);
+  if (cached !== undefined) return cached;
+  const geo = geometryFor(kind, w, h, style);
+  const fmt = (v: number) => Math.round(v * 100) / 100;
+  const parts: string[] = [];
+  for (const sub of geo.subpaths) {
+    const pts = sub.pts;
+    if (pts.length === 0) continue;
+    let d = `M${fmt(pts[0].x)} ${fmt(pts[0].y)}`;
+    for (let i = 1; i < pts.length; i += 1) d += `L${fmt(pts[i].x)} ${fmt(pts[i].y)}`;
+    if (sub.closed) d += 'Z';
+    parts.push(d);
+  }
+  const path = parts.join(' ');
+  if (outlinePathCache.size >= CACHE_LIMIT) outlinePathCache.clear();
+  outlinePathCache.set(key, path);
+  return path;
+}

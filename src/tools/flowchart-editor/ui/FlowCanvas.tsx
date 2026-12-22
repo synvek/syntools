@@ -44,12 +44,15 @@ import {
   type ShapeKind,
 } from '../model/types';
 import { shapeSize } from '../model/shapes';
-import { handleSideOf } from '../model/shapeAnchors';
+import { handleSideOf, isOutlineAnchorHandle } from '../model/shapeAnchors';
+import { OUTLINE_SNAP_DISTANCE, outlineSnapAt } from '../model/outlineSnap';
 import { virtualizeThresholdOf } from '../model/perf';
 import { QuickConnectOverlay } from './QuickConnectOverlay';
 import { CanvasScrollbars } from './CanvasScrollbars';
 import { EdgeEndpointHandles } from './EdgeEndpointHandles';
 import { EdgeJumpOverlay } from './EdgeJumpOverlay';
+import { ConnectionPreview } from './ConnectionPreview';
+import { ConnectionOutlineOverlay } from './ConnectionOutlineOverlay';
 import { GuideLines, Ruler } from './Ruler';
 import { SelectionResizer } from './SelectionResizer';
 import { EdgeWaypointEditor } from './EdgeWaypointEditor';
@@ -103,6 +106,18 @@ function SketchFilter() {
 }
 
 const DROP_MIME = 'application/flowchart-kind';
+
+/** Client coordinates of a mouse / touch event (touch uses the first changed touch) */
+function eventClientPoint(event: MouseEvent | TouchEvent): { x: number; y: number } | null {
+  if ('changedTouches' in event) {
+    const touch = event.changedTouches[0];
+    return touch ? { x: touch.clientX, y: touch.clientY } : null;
+  }
+  if ('clientX' in event) {
+    return { x: (event as MouseEvent).clientX, y: (event as MouseEvent).clientY };
+  }
+  return null;
+}
 
 /** Right-click on an unselected node: make it the sole selection (syncing React Flow's internal selected flag) */
 function selectOnlyNode(id: string): void {
@@ -228,6 +243,10 @@ const FlowInner = forwardRef<HTMLDivElement>(function FlowInner(_props, ref) {
   const connectedRef = useRef(false);
   /** Whether a "reconnect endpoint" drag is in progress (the fallback creation logic is skipped then) */
   const reconnectingRef = useRef(false);
+  /** Reconnect drag context: which edge and which end is being dragged (for outline snapping on release) */
+  const reconnectRef = useRef<{ edgeId: string; end: 'source' | 'target' } | null>(null);
+  /** Whether the reconnect drag already snapped to a native handle (onReconnect ran) */
+  const reconnectedRef = useRef(false);
   /** DOM ref of this container: handed to the outside (for centering inserted nodes) and used for context-menu coordinate conversion */
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [contextMenu, setContextMenu] = useState<FlowContextTarget | null>(null);
@@ -273,6 +292,7 @@ const FlowInner = forwardRef<HTMLDivElement>(function FlowInner(_props, ref) {
   );
 
   const onReconnect = useCallback((oldEdge: FlowEdge, connection: Connection) => {
+    reconnectedRef.current = true;
     useFlowStore.getState().reconnectEdge(oldEdge.id, connection);
   }, []);
   const addNode = useFlowStore((s) => s.addNode);
@@ -318,8 +338,8 @@ const FlowInner = forwardRef<HTMLDivElement>(function FlowInner(_props, ref) {
 
   /**
    * Free-edge drop target:
-   * - on another shape's body → create an edge from the nearest side;
-   * - on a handle → already handled by onConnect, skip;
+   * - near a fixed anchor → already handled by onConnect (React Flow native snap), skip;
+   * - otherwise on / near another shape → attach to the nearest point on its outline (dynamic outline anchor);
    * - on empty canvas / itself / no drag → create nothing (only connects to existing shapes).
    */
   const onConnectEnd = useCallback(
@@ -334,13 +354,13 @@ const FlowInner = forwardRef<HTMLDivElement>(function FlowInner(_props, ref) {
       // onConnect already created the edge (drop snapped to an anchor): do not build another
       if (alreadyConnected) return;
       if (!from?.nodeId) return;
-      const pt =
-        'changedTouches' in event ? (event as TouchEvent).changedTouches[0] : (event as MouseEvent);
+      const pt = eventClientPoint(event);
+      if (!pt) return;
       // Not dragged (basically a click on an anchor): create nothing, avoiding accidental edges
       if (
         from.x !== undefined &&
         from.y !== undefined &&
-        Math.hypot(pt.clientX - from.x, pt.clientY - from.y) < 20
+        Math.hypot(pt.x - from.x, pt.y - from.y) < 20
       ) {
         return;
       }
@@ -348,22 +368,18 @@ const FlowInner = forwardRef<HTMLDivElement>(function FlowInner(_props, ref) {
       const src = nodes.find((n) => n.id === from.nodeId);
       if (!src) return;
 
-      // Hit-test "node bounding boxes" in canvas coordinates instead of elementFromPoint / closest:
+      // Hit-test shapes in canvas coordinates instead of elementFromPoint / closest:
       // the DOM hit test is disturbed by node internals, overlay layers (SelectionResizer / QuickConnectOverlay, etc.),
       // the 8 always-present anchor hit areas, and paint timing, causing occasional "dropped on a shape but no edge" bugs.
-      const flowPoint = screenToFlowPosition({ x: pt.clientX, y: pt.clientY });
+      const flowPoint = screenToFlowPosition({ x: pt.x, y: pt.y });
       const byId = new Map(nodes.map((n) => [n.id, n] as const));
-      const target = nodes.find((n) => {
-        if (n.id === from.nodeId || isContainerKind(n.data.kind)) return false;
-        const r = absoluteRectOf(n, byId);
-        return (
-          flowPoint.x >= r.x &&
-          flowPoint.x <= r.x + r.width &&
-          flowPoint.y >= r.y &&
-          flowPoint.y <= r.y + r.height
-        );
+      const snap = outlineSnapAt(flowPoint, nodes, byId, {
+        excludeNodeIds: [from.nodeId],
+        threshold: OUTLINE_SNAP_DISTANCE,
       });
-      if (!target) return; // dropped on empty space / itself / a container → create nothing
+      if (!snap) return; // dropped on empty space / itself / a container → create nothing
+      const target = byId.get(snap.nodeId);
+      if (!target) return;
 
       const sb = absoluteRectOf(src, byId);
       const tb = absoluteRectOf(target, byId);
@@ -371,7 +387,7 @@ const FlowInner = forwardRef<HTMLDivElement>(function FlowInner(_props, ref) {
       const dy = tb.y + tb.height / 2 - (sb.y + sb.height / 2);
       const horizontal = Math.abs(dx) >= Math.abs(dy);
       const sh =
-        from.handleId && handleSideOf(from.handleId)
+        from.handleId && (handleSideOf(from.handleId) || isOutlineAnchorHandle(from.handleId))
           ? from.handleId
           : horizontal
             ? dx >= 0
@@ -380,12 +396,11 @@ const FlowInner = forwardRef<HTMLDivElement>(function FlowInner(_props, ref) {
             : dy >= 0
               ? 'b'
               : 't';
-      const th = horizontal ? (dx >= 0 ? 'l' : 'r') : dy >= 0 ? 't' : 'b';
       useFlowStore.getState().onConnect({
         source: from.nodeId,
         sourceHandle: sh,
-        target: target.id,
-        targetHandle: th,
+        target: snap.nodeId,
+        targetHandle: snap.handleId,
       });
     },
     [screenToFlowPosition],
@@ -553,11 +568,53 @@ const FlowInner = forwardRef<HTMLDivElement>(function FlowInner(_props, ref) {
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
         onReconnect={onReconnect}
-        onReconnectStart={() => {
+        onReconnectStart={(_, edge, handleType) => {
           reconnectingRef.current = true;
+          reconnectedRef.current = false;
+          // handleType is the kept (opposite) end, so the dragged end is the other one
+          reconnectRef.current = {
+            edgeId: edge.id,
+            end: handleType === 'target' ? 'source' : 'target',
+          };
         }}
-        onReconnectEnd={() => {
+        onReconnectEnd={(event) => {
+          const context = reconnectRef.current;
+          const alreadyReconnected = reconnectedRef.current;
           reconnectingRef.current = false;
+          reconnectRef.current = null;
+          reconnectedRef.current = false;
+          document.body.classList.remove('flow-connecting');
+          // Native anchor snap already updated the edge through onReconnect
+          if (!context || alreadyReconnected) return;
+          const pt = eventClientPoint(event as MouseEvent | TouchEvent);
+          if (!pt) return;
+          const state = useFlowStore.getState();
+          const edge = state.edges.find((e) => e.id === context.edgeId);
+          if (!edge) return;
+          const nodes = state.nodes;
+          const byId = new Map(nodes.map((n) => [n.id, n] as const));
+          const flowPoint = screenToFlowPosition({ x: pt.x, y: pt.y });
+          const keptNodeId = context.end === 'source' ? edge.target : edge.source;
+          const snap = outlineSnapAt(flowPoint, nodes, byId, {
+            excludeNodeIds: [keptNodeId],
+            threshold: OUTLINE_SNAP_DISTANCE,
+          });
+          if (!snap) return;
+          if (context.end === 'target') {
+            state.reconnectEdge(edge.id, {
+              source: edge.source,
+              sourceHandle: edge.sourceHandle ?? null,
+              target: snap.nodeId,
+              targetHandle: snap.handleId,
+            });
+          } else {
+            state.reconnectEdge(edge.id, {
+              source: snap.nodeId,
+              sourceHandle: snap.handleId,
+              target: edge.target,
+              targetHandle: edge.targetHandle ?? null,
+            });
+          }
         }}
         onSelectionChange={onSelectionChange}
         onConnectStart={onConnectStart}
@@ -582,13 +639,15 @@ const FlowInner = forwardRef<HTMLDivElement>(function FlowInner(_props, ref) {
         }}
         onPaneContextMenu={(event) => openContextMenu(event, { kind: 'pane' })}
         connectionMode={ConnectionMode.Loose}
-        connectionRadius={32}
+        // Fixed-anchor snap radius shares the outline snap distance, so both snapping modes meet at one threshold
+        connectionRadius={OUTLINE_SNAP_DISTANCE}
         edgesReconnectable
         // The endpoint circle stays invisible and only carries "reconnect dragging":
         // EdgeEndpointHandles dispatches mousedown to it when its custom square is pressed, and React Flow finishes the drag.
         // A small radius is used to shrink the invisible click-blocking area.
         reconnectRadius={10}
         connectionLineType={connectionLineType}
+        connectionLineComponent={ConnectionPreview}
         connectionLineStyle={{ stroke: '#2563EB', strokeWidth: 2, strokeDasharray: '5 4' }}
         snapToGrid={gridEnabled}
         snapGrid={[gridSize, gridSize]}
@@ -658,6 +717,7 @@ const FlowInner = forwardRef<HTMLDivElement>(function FlowInner(_props, ref) {
       <EdgeJumpOverlay />
       <SelectionResizer />
       <HelperLines />
+      <ConnectionOutlineOverlay />
       <EdgeEndpointHandles />
       <EdgeWaypointEditor />
       <QuickConnectOverlay />

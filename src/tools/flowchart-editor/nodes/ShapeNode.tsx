@@ -1,4 +1,12 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import {
   Handle,
   NodeResizer,
@@ -35,7 +43,7 @@ import {
   isContainerKind,
 } from '../model/types';
 import { paramGetterFor, paramValue, shapeDefOf, shapeSize } from '../model/shapes';
-import { shapeAnchors } from '../model/shapeAnchors';
+import { isOutlineAnchorHandle, resolveOutlineAnchor, shapeAnchors } from '../model/shapeAnchors';
 import {
   hasRichLabelStyle,
   nodeLabelBaseStyle,
@@ -157,10 +165,37 @@ function ShapeNodeComponent({ id, data, selected, width, height }: NodeProps) {
   const h = height ?? fallback.height;
   /** Anchor points on the shape outline (shared with core.anchorOf so edges/jumps/export all agree) */
   const handlePoints = shapeAnchors(d.kind, w, h, d.style);
-  const handleLayoutKey = HANDLES.map((handle) => {
-    const point = handlePoints[handle.id];
-    return point ? `${handle.id}:${point.x.toFixed(2)},${point.y.toFixed(2)}` : handle.id;
-  }).join('|');
+  /** Dynamic outline anchor handles used by edges attached to this node (edges declare them in source/targetHandle) */
+  const dynamicHandleKey = useFlowStore((s) => {
+    let key = '';
+    for (const e of s.edges) {
+      if (e.source === id && isOutlineAnchorHandle(e.sourceHandle)) key += `|${e.sourceHandle}`;
+      if (e.target === id && isOutlineAnchorHandle(e.targetHandle)) key += `|${e.targetHandle}`;
+    }
+    return key;
+  });
+  const dynamicHandles = useMemo(
+    () =>
+      dynamicHandleKey
+        ? Array.from(new Set(dynamicHandleKey.split('|').filter(Boolean))).sort()
+        : [],
+    [dynamicHandleKey],
+  );
+  const dynamicHandlePoints = dynamicHandles.map((handleId) => ({
+    handleId,
+    resolved: resolveOutlineAnchor(d.kind, w, h, handleId, d.style),
+  }));
+  const handleLayoutKey = [
+    ...HANDLES.map((handle) => {
+      const point = handlePoints[handle.id];
+      return point ? `${handle.id}:${point.x.toFixed(2)},${point.y.toFixed(2)}` : handle.id;
+    }),
+    ...dynamicHandlePoints.map(({ handleId, resolved }) =>
+      resolved
+        ? `${handleId}:${resolved.point.x.toFixed(2)},${resolved.point.y.toFixed(2)}`
+        : handleId,
+    ),
+  ].join('|');
   const updateNodeInternals = useUpdateNodeInternals();
   /**
    * Anchor positions depend on shape kind, size and adjustable parameters; when they change, React Flow must
@@ -664,6 +699,21 @@ function ShapeNodeComponent({ id, data, selected, width, height }: NodeProps) {
             <span className="absolute left-1/2 top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 cursor-crosshair rounded-full border-2 border-white bg-blue-500 ring-2 ring-blue-300/70 opacity-0 transition-opacity group-hover/node:opacity-100" />
           </Handle>
         ))}
+
+      {/* Dynamic outline anchors: React Flow measures these 1px boxes so edges ending on arbitrary outline points render */}
+      {!isContainer &&
+        dynamicHandlePoints.map(({ handleId, resolved }) =>
+          resolved ? (
+            <Handle
+              key={handleId}
+              id={handleId}
+              type="source"
+              position={Position.Top}
+              style={handleAnchorStyle(Position.Top, resolved.point)}
+              className="flow-outline-handle !pointer-events-none !h-px !w-px !min-h-0 !min-w-0 !border-0 !bg-transparent"
+            />
+          ) : null,
+        )}
 
       {/* Hover quick-connect arrows: drag out an edge and releasing it opens the shape picker */}
       {!isContainer &&

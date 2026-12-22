@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 /**
  * Regression cases for the flowchart editor's "next-stage enhancements" (P0):
@@ -43,6 +43,52 @@ async function selectFirstEdge(page: Page) {
       return { x: sp.x, y: sp.y };
     });
   await page.mouse.click(mid!.x, mid!.y);
+}
+
+/** Switch a node's shape through the right-click context menu */
+async function changeShape(page: Page, node: Locator, category: string, shapeTestId: string) {
+  await node.click({ button: 'right' });
+  await page
+    .getByTestId('flow-context-menu')
+    .getByRole('button', { name: category, exact: true })
+    .click();
+  await page.getByTestId(shapeTestId).click();
+}
+
+/** Screen coordinates of the first edge path's start / end point */
+async function edgeEndpointScreen(page: Page, end: 'start' | 'end') {
+  return page
+    .locator('.react-flow__edge-path')
+    .first()
+    .evaluate((el, which) => {
+      const path = el as SVGPathElement;
+      const m = path.getScreenCTM()!;
+      const p = path.getPointAtLength(which === 'start' ? 0 : path.getTotalLength());
+      const sp = new DOMPoint(p.x, p.y).matrixTransform(m);
+      return { x: sp.x, y: sp.y };
+    }, end);
+}
+
+/** Resize a selected shape through the property panel geometry inputs */
+async function resizeSelected(page: Page, width: number, height: number) {
+  const w = page.getByTestId('flowchart-geo-width');
+  await w.fill(String(width));
+  await w.blur();
+  const h = page.getByTestId('flowchart-geo-height');
+  await h.fill(String(height));
+  await h.blur();
+  await expect(w).toHaveValue(String(width));
+  await expect(h).toHaveValue(String(height));
+}
+
+/** Fixed (non-dynamic) anchor centers of a node in screen coordinates */
+async function fixedHandleCenters(node: Locator) {
+  return node.locator('.react-flow__handle:not(.flow-outline-handle)').evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }),
+  );
 }
 
 /** Switch the ribbon to a tab (commands are grouped under 开始 / 排列 / 连线 / 视图) */
@@ -1099,6 +1145,155 @@ test.describe('flowchart editor enhancements (zh-CN)', () => {
         return Math.hypot((p.x - b.x) / b.width - 0.25, (p.y - b.y) / b.height);
       })
       .toBeLessThan(0.08);
+  });
+
+  test('dynamic outline anchors: dragging to an arbitrary outline point highlights the shape and snaps there', async ({
+    page,
+  }) => {
+    await page.goto('/tools/flowchart-editor');
+    await dropProcess(page, 140, 120);
+    await dropProcess(page, 600, 200);
+    await expect(page.locator(NODE)).toHaveCount(2);
+
+    const source = page.locator(NODE).first();
+    const target = page.locator(NODE).nth(1);
+    await changeShape(page, target, '通用图形', 'context-shape-ellipse');
+    await target.click();
+    await resizeSelected(page, 260, 160);
+    await expect.poll(async () => Math.round((await target.boundingBox())!.width)).toBe(260);
+    await expect.poll(async () => Math.round((await target.boundingBox())!.height)).toBe(160);
+    const targetId = await target.getAttribute('data-id');
+    const fixedHandles = await fixedHandleCenters(target);
+    expect(fixedHandles).toHaveLength(8);
+
+    await source.hover();
+    const handle = (await source.locator('.react-flow__handle-right').boundingBox())!;
+    const box = (await target.boundingBox())!;
+    // Upper-right interior of the ellipse: inside the shape but farther than the anchor snap radius from every anchor
+    const pointer = { x: box.x + box.width * 0.84, y: box.y + box.height * 0.26 };
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(pointer.x, pointer.y, { steps: 12 });
+
+    // While dragging: the target outline is highlighted and the preview line snaps to an outline point
+    const highlight = page.getByTestId('flowchart-outline-highlight');
+    await expect(highlight).toBeVisible();
+    await expect(highlight).toHaveAttribute('data-node-id', targetId!);
+    await expect(page.getByTestId('flowchart-outline-snap-point')).toBeVisible();
+    await page.mouse.up();
+
+    await expect(page.locator(EDGE)).toHaveCount(1);
+    await expect(highlight).toHaveCount(0);
+    // A dynamic handle was added for the new outline anchor
+    await expect(target.locator('.flow-outline-handle')).toHaveCount(1);
+    // The connector endpoint lies on the ellipse outline, away from all 8 fixed anchors
+    const end = await edgeEndpointScreen(page, 'end');
+    const nb = (await target.boundingBox())!;
+    const nx = (end.x - nb.x) / nb.width;
+    const ny = (end.y - nb.y) / nb.height;
+    const ellipseEq = ((nx - 0.5) / 0.5) ** 2 + ((ny - 0.5) / 0.5) ** 2;
+    expect(ellipseEq).toBeGreaterThan(0.9);
+    expect(ellipseEq).toBeLessThan(1.1);
+    for (const h of fixedHandles) {
+      expect(Math.hypot(end.x - h.x, end.y - h.y)).toBeGreaterThan(5);
+    }
+  });
+
+  test('outline highlight while snapping to a fixed anchor keeps the fixed anchor', async ({
+    page,
+  }) => {
+    await page.goto('/tools/flowchart-editor');
+    await dropProcess(page, 140, 120);
+    await dropProcess(page, 560, 160);
+    await expect(page.locator(NODE)).toHaveCount(2);
+
+    const source = page.locator(NODE).first();
+    const target = page.locator(NODE).nth(1);
+    const targetId = await target.getAttribute('data-id');
+    const fixedHandles = await fixedHandleCenters(target);
+    const box = (await target.boundingBox())!;
+    await source.hover();
+    const handle = (await source.locator('.react-flow__handle-right').boundingBox())!;
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    // Just inside the target near its top-middle anchor (within the 12-unit anchor snap radius)
+    await page.mouse.move(box.x + box.width / 2, box.y + 6, { steps: 10 });
+
+    const highlight = page.getByTestId('flowchart-outline-highlight');
+    await expect(highlight).toBeVisible();
+    await expect(highlight).toHaveAttribute('data-node-id', targetId!);
+    // Fixed anchors draw their own dot; no dynamic snap marker is added
+    await expect(page.getByTestId('flowchart-outline-snap-point')).toHaveCount(0);
+    await page.mouse.up();
+
+    await expect(page.locator(EDGE)).toHaveCount(1);
+    await expect(target.locator('.flow-outline-handle')).toHaveCount(0);
+    const end = await edgeEndpointScreen(page, 'end');
+    const nearestAnchor = Math.min(
+      ...fixedHandles.map((h) => Math.hypot(end.x - h.x, end.y - h.y)),
+    );
+    expect(nearestAnchor).toBeLessThan(1.5);
+  });
+
+  test('reconnect: dragging an endpoint to an outline point uses a dynamic anchor', async ({
+    page,
+  }) => {
+    await page.goto('/tools/flowchart-editor');
+    await dropProcess(page, 140, 120);
+    await dropProcess(page, 560, 180);
+    await expect(page.locator(NODE)).toHaveCount(2);
+
+    // Create an edge on a fixed anchor first (drop near the target's top-middle anchor)
+    const source = page.locator(NODE).first();
+    const target = page.locator(NODE).nth(1);
+    const targetBox = (await target.boundingBox())!;
+    await source.hover();
+    const sourceHandle = (await source.locator('.react-flow__handle-right').boundingBox())!;
+    await page.mouse.move(
+      sourceHandle.x + sourceHandle.width / 2,
+      sourceHandle.y + sourceHandle.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(targetBox.x + targetBox.width / 2, targetBox.y + 6, { steps: 10 });
+    await page.mouse.up();
+    await expect(page.locator(EDGE)).toHaveCount(1);
+    await expect(target.locator('.flow-outline-handle')).toHaveCount(0);
+
+    await changeShape(page, target, '通用图形', 'context-shape-ellipse');
+    await target.click();
+    await resizeSelected(page, 260, 160);
+    await expect.poll(async () => Math.round((await target.boundingBox())!.width)).toBe(260);
+    const fixedHandles = await fixedHandleCenters(target);
+    await expect(target.locator('.flow-outline-handle')).toHaveCount(0);
+
+    await selectFirstEdge(page);
+    const endpoint = page.locator('[data-testid="edge-endpoint"][data-end="target"]');
+    await expect(endpoint).toBeVisible();
+    const ep = (await endpoint.boundingBox())!;
+    const box = (await target.boundingBox())!;
+    // Lower-left interior: inside the ellipse, beyond the anchor snap radius from every anchor
+    const pointer = { x: box.x + box.width * 0.2, y: box.y + box.height * 0.7 };
+    await page.mouse.move(ep.x + ep.width / 2, ep.y + ep.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(pointer.x, pointer.y, { steps: 12 });
+
+    const highlight = page.getByTestId('flowchart-outline-highlight');
+    await expect(highlight).toBeVisible();
+    await expect(page.getByTestId('flowchart-outline-snap-point')).toBeVisible();
+    await page.mouse.up();
+
+    await expect(page.locator(EDGE)).toHaveCount(1);
+    await expect(target.locator('.flow-outline-handle')).toHaveCount(1);
+    const end = await edgeEndpointScreen(page, 'end');
+    const nb = (await target.boundingBox())!;
+    const nx = (end.x - nb.x) / nb.width;
+    const ny = (end.y - nb.y) / nb.height;
+    const ellipseEq = ((nx - 0.5) / 0.5) ** 2 + ((ny - 0.5) / 0.5) ** 2;
+    expect(ellipseEq).toBeGreaterThan(0.9);
+    expect(ellipseEq).toBeLessThan(1.1);
+    for (const h of fixedHandles) {
+      expect(Math.hypot(end.x - h.x, end.y - h.y)).toBeGreaterThan(5);
+    }
   });
 
   test('onboarding: opens automatically on first visit and never again after skipping', async ({

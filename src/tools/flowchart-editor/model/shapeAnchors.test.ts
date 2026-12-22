@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { HANDLE_IDS, shapeAnchorPoint, shapeAnchors, type AnchorPoint } from './shapeAnchors';
+import {
+  HANDLE_IDS,
+  isOutlineAnchorHandle,
+  outlineAnchorHandleForPoint,
+  parseOutlineAnchorHandle,
+  resolveOutlineAnchor,
+  shapeAnchorPoint,
+  shapeAnchors,
+  shapeOutlineContains,
+  shapeOutlinePath,
+  shapeOutlinePointAt,
+  type AnchorPoint,
+} from './shapeAnchors';
 import { SHAPE_DEFS } from './shapes';
 import { anchorOf, type HierarchyNode } from '../core';
 import type { FlowNodeStyle, ShapeKind } from './types';
@@ -297,6 +309,75 @@ describe('shapeAnchors', () => {
     expect(anchors.b).toEqual({ x: 50, y: 60 });
     expect(shapeAnchors('rect', 0, 0).t).toEqual({ x: 0, y: 0 });
   });
+
+  it('outline queries: nearest point, containment and SVG path', () => {
+    const w = 140;
+    const h = 90;
+    // Nearest outline point from the diamond center lies on the diamond boundary
+    const center = shapeOutlinePointAt('decision', w, h, { x: w / 2, y: h / 2 })!;
+    expect(center).toBeTruthy();
+    expect(Math.abs(center.x - w / 2) / (w / 2) + Math.abs(center.y - h / 2) / (h / 2)).toBeCloseTo(
+      1,
+      5,
+    );
+    expect(Math.hypot(center.x - w / 2, center.y - h / 2)).toBeLessThan(Math.min(w, h) / 2 + 0.01);
+
+    // A point inside the diamond snaps to the closest slanted edge
+    const edge = shapeOutlinePointAt('decision', w, h, { x: 60, y: 35 })!;
+    expect(Math.abs(edge.x - w / 2) / (w / 2) + Math.abs(edge.y - h / 2) / (h / 2)).toBeCloseTo(
+      1,
+      5,
+    );
+
+    // Ellipse: nearest point from the center is at half the minor axis, and stays on the ellipse
+    const ew = 120;
+    const eh = 80;
+    const ec = shapeOutlinePointAt('ellipse', ew, eh, { x: ew / 2, y: eh / 2 })!;
+    const eq = ((ec.x - ew / 2) / (ew / 2)) ** 2 + ((ec.y - eh / 2) / (eh / 2)) ** 2;
+    expect(eq).toBeCloseTo(1, 2);
+    expect(Math.hypot(ec.x - ew / 2, ec.y - eh / 2)).toBeCloseTo(eh / 2, 0);
+
+    expect(shapeOutlineContains('decision', w, h, { x: w / 2, y: h / 2 })).toBe(true);
+    expect(shapeOutlineContains('decision', w, h, { x: 2, y: 2 })).toBe(false);
+    expect(shapeOutlineContains('ellipse', ew, eh, { x: ew / 2, y: eh / 2 })).toBe(true);
+    expect(shapeOutlineContains('ellipse', ew, eh, { x: 2, y: 2 })).toBe(false);
+    expect(shapeOutlineContains('rect', 100, 60, { x: 50, y: 30 })).toBe(true);
+    expect(shapeOutlineContains('rect', 100, 60, { x: -5, y: 30 })).toBe(false);
+
+    const diamondPath = shapeOutlinePath('decision', w, h);
+    const ellipsePath = shapeOutlinePath('ellipse', ew, eh);
+    expect(diamondPath.startsWith('M')).toBe(true);
+    expect(diamondPath).toContain('Z');
+    expect(ellipsePath).not.toBe(diamondPath);
+    expect(shapeOutlinePath('rect', 0, 0)).toBe('');
+  });
+
+  it('dynamic outline anchors encode normalized points and re-project onto the outline', () => {
+    const w = 140;
+    const h = 90;
+    // (35, 22.5) lies on the upper-left diamond edge
+    const onEdge = { x: 35, y: 22.5 };
+    const handle = outlineAnchorHandleForPoint(onEdge, w, h);
+    expect(isOutlineAnchorHandle(handle)).toBe(true);
+    expect(isOutlineAnchorHandle('outline:bad')).toBe(true);
+    expect(isOutlineAnchorHandle('r')).toBe(false);
+    expect(isOutlineAnchorHandle(null)).toBe(false);
+    expect(parseOutlineAnchorHandle(handle)).toEqual({ fx: 0.25, fy: 0.25 });
+    expect(parseOutlineAnchorHandle('outline:1:2:3')).toBeNull();
+    expect(parseOutlineAnchorHandle('t')).toBeNull();
+
+    const same = resolveOutlineAnchor('decision', w, h, handle)!;
+    expect(same.point.x).toBeCloseTo(35, 3);
+    expect(same.point.y).toBeCloseTo(22.5, 3);
+
+    // A stored point that is outside the new outline is projected back onto it
+    const projected = resolveOutlineAnchor('decision', w, h, 'outline:0.10000:0.10000')!;
+    const norm =
+      Math.abs(projected.point.x - w / 2) / (w / 2) + Math.abs(projected.point.y - h / 2) / (h / 2);
+    expect(norm).toBeCloseTo(1, 4);
+    expect(resolveOutlineAnchor('decision', 0, 0, handle)).toBeNull();
+    expect(resolveOutlineAnchor('decision', w, h, 'r')).toBeNull();
+  });
 });
 
 describe('core.anchorOf uses outline anchors', () => {
@@ -355,5 +436,32 @@ describe('core.anchorOf uses outline anchors', () => {
     const l = anchorOf(node, byId, 'l', undefined);
     expect(l.point.x).toBeCloseTo(20 + 30, 4);
     expect(l.point.y).toBeCloseTo(30 + h / 2, 4);
+  });
+
+  it('resolves dynamic outline handles in absolute coordinates and follows size changes', () => {
+    const w = 140;
+    const h = 90;
+    const node = makeNode('d', 'decision', 100, 50, w, h);
+    const byId = new Map([['d', node]]);
+    const handle = outlineAnchorHandleForPoint({ x: w / 2, y: 0 }, w, h);
+    const top = anchorOf(node, byId, handle, undefined);
+    expect(top.point.x).toBeCloseTo(100 + w / 2, 4);
+    expect(top.point.y).toBeCloseTo(50, 4);
+    expect(top.side).toBe('t');
+
+    // Stored normalized point on a roundRect corner arc: after the node gets taller it is re-projected onto the outline
+    const rw = 200;
+    const rh = 100;
+    const style = { shapeParams: { cornerRadius: 24 } };
+    const cornerPoint = { x: 24 - 24 * Math.SQRT1_2, y: 24 - 24 * Math.SQRT1_2 };
+    const fracHandle = outlineAnchorHandleForPoint(cornerPoint, rw, rh);
+    const taller = makeNode('q', 'roundRect', 30, 20, rw, 300, style);
+    const tallerById = new Map([['q', taller]]);
+    const resolved = anchorOf(taller, tallerById, fracHandle, undefined);
+    const local = { x: resolved.point.x - 30, y: resolved.point.y - 20 };
+    const onOutline = shapeOutlinePointAt('roundRect', rw, 300, local, style)!;
+    expect(Math.hypot(onOutline.x - local.x, onOutline.y - local.y)).toBeLessThan(0.01);
+    // The raw normalized point (y = 300 * 0.0703) would be inside the corner arc, so projection moved it
+    expect(Math.abs(local.y - 300 * (cornerPoint.y / rh))).toBeGreaterThan(0.1);
   });
 });
