@@ -4,12 +4,37 @@ import { useTranslation } from 'react-i18next';
 import { useFlowStore } from '../store';
 import { nodeTransformCss, safeLinkHref } from '../core';
 import {
+  applyStyleToDomSelection,
+  parseRunsFromElement,
+  queryDomSelectionFlags,
+  renderRunsToElement,
+  setSelectionOffsets,
+} from '@/core/richText/dom';
+import {
+  getInlineRichTextSession,
+  isRibbonNode,
+  openInlineRichTextSession,
+} from '@/core/richText/inlineSession';
+import {
+  mergeRichTextStyle,
+  normalizeRichTextRuns,
+  plainTextOfRuns,
+  runsFromText,
+  styleOfRun,
+} from '@/core/richText/runs';
+import {
   DEFAULT_LINE_HEIGHT,
   VERTICAL_ALIGN_FLEX,
   type FlowNodeData,
   isContainerKind,
 } from '../model/types';
 import { paramGetterFor, paramValue, shapeDefOf, shapeSize } from '../model/shapes';
+import {
+  hasRichLabelStyle,
+  nodeLabelBaseStyle,
+  nodeLabelRuns,
+  richRunStyle,
+} from '../model/richText';
 import { renderInlineMarkdown } from '../model/markdown';
 import { drawDecor, drawShape } from './shapeDraw';
 import { ShapeAdjustHandles } from './ShapeAdjustHandles';
@@ -90,7 +115,6 @@ function ShapeNodeComponent({ id, data, selected, width, height }: NodeProps) {
   const fallback = shapeSize(d.kind);
   const w = width ?? fallback.width;
   const h = height ?? fallback.height;
-  const setNodeLabel = useFlowStore((s) => s.setNodeLabel);
   /**
    * Whether this shape is an endpoint of a selected edge. If so the four quick-connect arrows are hidden:
    * they overlap the edge-reconnect endpoint circles (and the node layer is above), stealing their pointer events.
@@ -112,25 +136,97 @@ function ShapeNodeComponent({ id, data, selected, width, height }: NodeProps) {
     isContainerKind(d.kind) ? s.nodes.filter((n) => n.parentId === id).length : 0,
   );
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(d.label);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const editingRef = useRef(false);
+  const editorRef = useRef<HTMLDivElement>(null);
+  const editingHostRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLDivElement>(null);
+  /** Latest node data for the inline editing session callbacks (avoids stale closures) */
+  const latestRef = useRef({ data: d });
+  latestRef.current = { data: d };
   /** Actual font size after auto-shrink (null means the original size fits without overflow) */
   const [fitFontSize, setFitFontSize] = useState<number | null>(null);
+  const finishEditingRef = useRef<() => void>(() => undefined);
 
-  useEffect(() => {
-    if (editing) {
-      setDraft(d.label);
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    }
-  }, [editing, d.label]);
+  const beginEditing = () => {
+    if (editingRef.current) return;
+    editingRef.current = true;
+    setEditing(true);
+  };
 
-  const commit = () => {
-    setNodeLabel(id, draft, true);
+  const cancelEditing = () => {
+    if (!editingRef.current) return;
+    editingRef.current = false;
     setEditing(false);
   };
+
+  const finishEditing = () => {
+    if (!editingRef.current) return;
+    editingRef.current = false;
+    const editor = editorRef.current;
+    const current = latestRef.current.data;
+    const base = nodeLabelBaseStyle(current.style);
+    const runs = editor
+      ? normalizeRichTextRuns(parseRunsFromElement(editor, base))
+      : nodeLabelRuns(current);
+    const nextText = plainTextOfRuns(runs);
+    const currentText = current.label ?? '';
+    const currentRich = Boolean(current.textRuns && current.textRuns.length > 0);
+    const baseline = currentRich
+      ? normalizeRichTextRuns(
+          (current.textRuns ?? []).map((run) => ({
+            ...mergeRichTextStyle(base, styleOfRun(run)),
+            text: run.text,
+          })),
+        )
+      : runsFromText(currentText, base);
+    const richNow = hasRichLabelStyle(runs, base);
+    const richChanged =
+      richNow !== currentRich || JSON.stringify(runs) !== JSON.stringify(baseline);
+    const changedText = nextText !== currentText;
+    setEditing(false);
+    if (!changedText && !richChanged) return;
+    useFlowStore.getState().setNodeLabelText(id, nextText, richNow ? runs : undefined, true);
+  };
+  finishEditingRef.current = finishEditing;
+
+  /**
+   * Mount the contentEditable rich-text surface when editing starts: render the stored runs and
+   * open the shared inline rich-text session so ribbon commands format the live selection.
+   */
+  useEffect(() => {
+    if (!editing) return;
+    const editor = editorRef.current;
+    if (!editor) return;
+    const current = latestRef.current.data;
+    const base = nodeLabelBaseStyle(current.style);
+    const runs = nodeLabelRuns(current);
+    renderRunsToElement(editor, runs, base);
+    editor.focus();
+    const end = plainTextOfRuns(runs).length;
+    setSelectionOffsets(editor, 0, end);
+    const session = openInlineRichTextSession({
+      root: editor,
+      getBase: () => nodeLabelBaseStyle(latestRef.current.data.style),
+      // Nodes live inside React Flow's scaled viewport, so model px already matches screen px
+      getScale: () => 1,
+    });
+    return () => session.dispose();
+  }, [editing]);
+
+  // Clicking outside the editor and the ribbon commits editing (controls that never take focus would otherwise leave it open)
+  useEffect(() => {
+    if (!editing) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (editingHostRef.current?.contains(target)) return;
+      if (isRibbonNode(target)) return;
+      finishEditingRef.current();
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => document.removeEventListener('pointerdown', onPointerDown, true);
+  }, [editing]);
 
   const style = d.style;
   const strokeColor = selected ? '#1D4ED8' : style.stroke;
@@ -162,6 +258,16 @@ function ShapeNodeComponent({ id, data, selected, width, height }: NodeProps) {
   const labelAreaStyle: CSSProperties = labelBox
     ? { left: labelBox.x, top: labelBox.y, width: labelBox.width, height: labelBox.height }
     : { inset: 0 };
+  /** Base rich-text style and materialized runs of the label */
+  const baseLabelStyle = nodeLabelBaseStyle(style);
+  const labelRuns = nodeLabelRuns(d);
+  const labelText = plainTextOfRuns(labelRuns);
+  /** Custom run sizes scale with the auto-shrink result; base-sized runs simply inherit the container size */
+  const labelSizeScale = (fitFontSize ?? style.fontSize) / style.fontSize;
+  const baseTextDecoration =
+    [baseLabelStyle.underline ? 'underline' : '', baseLabelStyle.strike ? 'line-through' : '']
+      .filter(Boolean)
+      .join(' ') || 'none';
 
   /**
    * Text auto-shrink: when content overflows, binary-search the largest font size that fits (floor 8px).
@@ -198,7 +304,7 @@ function ShapeNodeComponent({ id, data, selected, width, height }: NodeProps) {
     }
     restore();
     setFitFontSize(Math.max(8, Math.round(lo * 2) / 2));
-  }, [style.autoShrink, style.fontSize, style.lineHeight, d.label, w, h, editing]);
+  }, [style.autoShrink, style.fontSize, style.lineHeight, d.label, d.textRuns, w, h, editing]);
 
   return (
     <div
@@ -207,7 +313,9 @@ function ShapeNodeComponent({ id, data, selected, width, height }: NodeProps) {
       // Convenient for style hooks and end-to-end assertions on "current shape kind / collapsed state"
       data-kind={d.kind}
       data-collapsed={collapsed ? 'true' : undefined}
-      onDoubleClick={() => !isContainer && setEditing(true)}
+      onDoubleClick={() => {
+        if (!isContainer) beginEditing();
+      }}
       style={{ width: w, height: h, cursor: 'grab' }}
     >
       <div
@@ -274,38 +382,91 @@ function ShapeNodeComponent({ id, data, selected, width, height }: NodeProps) {
             </div>
           )
         ) : editing ? (
-          // Multi-line text: Enter / ⇧+Enter inserts a newline, ⌘/Ctrl+Enter submits, Esc cancels, blur submits automatically
-          <textarea
-            ref={inputRef}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={commit}
-            onKeyDown={(e) => {
-              // Must stop propagation: submitting unmounts the textarea synchronously, and an event bubbling on to window
-              // would make the global shortcuts mistake it for a canvas action (Enter would create another connected node)
-              e.stopPropagation();
-              if (e.key === 'Escape') {
-                setEditing(false);
-                return;
-              }
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                e.preventDefault();
-                commit();
-              }
-            }}
-            className="nodrag absolute z-10 resize-none bg-white/90 px-2 py-1 text-[13px] outline-none dark:bg-gray-900/90"
+          // Rich-text contentEditable: Enter inserts a newline, ⌘/Ctrl+Enter commits, Esc cancels, blur/outside click commits
+          <div
+            ref={editingHostRef}
+            data-testid="flowchart-label-editor-host"
+            className="nodrag absolute z-10 flex flex-col overflow-hidden px-2"
             style={{
               ...labelAreaStyle,
-              color: textColor,
-              fontWeight: style.bold ? 700 : 400,
-              fontStyle: style.italic ? 'italic' : 'normal',
-              textAlign: style.align,
-              lineHeight: textLineHeight,
+              justifyContent: justify,
+              background: style.labelBackground ?? 'rgba(255, 255, 255, 0.92)',
+              borderRadius: style.labelBackground ? 3 : undefined,
             }}
-          />
+            onPointerDown={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+            onBlur={(e) => {
+              const next = e.relatedTarget as Node | null;
+              if (e.currentTarget.contains(next) || isRibbonNode(next)) return;
+              finishEditingRef.current();
+            }}
+          >
+            <div
+              ref={editorRef}
+              data-testid="flowchart-label-editor"
+              role="textbox"
+              aria-label={t('tools.flowchart.editText')}
+              contentEditable
+              suppressContentEditableWarning
+              onKeyDown={(e) => {
+                // Must stop propagation: a committed edit unmounts the editor synchronously, and an event bubbling to window
+                // would make global shortcuts mistake it for a canvas action (Enter would create another connected node)
+                e.stopPropagation();
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  cancelEditing();
+                  return;
+                }
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                  e.preventDefault();
+                  finishEditingRef.current();
+                  return;
+                }
+                if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+                  const key = e.key.toLowerCase();
+                  const flag =
+                    key === 'b'
+                      ? 'bold'
+                      : key === 'i'
+                        ? 'italic'
+                        : key === 'u'
+                          ? 'underline'
+                          : null;
+                  if (flag) {
+                    e.preventDefault();
+                    const root = editorRef.current;
+                    if (!root) return;
+                    const session = getInlineRichTextSession();
+                    if (session && session.root === root) {
+                      session.toggleFlag(flag);
+                    } else {
+                      const flags = queryDomSelectionFlags(root, baseLabelStyle);
+                      applyStyleToDomSelection(root, baseLabelStyle, { [flag]: !flags[flag] }, 1);
+                    }
+                  }
+                }
+              }}
+              className="w-full outline-none"
+              style={{
+                color: baseLabelStyle.color ?? textColor,
+                fontSize: style.fontSize,
+                fontWeight: style.bold ? 700 : 400,
+                fontStyle: style.italic ? 'italic' : 'normal',
+                textDecoration: labelText ? undefined : baseTextDecoration,
+                textAlign: style.align,
+                fontFamily: style.fontFamily,
+                whiteSpace: 'pre-wrap',
+                overflowWrap: 'anywhere',
+                lineHeight: textLineHeight,
+                minHeight: style.fontSize * textLineHeight,
+                cursor: 'text',
+              }}
+            />
+          </div>
         ) : (
           <div
             ref={labelRef}
+            data-testid="flowchart-node-label"
             className="pointer-events-none absolute flex flex-col overflow-hidden px-2"
             style={{
               ...labelAreaStyle,
@@ -346,7 +507,21 @@ function ShapeNodeComponent({ id, data, selected, width, height }: NodeProps) {
                 dangerouslySetInnerHTML={{ __html: renderInlineMarkdown(d.label) }}
               />
             ) : (
-              d.label || ' '
+              <span
+                data-testid="flowchart-rich-label"
+                style={{ width: '100%', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+              >
+                {labelText
+                  ? labelRuns.map((run, index) => (
+                      <span
+                        key={`${index}-${run.text.slice(0, 8)}`}
+                        style={richRunStyle(baseLabelStyle, run, labelSizeScale)}
+                      >
+                        {run.text}
+                      </span>
+                    ))
+                  : ' '}
+              </span>
             )}
           </div>
         )}

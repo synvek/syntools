@@ -13,6 +13,7 @@ import {
   orderNodesByHierarchy,
 } from './core';
 import { isContainerKind, type FlowEdgeStyle } from './model/types';
+import { applyNodeStylePatch, cloneTextRuns } from './model/richText';
 import { shapeSize } from './model/shapes';
 import { themeOf, type ThemeId } from './model/themes';
 import {
@@ -338,7 +339,11 @@ export function pasteClipboard(): void {
       id: newId,
       position: { x: n.position.x + 24, y: n.position.y + 24 },
       selected: false,
-      data: { ...n.data, style: { ...n.data.style } },
+      data: {
+        ...n.data,
+        style: { ...n.data.style },
+        ...(n.data.textRuns ? { textRuns: cloneTextRuns(n.data.textRuns) } : {}),
+      },
     };
   });
   const copyEdges = clipboard.edges.map((e) => ({
@@ -415,7 +420,9 @@ export function renameNode(id: string, name: string): void {
   if (!node || node.data.label === name) return;
   useFlowStore.getState().commit();
   useFlowStore.setState({
-    nodes: nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, label: name } } : n)),
+    nodes: nodes.map((n) =>
+      n.id === id ? { ...n, data: { ...n.data, label: name, textRuns: undefined } } : n,
+    ),
   });
 }
 
@@ -437,9 +444,7 @@ export function applyTheme(themeId: ThemeId, scope: ThemeScope): void {
   useFlowStore.getState().commit();
   useFlowStore.setState({
     nodes: nodes.map((n) =>
-      !nodeIds || nodeIds.has(n.id)
-        ? { ...n, data: { ...n.data, style: { ...n.data.style, ...theme.node } } }
-        : n,
+      !nodeIds || nodeIds.has(n.id) ? { ...n, data: applyNodeStylePatch(n.data, theme.node) } : n,
     ),
     edges: edges.map((e) => {
       if (edgeIds && !edgeIds.has(e.id)) return e;

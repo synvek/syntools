@@ -289,6 +289,21 @@ export function alignToleranceVisual(value: string): ReactNode {
   ]);
 }
 
+/** Font size: a single glyph sized by the chosen px value (clamped to keep the row legible) */
+export function fontSizeVisual(value: string): ReactNode {
+  const size = Number(value);
+  const px = Number.isFinite(size) && size > 0 ? Math.min(16, Math.max(9, Math.round(size))) : 12;
+  return createElement(
+    'span',
+    {
+      className: 'inline-flex w-4 items-center justify-center font-medium leading-none',
+      style: { fontSize: px },
+      'aria-hidden': 'true',
+    },
+    'A',
+  );
+}
+
 /** Paper size: page outline matching the chosen orientation / scale */
 export function paperVisual(id: string): ReactNode {
   switch (id) {

@@ -44,6 +44,9 @@ function makeActions(overrides: Partial<FlowchartRibbonActions> = {}): Flowchart
     toggleVisible: vi.fn(),
     applyEdge: vi.fn(),
     applyRelationPreset: vi.fn(),
+    toggleTextFlag: vi.fn(),
+    setTextSize: vi.fn(),
+    setTextColor: vi.fn(),
     ...overrides,
   };
 }
@@ -65,6 +68,15 @@ function makeState(overrides: Partial<FlowchartRibbonState> = {}): FlowchartRibb
     allLocked: false,
     allHidden: false,
     themeOpen: false,
+    text: {
+      bold: false,
+      italic: false,
+      underline: false,
+      strike: false,
+      size: 13,
+      color: '#2563EB',
+      editing: false,
+    },
     ...overrides,
   };
 }
@@ -121,6 +133,7 @@ describe('buildFlowchartRibbonTabs — 结构', () => {
     ]);
     expect(tabs[0]!.groups.map((group) => group.id)).toEqual([
       'edit',
+      'font',
       'templates',
       'layout',
       'edge-line',
@@ -300,5 +313,45 @@ describe('buildFlowchartRibbonTabs — 命令接线', () => {
     const openTabs = buildFlowchartRibbonTabs(makeInput({ state: makeState({ themeOpen: true }) }));
     const theme = findItem(openTabs, 'templates', 'theme');
     if (theme.kind === 'toggle') expect(theme.active).toBe(true);
+  });
+
+  it('字体分组提供字号、颜色与富文本开关并回写动作', () => {
+    const actions = makeActions();
+    const tabs = buildFlowchartRibbonTabs(makeInput({ actions }));
+    const font = tabs[0]!.groups.find((group) => group.id === 'font');
+    expect(font?.rows?.flat().map((entry) => entry.id)).toEqual([
+      'font-size',
+      'text-color',
+      'bold',
+      'italic',
+      'underline',
+      'strike',
+    ]);
+    findSelect(tabs, 'font', 'font-size').onChange('20');
+    expect(actions.setTextSize).toHaveBeenCalledWith(20);
+    const color = findItem(tabs, 'font', 'text-color');
+    if (color.kind === 'color') color.onPick('#ff0000');
+    expect(actions.setTextColor).toHaveBeenCalledWith('#ff0000');
+    fire(tabs, 'font', 'bold');
+    expect(actions.toggleTextFlag).toHaveBeenCalledWith('bold');
+    fire(tabs, 'font', 'underline');
+    expect(actions.toggleTextFlag).toHaveBeenCalledWith('underline');
+    fire(tabs, 'font', 'strike');
+    expect(actions.toggleTextFlag).toHaveBeenCalledWith('strike');
+
+    // Without a selected node or active editor the group is disabled
+    expect(findItem(tabs, 'font', 'bold').disabled).toBe(true);
+    const editingTabs = buildFlowchartRibbonTabs(
+      makeInput({
+        state: makeState({
+          selectedNodeCount: 0,
+          text: { ...makeState().text, editing: true, bold: true, size: 20, color: '#ff0000' },
+        }),
+      }),
+    );
+    expect(findItem(editingTabs, 'font', 'bold').disabled).toBe(false);
+    const bold = findItem(editingTabs, 'font', 'bold');
+    if (bold.kind === 'toggle') expect(bold.active).toBe(true);
+    expect(findSelect(editingTabs, 'font', 'font-size').value).toBe('20');
   });
 });

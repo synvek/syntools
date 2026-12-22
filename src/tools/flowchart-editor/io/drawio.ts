@@ -442,8 +442,12 @@ function styleOf(kind: ShapeKind, style?: Partial<FlowNodeStyle>, extra: string[
     parts.push(`opacity=${Math.round(style.opacity * 100)}`);
   }
   if (style?.shadow) parts.push('shadow=1');
-  if (style?.bold) parts.push('fontStyle=1');
-  if (style?.italic) parts.push('fontStyle=2');
+  const fontStyle =
+    (style?.bold ? 1 : 0) +
+    (style?.italic ? 2 : 0) +
+    (style?.underline ? 4 : 0) +
+    (style?.strike ? 8 : 0);
+  if (fontStyle > 0) parts.push(`fontStyle=${fontStyle}`);
   if (style?.verticalAlign) parts.push(`verticalAlign=${MX_TO_VERTICAL[style.verticalAlign]}`);
   if (style?.flipH) parts.push('flipH=1');
   if (style?.flipV) parts.push('flipV=1');
@@ -481,8 +485,10 @@ function nodeStyleFromMx(
   if (map.get('shadow') === '1') out.shadow = true;
   const fontStyle = Number(map.get('fontStyle'));
   if (Number.isFinite(fontStyle) && fontStyle > 0) {
-    if (fontStyle === 1 || fontStyle === 3) out.bold = true;
-    if (fontStyle === 2 || fontStyle === 3) out.italic = true;
+    if (fontStyle & 1) out.bold = true;
+    if (fontStyle & 2) out.italic = true;
+    if (fontStyle & 4) out.underline = true;
+    if (fontStyle & 8) out.strike = true;
   }
   const dashed = map.get('dashed') === '1';
   if (dashed) {

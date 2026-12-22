@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { TFunction } from 'i18next';
+import type { RichTextFlag } from '@/core/richText/runs';
 import type {
   RibbonGroup,
   RibbonItem,
@@ -17,6 +18,7 @@ import {
   edgeDashVisual,
   edgeJumpVisual,
   edgeTypeVisual,
+  fontSizeVisual,
   gridSizeVisual,
   gridStyleVisual,
   layoutDensityVisual,
@@ -47,6 +49,35 @@ import {
 
 /** Selectable edge widths (consistent with normalizeEdgeStyle's 1–8 limit) */
 const EDGE_WIDTH_OPTIONS = ['1', '2', '3', '4', '5', '6', '8'];
+/** Preset font sizes offered by the node text format group */
+const FONT_SIZE_OPTIONS = [
+  '8',
+  '10',
+  '11',
+  '12',
+  '13',
+  '14',
+  '16',
+  '18',
+  '20',
+  '24',
+  '28',
+  '32',
+  '36',
+  '48',
+];
+
+/** Current text formatting reflected by the ribbon (live inline selection while editing) */
+export interface FlowchartTextFormatState {
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  strike: boolean;
+  size: number;
+  color: string | null;
+  /** True while a node label is being edited in place */
+  editing: boolean;
+}
 
 /** Values the flowchart ribbon derives from the store */
 export interface FlowchartRibbonState {
@@ -67,6 +98,8 @@ export interface FlowchartRibbonState {
   allLocked: boolean;
   allHidden: boolean;
   themeOpen: boolean;
+  /** Node label text formatting state */
+  text: FlowchartTextFormatState;
 }
 
 /** Commands and settings writers owned by the ribbon component's host/store */
@@ -101,6 +134,9 @@ export interface FlowchartRibbonActions {
   toggleVisible: () => void;
   applyEdge: (patch: Partial<FlowEdgeStyle>) => void;
   applyRelationPreset: (id: string) => void;
+  toggleTextFlag: (flag: RichTextFlag) => void;
+  setTextSize: (size: number) => void;
+  setTextColor: (color: string) => void;
 }
 
 export interface FlowchartRibbonInput {
@@ -237,6 +273,93 @@ export function buildFlowchartRibbonTabs(input: FlowchartRibbonInput): RibbonTab
   }));
 
   const selected = state.selectedNodeCount > 0;
+  const hasTextTarget = selected || state.text.editing;
+
+  const textGroup: RibbonGroup = {
+    id: 'font',
+    label: t('tools.flowchart.ribbon.grp.font'),
+    priority: 7,
+    items: [],
+    rows: [
+      [
+        select(
+          'font-size',
+          t('tools.flowchart.fontSize'),
+          String(state.text.size),
+          FONT_SIZE_OPTIONS.map((value) => ({
+            value,
+            label: value,
+            visual: fontSizeVisual(value),
+          })),
+          (value) => {
+            const size = Number(value);
+            if (Number.isFinite(size) && size > 0) actions.setTextSize(size);
+          },
+          'xs',
+          {
+            editable: true,
+            display: String(state.text.size),
+            disabled: !hasTextTarget,
+            testId: 'flowchart-font-size',
+          },
+        ),
+        {
+          kind: 'color',
+          id: 'text-color',
+          label: t('tools.flowchart.textColor'),
+          icon: 'fontColor',
+          value: state.text.color,
+          disabled: !hasTextTarget,
+          onPick: actions.setTextColor,
+          testId: 'flowchart-text-color',
+        },
+      ],
+      [
+        item('bold', t('tools.flowchart.bold'), 'bold', () => actions.toggleTextFlag('bold'), {
+          size: 'small',
+          active: state.text.bold,
+          disabled: !hasTextTarget,
+          testId: 'flowchart-text-bold',
+        }),
+        item(
+          'italic',
+          t('tools.flowchart.italic'),
+          'italic',
+          () => actions.toggleTextFlag('italic'),
+          {
+            size: 'small',
+            active: state.text.italic,
+            disabled: !hasTextTarget,
+            testId: 'flowchart-text-italic',
+          },
+        ),
+        item(
+          'underline',
+          t('tools.flowchart.underline'),
+          'underline',
+          () => actions.toggleTextFlag('underline'),
+          {
+            size: 'small',
+            active: state.text.underline,
+            disabled: !hasTextTarget,
+            testId: 'flowchart-text-underline',
+          },
+        ),
+        item(
+          'strike',
+          t('tools.flowchart.strike'),
+          'strike',
+          () => actions.toggleTextFlag('strike'),
+          {
+            size: 'small',
+            active: state.text.strike,
+            disabled: !hasTextTarget,
+            testId: 'flowchart-text-strike',
+          },
+        ),
+      ],
+    ],
+  };
 
   const homeGroups: RibbonGroup[] = [
     {
@@ -252,6 +375,7 @@ export function buildFlowchartRibbonTabs(input: FlowchartRibbonInput): RibbonTab
         item('delete', t('tools.flowchart.delete'), 'trash', actions.onDelete, { size: 'small' }),
       ],
     },
+    textGroup,
     {
       id: 'templates',
       label: t('tools.flowchart.ribbon.grp.templates'),

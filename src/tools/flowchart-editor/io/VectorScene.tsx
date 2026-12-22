@@ -1,6 +1,14 @@
 import type { ReactElement } from 'react';
+import {
+  mergeRichTextStyle,
+  plainTextOfRuns,
+  styleOfRun,
+  type RichTextRun,
+  type RichTextStyle,
+} from '@/core/richText/runs';
 import { absoluteRectOf, anchorOf, stubPoint } from '../core';
 import { paramGetterFor, shapeDefOf } from '../model/shapes';
+import { nodeLabelBaseStyle, nodeLabelRuns } from '../model/richText';
 import { iconDefOf } from '../model/icons';
 import { drawDecor, drawShape } from '../nodes/shapeDraw';
 import { columnWidths, computeTableLayout, normalizeTable, rowHeights } from '../model/table';
@@ -53,9 +61,27 @@ function vectorBoundsOf(page: FlowPage, padding: number): Bounds {
   };
 }
 
-/** Text wrapping (multiple lines laid out as <tspan>) */
+/** Split rich runs into visual lines, keeping each segment's effective style */
+function runsToLines(
+  runs: readonly RichTextRun[],
+  base: RichTextStyle,
+): { text: string; style: RichTextStyle }[][] {
+  const lines: { text: string; style: RichTextStyle }[][] = [[]];
+  for (const run of runs) {
+    const style = mergeRichTextStyle(base, styleOfRun(run));
+    run.text.split('\n').forEach((part, index) => {
+      if (index > 0) lines.push([]);
+      if (part) lines[lines.length - 1]!.push({ text: part, style });
+    });
+  }
+  return lines;
+}
+
+/** Text wrapping (multiple lines laid out as <tspan>), optionally as styled rich runs */
 function TextLines({
   text,
+  runs,
+  baseStyle,
   x,
   y,
   width,
@@ -64,6 +90,8 @@ function TextLines({
   baseline,
 }: {
   text: string;
+  runs?: readonly RichTextRun[];
+  baseStyle?: RichTextStyle;
   x: number;
   y: number;
   width: number;
@@ -71,8 +99,10 @@ function TextLines({
   style: FlowNodeStyle;
   baseline?: boolean;
 }): ReactElement | null {
-  if (!text) return null;
-  const lines = text.split('\n');
+  const plain = runs ? plainTextOfRuns(runs) : text;
+  if (!plain) return null;
+  const richLines = runs && baseStyle ? runsToLines(runs, baseStyle) : null;
+  const lines = richLines ?? text.split('\n').map((line) => line);
   const lineHeight = style.fontSize * (style.lineHeight ?? 1.25);
   const total = lineHeight * lines.length;
   const firstY = baseline
@@ -81,6 +111,50 @@ function TextLines({
   const anchor = style.align === 'center' ? 'middle' : style.align === 'right' ? 'end' : 'start';
   const tx =
     style.align === 'center' ? x + width / 2 : style.align === 'right' ? x + width - 6 : x + 6;
+
+  if (richLines && baseStyle) {
+    const baseFill = baseStyle.color ?? style.textColor ?? style.stroke;
+    return (
+      <text
+        x={tx}
+        y={firstY}
+        fill={baseFill}
+        fontSize={baseStyle.size ?? style.fontSize}
+        fontWeight={baseStyle.bold ? 700 : 400}
+        fontStyle={baseStyle.italic ? 'italic' : 'normal'}
+        fontFamily={baseStyle.font}
+        textAnchor={anchor}
+        dominantBaseline="middle"
+      >
+        {richLines.map((line, i) => (
+          <tspan key={i} x={tx} dy={i === 0 ? 0 : lineHeight}>
+            {line.length > 0
+              ? line.map((segment, j) => (
+                  <tspan
+                    key={j}
+                    fill={segment.style.color ?? baseFill}
+                    fontSize={segment.style.size ?? style.fontSize}
+                    fontWeight={segment.style.bold ? 700 : 400}
+                    fontStyle={segment.style.italic ? 'italic' : 'normal'}
+                    fontFamily={segment.style.font}
+                    textDecoration={
+                      [
+                        segment.style.underline ? 'underline' : '',
+                        segment.style.strike ? 'line-through' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ') || undefined
+                    }
+                  >
+                    {segment.text}
+                  </tspan>
+                ))
+              : ' '}
+          </tspan>
+        ))}
+      </text>
+    );
+  }
 
   return (
     <text
@@ -96,7 +170,7 @@ function TextLines({
     >
       {lines.map((line, i) => (
         <tspan key={i} x={tx} dy={i === 0 ? 0 : lineHeight}>
-          {line || ' '}
+          {typeof line === 'string' ? line || ' ' : ' '}
         </tspan>
       ))}
     </text>
@@ -154,6 +228,8 @@ function ShapeNode({
       ) : (
         <TextLines
           text={node.data.label}
+          runs={nodeLabelRuns(node.data)}
+          baseStyle={nodeLabelBaseStyle(style)}
           x={labelBox?.x ?? 0}
           y={labelBox?.y ?? 0}
           width={labelBox?.width ?? width}

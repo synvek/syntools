@@ -5,6 +5,8 @@
  * For size lookups go through `./shapes` (the shape catalog) to avoid a types → shapes circular dependency.
  */
 
+import type { RichTextRun } from '@/core/richText/runs';
+
 export type ShapeKind =
   // Generic shapes
   | 'rect'
@@ -169,6 +171,10 @@ export interface FlowNodeStyle {
   fontSize: number;
   bold: boolean;
   italic: boolean;
+  /** Whole-label underline (optional, defaults to false) */
+  underline?: boolean;
+  /** Whole-label strikethrough (optional, defaults to false) */
+  strike?: boolean;
   align: Align;
   /** Overall opacity 0–1 (drives fill-opacity, text follows) */
   opacity?: number;
@@ -294,6 +300,8 @@ export interface FlowNodeData extends Record<string, unknown> {
   kind: ShapeKind;
   label: string;
   style: FlowNodeStyle;
+  /** Inline rich-text runs of the label (effective styles; overrides whole-node base typography) */
+  textRuns?: RichTextRun[];
   /** Image node dataURL (type === 'image') */
   src?: string;
   /** Icon id of an icon node (type === 'icon') */

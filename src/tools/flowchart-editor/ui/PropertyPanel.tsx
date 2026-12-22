@@ -386,6 +386,8 @@ export function PropertyPanel() {
     fontSize: pick('fontSize'),
     bold: pick('bold'),
     italic: pick('italic'),
+    underline: pick('underline'),
+    strike: pick('strike'),
     align: pick('align'),
     opacity: pick('opacity'),
     shadow: pick('shadow'),
@@ -454,9 +456,19 @@ export function PropertyPanel() {
   const hasMixed =
     isBatch &&
     (label === undefined ||
-      (['fill', 'stroke', 'strokeWidth', 'fontSize', 'bold', 'italic', 'align'] as const).some(
-        (k) => view[k] === undefined,
-      ));
+      (
+        [
+          'fill',
+          'stroke',
+          'strokeWidth',
+          'fontSize',
+          'bold',
+          'italic',
+          'underline',
+          'strike',
+          'align',
+        ] as const
+      ).some((k) => view[k] === undefined));
 
   return (
     <div className="flex flex-col gap-3 overflow-y-auto p-1">
@@ -599,6 +611,30 @@ export function PropertyPanel() {
           }`}
         >
           {t('tools.flowchart.italic')}
+        </button>
+        <button
+          type="button"
+          data-testid="flowchart-panel-underline"
+          onClick={() => patch({ style: { underline: view.underline !== true } })}
+          className={`flex-1 rounded-md border px-2 py-1.5 text-[12px] underline transition-colors ${
+            view.underline === true
+              ? 'border-blue-500 bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-300'
+              : 'border-gray-200 text-gray-600 hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-700'
+          }`}
+        >
+          {t('tools.flowchart.underline')}
+        </button>
+        <button
+          type="button"
+          data-testid="flowchart-panel-strike"
+          onClick={() => patch({ style: { strike: view.strike !== true } })}
+          className={`flex-1 rounded-md border px-2 py-1.5 text-[12px] line-through transition-colors ${
+            view.strike === true
+              ? 'border-blue-500 bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-300'
+              : 'border-gray-200 text-gray-600 hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-700'
+          }`}
+        >
+          {t('tools.flowchart.strike')}
         </button>
       </div>
 

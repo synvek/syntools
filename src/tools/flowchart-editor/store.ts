@@ -8,6 +8,7 @@
  */
 
 import { create } from 'zustand';
+import type { RichTextRun } from '@/core/richText/runs';
 import {
   addEdge,
   applyEdgeChanges,
@@ -62,6 +63,7 @@ import {
 import { DEFAULT_PAGE_NAME } from './model/migrate';
 import { routeEdges } from './model/routing';
 import { normalizeTable, setCellText } from './model/table';
+import { applyNodeStylePatch, cloneTextRuns } from './model/richText';
 import { shapeSize } from './model/shapes';
 import { activePageOf, migrateDoc } from './model/migrate';
 import {
@@ -232,6 +234,13 @@ interface FlowState {
   /** Layer ordering: move a node before the target node (keeping the parent-before-child invariant) */
   reorderNode: (id: string, targetId: string) => void;
   setNodeLabel: (id: string, label: string, history?: boolean) => void;
+  /** Write the label together with its rich-text runs (undefined clears per-character formatting) */
+  setNodeLabelText: (
+    id: string,
+    label: string,
+    textRuns?: RichTextRun[],
+    history?: boolean,
+  ) => void;
   /** Write table data of a table node (row/column add & remove / merge & split / styles) */
   setNodeTable: (id: string, table: TableData, history?: boolean) => void;
   /** Write the text of a table cell */
@@ -796,7 +805,12 @@ export const useFlowStore = create<FlowState>((set, get) => ({
               width: size.width,
               height: size.height,
               // Changing the shape replaces only the kind and size: text, user colors and other styles are kept as-is
-              data: { ...n.data, kind, style: { ...n.data.style } },
+              data: {
+                ...n.data,
+                kind,
+                style: { ...n.data.style },
+                textRuns: cloneTextRuns(n.data.textRuns),
+              },
             }
           : n,
       ),
@@ -952,7 +966,26 @@ export const useFlowStore = create<FlowState>((set, get) => ({
   setNodeLabel: (id, label, history = false) => {
     if (history) get().commit();
     set((s) => ({
-      nodes: s.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, label } } : n)),
+      nodes: s.nodes.map((n) => {
+        if (n.id !== id) return n;
+        const { textRuns: _runs, ...data } = n.data;
+        void _runs;
+        return { ...n, data: { ...data, label } };
+      }),
+    }));
+  },
+
+  setNodeLabelText: (id, label, textRuns, history = false) => {
+    if (history) get().commit();
+    const runs = cloneTextRuns(textRuns);
+    set((s) => ({
+      nodes: s.nodes.map((n) => {
+        if (n.id !== id) return n;
+        const data: FlowNodeData = { ...n.data, label };
+        if (runs) data.textRuns = runs;
+        else delete data.textRuns;
+        return { ...n, data };
+      }),
     }));
   },
 
@@ -972,11 +1005,17 @@ export const useFlowStore = create<FlowState>((set, get) => ({
   patchSelected: (patch, history = true) => {
     if (history) get().commit();
     set((s) => ({
-      nodes: s.nodes.map((n) =>
-        s.selectedNodes.includes(n.id)
-          ? { ...n, data: { ...n.data, ...patch, style: { ...n.data.style, ...patch.style } } }
-          : n,
-      ),
+      nodes: s.nodes.map((n) => {
+        if (!s.selectedNodes.includes(n.id)) return n;
+        const { style: stylePatch, ...dataPatch } = patch;
+        let nextData: FlowNodeData = { ...n.data, ...dataPatch };
+        if (stylePatch) nextData = applyNodeStylePatch(nextData, stylePatch);
+        // Editing the plain label directly replaces any per-character formatting
+        if (Object.prototype.hasOwnProperty.call(patch, 'label') && patch.textRuns === undefined) {
+          delete nextData.textRuns;
+        }
+        return { ...n, data: nextData };
+      }),
     }));
   },
 
@@ -1206,7 +1245,11 @@ export const useFlowStore = create<FlowState>((set, get) => ({
         id: createId('n'),
         position: { x: n.position.x + 32, y: n.position.y + 32 },
         selected: false,
-        data: { ...n.data, style: { ...n.data.style } },
+        data: {
+          ...n.data,
+          style: { ...n.data.style },
+          ...(n.data.textRuns ? { textRuns: cloneTextRuns(n.data.textRuns) } : {}),
+        },
       }));
     set((s) => {
       const ids = copies.map((c) => c.id);
@@ -1263,7 +1306,11 @@ export const useFlowStore = create<FlowState>((set, get) => ({
       ...n,
       id: idMap.get(n.id)!,
       position: { ...n.position },
-      data: { ...n.data, style: { ...n.data.style } },
+      data: {
+        ...n.data,
+        style: { ...n.data.style },
+        ...(n.data.textRuns ? { textRuns: cloneTextRuns(n.data.textRuns) } : {}),
+      },
       parentId: n.parentId ? (idMap.get(n.parentId) ?? null) : null,
     }));
     const edges = source.edges

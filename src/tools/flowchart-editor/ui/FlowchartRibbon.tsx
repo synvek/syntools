@@ -1,5 +1,8 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { RichTextFlag, RichTextStyle } from '@/core/richText/runs';
+import { getInlineRichTextSession } from '@/core/richText/inlineSession';
+import { useInlineRichTextSessionVersion } from '@/core/richText/useInlineSession';
 import { Ribbon } from '@/core/components/ribbon/Ribbon';
 import type { EditorMenu } from '@/core/components/editorChrome';
 import { RIBBON_ICON_BUTTON } from '@/core/components/ribbon/ribbonTheme';
@@ -22,6 +25,8 @@ import {
 } from '../flowOps';
 import type { LayoutDensity, LayoutDirection } from '../layout';
 import { normalizeEdgeStyle } from '../ops';
+import { DEFAULT_STYLE } from '../core';
+import { nodeStylePatchFromRich } from '../model/richText';
 import {
   EDGE_RELATION_PRESETS,
   PAPER_PRESETS,
@@ -34,6 +39,7 @@ import {
   buildFlowchartRibbonTabs,
   type FlowchartRibbonActions,
   type FlowchartRibbonState,
+  type FlowchartTextFormatState,
 } from '../ribbonTabs';
 import { ThemePanel } from './ThemePanel';
 
@@ -77,6 +83,9 @@ export function FlowchartRibbon({
   onCollapsedChange,
 }: FlowchartRibbonProps) {
   const { t } = useTranslation();
+  // Re-render whenever the active inline rich-text session changes selection/style so the text buttons stay in sync
+  useInlineRichTextSessionVersion();
+  const inlineSession = getInlineRichTextSession();
   const [themeOpen, setThemeOpen] = useState(false);
   const toggleTheme = useCallback(() => setThemeOpen((value) => !value), []);
   const closeTheme = useCallback(() => setThemeOpen(false), []);
@@ -106,6 +115,50 @@ export function FlowchartRibbon({
   const selNodes = nodes.filter((n) => selectedNodes.includes(n.id));
   const allLocked = selNodes.length > 0 && selNodes.every((n) => n.draggable === false);
   const allHidden = selNodes.length > 0 && selNodes.every((n) => n.hidden === true);
+
+  // Text formatting: live inline selection while editing, otherwise the selected node's base style
+  const activeNodeStyle = selNodes[0]?.data.style;
+  const sessionFlags = inlineSession?.queryFlags() ?? null;
+  const sessionStyle = inlineSession?.queryStyle() ?? null;
+  const textState: FlowchartTextFormatState = {
+    bold: sessionFlags ? sessionFlags.bold : activeNodeStyle?.bold === true,
+    italic: sessionFlags ? sessionFlags.italic : activeNodeStyle?.italic === true,
+    underline: sessionFlags ? sessionFlags.underline : activeNodeStyle?.underline === true,
+    strike: sessionFlags ? sessionFlags.strike : activeNodeStyle?.strike === true,
+    size: sessionStyle?.size ?? activeNodeStyle?.fontSize ?? DEFAULT_STYLE.fontSize,
+    color: sessionStyle?.color ?? activeNodeStyle?.textColor ?? activeNodeStyle?.stroke ?? null,
+    editing: inlineSession !== null,
+  };
+
+  /** Format the live inline selection when editing, otherwise apply to every selected node label */
+  const applyTextStyle = (patch: RichTextStyle) => {
+    const session = getInlineRichTextSession();
+    if (session) {
+      session.applyStyle(patch);
+      return;
+    }
+    const stylePatch = nodeStylePatchFromRich(patch);
+    if (Object.keys(stylePatch).length === 0) return;
+    useFlowStore.getState().patchSelected({ style: stylePatch }, true);
+  };
+
+  const toggleTextFlag = (flag: RichTextFlag) => {
+    const session = getInlineRichTextSession();
+    if (session) {
+      session.toggleFlag(flag);
+      return;
+    }
+    applyTextStyle({ [flag]: !textState[flag] });
+  };
+
+  const setTextSize = (size: number) => {
+    const next = Math.min(400, Math.max(6, Math.round(size * 2) / 2));
+    applyTextStyle({ size: next });
+  };
+
+  const setTextColor = (color: string) => {
+    applyTextStyle({ color });
+  };
 
   // Show the selected edge's style when an edge is selected, otherwise the default style
   const hasEdgeSel = selectedEdges.length > 0 && selectedNodes.length === 0;
@@ -154,6 +207,7 @@ export function FlowchartRibbon({
     allLocked,
     allHidden,
     themeOpen,
+    text: textState,
   };
 
   const actions: FlowchartRibbonActions = {
@@ -188,6 +242,9 @@ export function FlowchartRibbon({
     toggleVisible: () => toggleHidden(useFlowStore.getState().selectedNodes),
     applyEdge,
     applyRelationPreset,
+    toggleTextFlag,
+    setTextSize,
+    setTextColor,
   };
 
   const tabs = buildFlowchartRibbonTabs({

@@ -868,7 +868,7 @@ test.describe('flowchart editor enhancements (zh-CN)', () => {
     await expect(page.locator(NODE)).toHaveCount(1);
 
     await page.locator(NODE).first().dblclick();
-    const editor = page.locator('.react-flow__node textarea');
+    const editor = page.locator('.react-flow__node [data-testid="flowchart-label-editor"]');
     await expect(editor).toBeVisible();
 
     await editor.fill('第一行');
@@ -881,6 +881,88 @@ test.describe('flowchart editor enhancements (zh-CN)', () => {
     await expect(page.locator(NODE)).toHaveCount(1);
     await expect(page.locator(NODE).first()).toContainText('第一行');
     await expect(page.locator(NODE).first()).toContainText('第二行');
+  });
+
+  test('node text: rich formatting buttons on the ribbon format the inline selection or the selected node', async ({
+    page,
+  }) => {
+    await page.goto('/tools/flowchart-editor');
+    await dropProcess(page, 140, 120);
+    await expect(page.locator(NODE)).toHaveCount(1);
+
+    // Enter edit mode and type text; select the trailing character, then bold just that range from the ribbon
+    await page.locator(NODE).first().dblclick();
+    const editor = page.locator('.react-flow__node [data-testid="flowchart-label-editor"]');
+    await expect(editor).toBeVisible();
+    await page.keyboard.type('AB');
+    await page.keyboard.press('Shift+ArrowLeft');
+    await page.getByTestId('flowchart-text-bold').click();
+
+    // The ribbon command formats the inline selection without ending editing
+    await expect(editor).toBeVisible();
+    await expect(page.getByTestId('flowchart-text-bold')).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Control+Enter');
+
+    const richLabel = page.locator(NODE).first().getByTestId('flowchart-rich-label');
+    await expect(richLabel).toContainText('AB');
+    const runs = richLabel.locator('span');
+    await expect(runs).toHaveCount(2);
+    await expect(runs.nth(0)).toHaveText('A');
+    await expect(runs.nth(0)).not.toHaveCSS('font-weight', '700');
+    await expect(runs.nth(1)).toHaveText('B');
+    await expect(runs.nth(1)).toHaveCSS('font-weight', '700');
+
+    // With the node selected (not editing), the same buttons update the whole-node base style
+    await page.locator(NODE).first().click();
+    await page.getByTestId('flowchart-text-underline').click();
+    await page.getByTestId('flowchart-text-italic').click();
+    await expect(runs.nth(0)).toHaveCSS('text-decoration-line', 'underline');
+    await expect(runs.nth(0)).toHaveCSS('font-style', 'italic');
+    await expect(page.getByTestId('flowchart-text-underline')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
+
+  test('node text: inline editor keeps the same vertical/horizontal alignment as the rendered label', async ({
+    page,
+  }) => {
+    await page.goto('/tools/flowchart-editor');
+    await dropProcess(page, 140, 120);
+    const node = page.locator(NODE).first();
+    await expect(node).toHaveCount(1);
+
+    await node.dblclick();
+    const editor = node.getByTestId('flowchart-label-editor');
+    await expect(editor).toBeVisible();
+    await page.keyboard.type('居中文本');
+
+    const textRect = (element: SVGElement | HTMLElement) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const rect = range.getBoundingClientRect();
+      return {
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+        cx: rect.x + rect.width / 2,
+        cy: rect.y + rect.height / 2,
+      };
+    };
+    const editingRect = await editor.evaluate(textRect);
+    const nodeBox = (await node.boundingBox())!;
+    // Default label alignment is center/middle: the editing text centers in the node
+    expect(Math.abs(editingRect.cy - (nodeBox.y + nodeBox.height / 2))).toBeLessThan(3);
+    expect(Math.abs(editingRect.cx - (nodeBox.x + nodeBox.width / 2))).toBeLessThan(3);
+
+    await page.keyboard.press('Control+Enter');
+    const label = node.getByTestId('flowchart-rich-label');
+    await expect(label).toContainText('居中文本');
+    const renderedRect = await label.evaluate(textRect);
+    // The text does not jump when the edit surface is swapped for the rendered label
+    expect(Math.abs(renderedRect.cy - editingRect.cy)).toBeLessThan(2);
+    expect(Math.abs(renderedRect.cx - editingRect.cx)).toBeLessThan(2);
   });
 
   test('page-wide routing: right-click empty canvas triggers autoRouteEdges(all)', async ({

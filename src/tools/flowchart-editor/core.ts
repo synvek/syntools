@@ -548,6 +548,9 @@ export function serializeDoc(
       kind: n.data.kind,
       label: n.data.label,
       style: { ...n.data.style },
+      ...(n.data.textRuns && n.data.textRuns.length > 0
+        ? { textRuns: n.data.textRuns.map((run) => ({ ...run })) }
+        : {}),
       ...(n.data.collapsed ? { collapsed: true } : {}),
       ...(n.data.src ? { src: n.data.src } : {}),
       ...(n.data.iconId ? { iconId: n.data.iconId } : {}),
