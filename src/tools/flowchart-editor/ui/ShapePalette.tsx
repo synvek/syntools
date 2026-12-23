@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Icon } from '@/core/components/Icon';
 import { DROP_MIME } from './FlowCanvas';
 import { ICON_GROUPS, iconsOfGroup, type IconDef } from '../model/icons';
 import type { ShapeKind } from '../model/types';
@@ -137,43 +138,52 @@ export function ShapePalette({
         className="h-8 w-full rounded-md border border-gray-200 bg-white px-2 text-[13px] text-gray-800 outline-none placeholder:text-gray-400 focus:border-blue-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
       />
 
-      {/* Insert: image / icon / formula / table */}
-      <div className="flex gap-1.5">
+      {/* Insert: image / icon / formula / table (icon buttons with localized tooltips) */}
+      <div className="grid grid-cols-4 gap-1.5">
         <button
           type="button"
           data-testid="insert-image"
           onClick={onAddImage}
-          className="h-8 flex-1 rounded-md border border-gray-200 bg-white text-[12px] text-gray-700 transition-colors hover:border-blue-400 hover:text-blue-600 dark:border-gray-700 dark:bg-gray-900/60 dark:text-gray-200"
+          title={t('tools.flowchart.insertImage')}
+          aria-label={t('tools.flowchart.insertImage')}
+          className="flex h-8 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-700 transition-colors hover:border-blue-400 hover:text-blue-600 dark:border-gray-700 dark:bg-gray-900/60 dark:text-gray-200"
         >
-          {t('tools.flowchart.insertImage')}
+          <Icon name="image" className="h-4 w-4" />
         </button>
         <button
           type="button"
           data-testid="insert-icon"
           onClick={() => setIconsOpen((v) => !v)}
-          className={`h-8 flex-1 rounded-md border text-[12px] transition-colors ${
+          title={t('tools.flowchart.insertIcon')}
+          aria-label={t('tools.flowchart.insertIcon')}
+          aria-expanded={iconsOpen}
+          className={`flex h-8 items-center justify-center rounded-md border transition-colors ${
             iconsOpen
               ? 'border-blue-500 bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-300'
               : 'border-gray-200 bg-white text-gray-700 hover:border-blue-400 hover:text-blue-600 dark:border-gray-700 dark:bg-gray-900/60 dark:text-gray-200'
           }`}
         >
-          {t('tools.flowchart.insertIcon')}
+          <Icon name="star" className="h-4 w-4" />
         </button>
         <button
           type="button"
           data-testid="insert-formula"
           onClick={onAddFormula}
-          className="h-8 flex-1 rounded-md border border-gray-200 bg-white text-[12px] text-gray-700 transition-colors hover:border-blue-400 hover:text-blue-600 dark:border-gray-700 dark:bg-gray-900/60 dark:text-gray-200"
+          title={t('tools.flowchart.insertFormula')}
+          aria-label={t('tools.flowchart.insertFormula')}
+          className="flex h-8 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-700 transition-colors hover:border-blue-400 hover:text-blue-600 dark:border-gray-700 dark:bg-gray-900/60 dark:text-gray-200"
         >
-          {t('tools.flowchart.insertFormula')}
+          <Icon name="math" className="h-4 w-4" />
         </button>
         <button
           type="button"
           data-testid="insert-table"
           onClick={onAddTable}
-          className="h-8 flex-1 rounded-md border border-gray-200 bg-white text-[12px] text-gray-700 transition-colors hover:border-blue-400 hover:text-blue-600 dark:border-gray-700 dark:bg-gray-900/60 dark:text-gray-200"
+          title={t('tools.flowchart.insertTable')}
+          aria-label={t('tools.flowchart.insertTable')}
+          className="flex h-8 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-700 transition-colors hover:border-blue-400 hover:text-blue-600 dark:border-gray-700 dark:bg-gray-900/60 dark:text-gray-200"
         >
-          {t('tools.flowchart.insertTable')}
+          <Icon name="table" className="h-4 w-4" />
         </button>
       </div>
 

@@ -1,6 +1,7 @@
 ** 0.17.2
 
 - fix(flowchart-editor): anchor connectors to real shape outlines
+- feat(flowchart-editor): use icon buttons for insert actions
 
 ** 0.17.1
 
