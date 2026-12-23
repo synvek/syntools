@@ -308,6 +308,7 @@ export function buildFlowchartRibbonTabs(input: FlowchartRibbonInput): RibbonTab
           id: 'text-color',
           label: t('tools.flowchart.textColor'),
           icon: 'fontColor',
+          size: 'small',
           value: state.text.color,
           disabled: !hasTextTarget,
           onPick: actions.setTextColor,

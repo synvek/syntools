@@ -71,12 +71,9 @@ const officeIcons: Record<string, ReactNode> = {
       <path d="M17 7v10m0 0-2.5-2.5M17 17l2.5-2.5" />
     </>
   ),
-  fontColor: (
-    <>
-      <path d="M5 15 10 4l5 11M6.8 11.5h6.4" />
-      <path d="M4 20h16" strokeWidth={3} />
-    </>
-  ),
+  // Letter A only: the coloured bar underneath is rendered dynamically by RibbonColorPicker
+  // from the current value, so a baked-in line here would show a second, monochrome bar
+  fontColor: <path d="M5 19 12 4l7 15M7.2 12.5h9.6" />,
   fillColor: (
     <>
       <path d="M9 3.5 4.5 8l6 6L15 9.5z" />

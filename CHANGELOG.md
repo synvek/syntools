@@ -5,6 +5,7 @@
 - fix(flowchart-editor): improve shape thumbnail legibility and dark theme
 - feat(flowchart-editor): render drag preview at final node size
 - feat(flowchart-editor): add rich text formatting for table cells
+- fix(flowchart-editor): render text color picker as icon button with single color bar
 
 ** 0.17.1
 

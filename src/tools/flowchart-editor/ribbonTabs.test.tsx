@@ -356,7 +356,11 @@ describe('buildFlowchartRibbonTabs — 命令接线', () => {
     findSelect(tabs, 'font', 'font-size').onChange('20');
     expect(actions.setTextSize).toHaveBeenCalledWith(20);
     const color = findItem(tabs, 'font', 'text-color');
-    if (color.kind === 'color') color.onPick('#ff0000');
+    if (color.kind === 'color') {
+      // Icon-only button with tooltip; the dynamic colour bar under the glyph is still rendered
+      expect(color.size).toBe('small');
+      color.onPick('#ff0000');
+    }
     expect(actions.setTextColor).toHaveBeenCalledWith('#ff0000');
     fire(tabs, 'font', 'bold');
     expect(actions.toggleTextFlag).toHaveBeenCalledWith('bold');

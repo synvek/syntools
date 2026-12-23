@@ -961,8 +961,19 @@ test.describe('flowchart editor enhancements (zh-CN)', () => {
     page,
   }) => {
     await page.goto('/tools/flowchart-editor');
+    // Text color is an icon-only button with its label as tooltip; only the dynamic colour bar
+    // under the "A" remains (the glyph itself carries no second, baked-in line)
+    const textColorButton = page.getByTestId('flowchart-text-color');
+    await expect(textColorButton).toHaveAttribute('title', '文字颜色');
+    await expect(textColorButton).toHaveText('');
+    await expect(textColorButton.locator('svg path')).toHaveCount(1);
+    const colorBar = textColorButton.locator('span[aria-hidden="true"]');
+    await expect(colorBar).toHaveCount(1);
+
     await dropProcess(page, 140, 120);
     await expect(page.locator(NODE)).toHaveCount(1);
+    await page.locator(NODE).first().click();
+    await expect(colorBar).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 
     // Enter edit mode and type text; select the trailing character, then bold just that range from the ribbon
     await page.locator(NODE).first().dblclick();
