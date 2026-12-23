@@ -7,6 +7,7 @@
 - feat(flowchart-editor): add rich text formatting for table cells
 - fix(flowchart-editor): render text color picker as icon button with single color bar
   -fix(flowchart-editor): fill UML fork/join palette glyph solid
+- fix(flowchart-editor): normalize cloud shape path to fill node box
 
 ** 0.17.1
 

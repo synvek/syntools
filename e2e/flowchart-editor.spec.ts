@@ -1434,4 +1434,22 @@ test.describe('flowchart editor enhancements (zh-CN)', () => {
     await expect(glyph).toHaveClass(/flow-shape-glyph__shape--solid/);
     await expect(glyph).toHaveCSS('fill', 'rgb(37, 99, 235)');
   });
+
+  test('general cloud palette glyph fills the thumbnail box', async ({ page }) => {
+    await page.goto('/tools/flowchart-editor');
+    const general = page
+      .locator('section')
+      .filter({ has: page.getByRole('button', { name: '通用图形', exact: true }) });
+    const glyph = general
+      .getByRole('button', { name: '云', exact: true })
+      .locator('svg.flow-shape-glyph');
+    const ratios = await glyph.evaluate((svg) => {
+      const path = svg.querySelector('path') as SVGGraphicsElement;
+      const b = path.getBBox();
+      const vb = (svg as SVGSVGElement).viewBox.baseVal;
+      return { width: b.width / vb.width, height: b.height / vb.height };
+    });
+    expect(ratios.width).toBeGreaterThan(0.95);
+    expect(ratios.height).toBeGreaterThan(0.95);
+  });
 });
