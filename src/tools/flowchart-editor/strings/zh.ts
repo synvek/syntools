@@ -138,7 +138,7 @@ const ui: ResourceTree = {
       groupBasic: '基础图形',
       groupFlow: '流程符号',
       groupBpmn: '泳道与 BPMN',
-      shape_rect: '过程',
+      shape_rect: '矩形',
       shape_startEnd: '开始/结束',
       shape_decision: '判断',
       shape_data: '数据',

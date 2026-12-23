@@ -478,15 +478,14 @@ test.describe('flowchart editor (zh-CN)', () => {
     expect(canvasBox).toBeTruthy();
 
     // Drop onto the top-left area of the canvas: the node should land at the cursor
-    // Exact match: the shape library's "预定义过程" also contains "过程" as a substring
-    await page.getByRole('button', { name: '过程', exact: true }).dragTo(canvas, {
+    await page.getByRole('button', { name: '矩形', exact: true }).dragTo(canvas, {
       targetPosition: { x: 90, y: 90 },
     });
 
     await expect(page.locator('.react-flow__node')).toHaveCount(1);
     const node = page.locator('.react-flow__node').first();
     await expect(node).toBeVisible();
-    // New shapes default to no text: the node carries no "过程" placeholder but renders as a rectangle
+    // New shapes default to no text: the node carries no "矩形" placeholder but renders as a rectangle
     await expect(node).not.toContainText(/\S/);
     await expect(node.locator('svg rect').first()).toBeVisible();
     // Guard against "node collapsed to 0 size and became invisible": it needs a real width and height
@@ -519,8 +518,7 @@ test.describe('flowchart editor (zh-CN)', () => {
     expect(canvasBox).toBeTruthy();
 
     // Drop at the canvas center (after the template fitView the lane covers the center area)
-    // Exact match: the shape library's "预定义过程" also contains "过程" as a substring
-    await page.getByRole('button', { name: '过程', exact: true }).dragTo(canvas, {
+    await page.getByRole('button', { name: '矩形', exact: true }).dragTo(canvas, {
       targetPosition: { x: canvasBox!.width / 2, y: canvasBox!.height / 2 },
     });
     await expect(page.getByText(/节点:\s*6/)).toBeVisible();
@@ -544,7 +542,7 @@ test.describe('flowchart editor (zh-CN)', () => {
     page,
   }) => {
     await page.goto('/tools/flowchart-editor');
-    await page.getByRole('button', { name: '过程', exact: true }).click();
+    await page.getByRole('button', { name: '矩形', exact: true }).click();
     await expect(page.getByText(/节点:\s*1/)).toBeVisible();
 
     // New page: the canvas should become empty
@@ -566,8 +564,7 @@ test.describe('flowchart editor (zh-CN)', () => {
     const canvasBox = await canvas.boundingBox();
     expect(canvasBox).toBeTruthy();
 
-    // Exact match: the shape library's "预定义过程" also contains "过程" as a substring
-    await page.getByRole('button', { name: '过程', exact: true }).dragTo(canvas, {
+    await page.getByRole('button', { name: '矩形', exact: true }).dragTo(canvas, {
       targetPosition: { x: canvasBox!.width / 2, y: canvasBox!.height / 2 },
     });
     await expect(page.getByText(/节点:\s*6/)).toBeVisible();
@@ -589,11 +586,11 @@ test.describe('flowchart editor (zh-CN)', () => {
     await page.goto('/tools/flowchart-editor');
     const canvas = page.locator('.react-flow');
     // Place one shape at each of two different canvas positions
-    await page.getByRole('button', { name: '过程', exact: true }).dragTo(canvas, {
+    await page.getByRole('button', { name: '矩形', exact: true }).dragTo(canvas, {
       targetPosition: { x: 120, y: 120 },
     });
     await expect(page.locator('.react-flow__node')).toHaveCount(1);
-    await page.getByRole('button', { name: '过程', exact: true }).dragTo(canvas, {
+    await page.getByRole('button', { name: '矩形', exact: true }).dragTo(canvas, {
       targetPosition: { x: 420, y: 200 },
     });
     await expect(page.locator('.react-flow__node')).toHaveCount(2);
@@ -624,7 +621,7 @@ test.describe('flowchart editor (zh-CN)', () => {
 
   test('plain shapes also support resize handles: 8 round handles on select', async ({ page }) => {
     await page.goto('/tools/flowchart-editor');
-    await page.getByRole('button', { name: '过程', exact: true }).click();
+    await page.getByRole('button', { name: '矩形', exact: true }).click();
     const node = page.locator('.react-flow__node').first();
     await node.click();
     await expect(node.locator('.react-flow__resize-control')).toHaveCount(8);
@@ -675,7 +672,7 @@ test.describe('flowchart editor (zh-CN)', () => {
       .poll(
         async () => {
           const tops = await palette
-            .locator('.grid')
+            .getByTestId('shape-grid')
             .first()
             .locator('button')
             .evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
@@ -700,10 +697,10 @@ test.describe('flowchart editor (zh-CN)', () => {
   test('free connection: dropping onto the target shape itself connects', async ({ page }) => {
     await page.goto('/tools/flowchart-editor');
     const canvas = page.locator('.react-flow');
-    await page.getByRole('button', { name: '过程', exact: true }).dragTo(canvas, {
+    await page.getByRole('button', { name: '矩形', exact: true }).dragTo(canvas, {
       targetPosition: { x: 120, y: 100 },
     });
-    await page.getByRole('button', { name: '过程', exact: true }).dragTo(canvas, {
+    await page.getByRole('button', { name: '矩形', exact: true }).dragTo(canvas, {
       targetPosition: { x: 440, y: 280 },
     });
     await expect(page.locator('.react-flow__node')).toHaveCount(2);
@@ -726,7 +723,7 @@ test.describe('flowchart editor (zh-CN)', () => {
     page,
   }) => {
     await page.goto('/tools/flowchart-editor');
-    await page.getByRole('button', { name: '过程', exact: true }).click();
+    await page.getByRole('button', { name: '矩形', exact: true }).click();
     await expect(page.locator('.react-flow__node')).toHaveCount(1);
     const node = page.locator('.react-flow__node').first();
     await node.hover();
@@ -744,7 +741,7 @@ test.describe('flowchart editor (zh-CN)', () => {
 
   test('free connection: dropping on blank canvas creates no shape or edge', async ({ page }) => {
     await page.goto('/tools/flowchart-editor');
-    await page.getByRole('button', { name: '过程', exact: true }).click();
+    await page.getByRole('button', { name: '矩形', exact: true }).click();
     await expect(page.locator('.react-flow__node')).toHaveCount(1);
     const canvasBox = (await page.locator('.react-flow').boundingBox())!;
     const node = page.locator('.react-flow__node').first();
@@ -763,7 +760,7 @@ test.describe('flowchart editor (zh-CN)', () => {
 
   test('quick connect: drag an arrow and release to open the picker', async ({ page }) => {
     await page.goto('/tools/flowchart-editor');
-    await page.getByRole('button', { name: '过程', exact: true }).click();
+    await page.getByRole('button', { name: '矩形', exact: true }).click();
     const node = page.locator('.react-flow__node').first();
     await node.hover();
     const arrow = node.getByLabel('快速连线-up');
@@ -784,10 +781,10 @@ test.describe('flowchart editor (zh-CN)', () => {
   test('toolbar edge style: dropdown changes apply to the selected edge', async ({ page }) => {
     await page.goto('/tools/flowchart-editor');
     const canvas = page.locator('.react-flow');
-    await page.getByRole('button', { name: '过程', exact: true }).dragTo(canvas, {
+    await page.getByRole('button', { name: '矩形', exact: true }).dragTo(canvas, {
       targetPosition: { x: 120, y: 100 },
     });
-    await page.getByRole('button', { name: '过程', exact: true }).dragTo(canvas, {
+    await page.getByRole('button', { name: '矩形', exact: true }).dragTo(canvas, {
       targetPosition: { x: 440, y: 260 },
     });
     await expect(page.locator('.react-flow__node')).toHaveCount(2);
@@ -866,7 +863,7 @@ test.describe('flowchart editor (zh-CN)', () => {
   test('edge selection: highlights and allows changing source/target', async ({ page }) => {
     await page.goto('/tools/flowchart-editor');
     const canvas = page.locator('.react-flow');
-    const proc = page.getByRole('button', { name: '过程', exact: true });
+    const proc = page.getByRole('button', { name: '矩形', exact: true });
     await proc.dragTo(canvas, { targetPosition: { x: 110, y: 80 } });
     await proc.dragTo(canvas, { targetPosition: { x: 380, y: 80 } });
     await proc.dragTo(canvas, { targetPosition: { x: 250, y: 210 } });
@@ -924,7 +921,7 @@ test.describe('flowchart editor (zh-CN)', () => {
   test('edge reconnect: drag an endpoint onto another shape', async ({ page }) => {
     await page.goto('/tools/flowchart-editor');
     const canvas = page.locator('.react-flow');
-    const proc = page.getByRole('button', { name: '过程', exact: true });
+    const proc = page.getByRole('button', { name: '矩形', exact: true });
     await proc.dragTo(canvas, { targetPosition: { x: 110, y: 80 } });
     await proc.dragTo(canvas, { targetPosition: { x: 390, y: 80 } });
     await proc.dragTo(canvas, { targetPosition: { x: 250, y: 240 } });
@@ -3119,7 +3116,7 @@ test.describe('document editor present mode (zh-CN)', () => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(String(e)));
     await page.goto('/tools/flowchart-editor');
-    await page.getByRole('button', { name: '过程', exact: true }).click();
+    await page.getByRole('button', { name: '矩形', exact: true }).click();
     await expect(page.getByText(/节点:\s*1/)).toBeVisible();
     await page.getByTestId('flowchart-present').click();
     await expect(overlay(page)).toBeVisible();
@@ -3153,7 +3150,7 @@ test.describe('multi-page browsing (zh-CN)', () => {
     await page.goto('/tools/flowchart-editor');
 
     // Add a node, then add a page
-    await page.getByRole('button', { name: '过程', exact: true }).click();
+    await page.getByRole('button', { name: '矩形', exact: true }).click();
     await expect(page.getByText(/节点:\s*1/)).toBeVisible();
     await page.getByTestId('page-counter').scrollIntoViewIfNeeded();
     await expect(page.getByTestId('page-counter')).toContainText('1');

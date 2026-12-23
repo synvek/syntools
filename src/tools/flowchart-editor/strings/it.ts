@@ -51,7 +51,7 @@ const ui: ResourceTree = {
       groupBasic: 'Forme base',
       groupFlow: 'Simboli di flusso',
       groupBpmn: 'Swimlane e BPMN',
-      shape_rect: 'Processo',
+      shape_rect: 'Rettangolo',
       shape_startEnd: 'Inizio / Fine',
       shape_decision: 'Decisione',
       shape_data: 'Dati',
@@ -439,7 +439,7 @@ const ui: ResourceTree = {
 };
 
 const shapes: Record<string, string> = {
-  rect: 'Processo',
+  rect: 'Rettangolo',
   roundRect: 'Rettangolo arrotondato',
   ellipse: 'Ellisse',
   diamond: 'Diamante',

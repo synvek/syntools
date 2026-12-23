@@ -51,7 +51,7 @@ const ui: ResourceTree = {
       groupBasic: '基本図形',
       groupFlow: 'フロー記号',
       groupBpmn: 'スイムレーンと BPMN',
-      shape_rect: '処理',
+      shape_rect: '長方形',
       shape_startEnd: '開始/終了',
       shape_decision: '判断',
       shape_data: 'データ',
@@ -439,7 +439,7 @@ const ui: ResourceTree = {
 };
 
 const shapes: Record<string, string> = {
-  rect: '処理',
+  rect: '長方形',
   roundRect: '角丸め長方形',
   ellipse: '楕円',
   diamond: '菱形',

@@ -308,6 +308,7 @@ export function ShapePalette({
               </button>
               {open ? (
                 <div
+                  data-testid="shape-grid"
                   className="grid gap-1.5 pb-1.5 pl-0.5 pr-0.5"
                   style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(38px, 1fr))' }}
                 >

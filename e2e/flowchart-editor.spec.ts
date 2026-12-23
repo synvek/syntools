@@ -11,8 +11,7 @@ const EDGE = '.react-flow__edge';
 
 async function dropProcess(page: Page, x: number, y: number) {
   const canvas = page.locator('.react-flow');
-  // Exact match: the shape library also has "预定义过程", which contains "过程" as a substring
-  await page.getByRole('button', { name: '过程', exact: true }).dragTo(canvas, {
+  await page.getByRole('button', { name: '矩形', exact: true }).dragTo(canvas, {
     targetPosition: { x, y },
   });
 }
@@ -1406,7 +1405,7 @@ test.describe('flowchart editor enhancements (zh-CN)', () => {
 
   test('shape palette drag preview uses the final node size', async ({ page }) => {
     await page.goto('/tools/flowchart-editor');
-    const button = page.getByRole('button', { name: '过程', exact: true });
+    const button = page.getByRole('button', { name: '矩形', exact: true });
     const box = (await button.boundingBox())!;
 
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);

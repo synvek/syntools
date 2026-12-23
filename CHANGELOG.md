@@ -6,8 +6,9 @@
 - feat(flowchart-editor): render drag preview at final node size
 - feat(flowchart-editor): add rich text formatting for table cells
 - fix(flowchart-editor): render text color picker as icon button with single color bar
-  -fix(flowchart-editor): fill UML fork/join palette glyph solid
+- fix(flowchart-editor): fill UML fork/join palette glyph solid
 - fix(flowchart-editor): normalize cloud shape path to fill node box
+- fix(flowchart-editor): rename rect shape label to Rectangle
 
 ** 0.17.1
 

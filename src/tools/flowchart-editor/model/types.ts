@@ -647,7 +647,7 @@ export interface ShapeSize {
 
 /** Chinese shape names (fallback when i18n is missing; full 9-language translations live in strings.ts) */
 export const SHAPE_LABELS: Record<ShapeKind, string> = {
-  rect: '过程',
+  rect: '矩形',
   roundRect: '圆角矩形',
   ellipse: '椭圆',
   diamond: '菱形',

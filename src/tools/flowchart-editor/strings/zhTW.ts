@@ -51,7 +51,7 @@ const ui: ResourceTree = {
       groupBasic: '基礎圖形',
       groupFlow: '流程符號',
       groupBpmn: '泳道與 BPMN',
-      shape_rect: '過程',
+      shape_rect: '矩形',
       shape_startEnd: '開始/結束',
       shape_decision: '判斷',
       shape_data: '資料',
@@ -434,7 +434,7 @@ const ui: ResourceTree = {
 };
 
 const shapes: Record<string, string> = {
-  rect: '過程',
+  rect: '矩形',
   roundRect: '圓角矩形',
   ellipse: '橢圓',
   diamond: '菱形',
