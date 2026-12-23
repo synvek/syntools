@@ -1180,6 +1180,7 @@ function shapeFormatTab(ctx: SheetRibbonContext, shape: SheetShapeConfig): Ribbo
               id: 'color',
               label: ctx.t('tools.sheet.r.fontColor'),
               icon: 'fontColor',
+              size: 'small',
               value: textColorValue,
               onPick: (color) => {
                 if (applyInlineRichTextStyle({ color })) return;

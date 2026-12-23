@@ -524,6 +524,8 @@ describe('contextual shape format tab', () => {
 
     const color = byId('color');
     if (color.kind !== 'color') throw new Error('color must be a color');
+    // Icon-only button with tooltip; the dynamic colour bar under the A shows the current colour
+    expect(color.size).toBe('small');
     color.onPick('#112233');
     expect(updateShape).toHaveBeenLastCalledWith({ textColor: '#112233' });
 

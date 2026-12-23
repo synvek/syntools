@@ -1217,6 +1217,7 @@ function shapeFormatTab(input: RichTextRibbonInput, attrs: DocShapeAttrs, pos: n
             id: 'shape-text-color',
             label: t('tools.richText.color'),
             icon: 'fontColor',
+            size: 'small',
             value: currentTextColor,
             onPick: (color) => styleText({ color: hex(color) }),
           },

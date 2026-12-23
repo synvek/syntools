@@ -247,6 +247,8 @@ describe('slide contextual shape tab', () => {
     }
     const textColor = itemOf(tab, 'shape-text', 'text-color');
     if (textColor.kind === 'color') {
+      // Icon-only button with tooltip; the dynamic colour bar under the A shows the current colour
+      expect(textColor.size).toBe('small');
       textColor.onPick('#112233');
       expect(ctx.applyRunStyle).toHaveBeenCalledWith({ color: '#112233' });
     }

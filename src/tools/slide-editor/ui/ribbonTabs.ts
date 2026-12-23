@@ -338,6 +338,7 @@ function shapeFormatTab(ctx: SlideRibbonContext, shape: ShapeElement): RibbonTab
               id: 'text-color',
               label: t('tools.slide.color'),
               icon: 'fontColor',
+              size: 'small',
               value: ctx.run?.color ?? null,
               disabled: !ctx.canText,
               onPick: (color) => ctx.applyRunStyle({ color }),
