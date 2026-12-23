@@ -9,6 +9,7 @@
 - fix(flowchart-editor): fill UML fork/join palette glyph solid
 - fix(flowchart-editor): normalize cloud shape path to fill node box
 - fix(flowchart-editor): rename rect shape label to Rectangle
+- fix(flowchart-editor): use note palette in shape thumbnails
 
 ** 0.17.1
 

@@ -44,10 +44,13 @@ export function ShapeGlyph({
   const glyphStyle = glyphStyleFor(def, w, h);
   // UML fork/join is a solid filled bar on the canvas; keep its thumbnail solid instead of the outline palette
   const solid = def.kind === 'umlForkJoin';
+  // Notes keep their paper palette in thumbnails, matching the default node style on the canvas instead of the shared blue outline
+  const notePalette =
+    def.kind === 'note' ? 'note' : def.kind === 'umlNote' ? 'uml-note' : undefined;
   return (
     <svg
       viewBox={`0 0 ${w} ${h}`}
-      className={`flow-shape-glyph overflow-visible ${className}`}
+      className={`flow-shape-glyph${notePalette ? ` flow-shape-glyph--${notePalette}` : ''} overflow-visible ${className}`}
       preserveAspectRatio="xMidYMid meet"
       aria-hidden="true"
     >

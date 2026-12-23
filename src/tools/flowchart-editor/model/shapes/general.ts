@@ -15,7 +15,13 @@ export const GENERAL_SHAPES: ShapeDef[] = [
   { kind: 'trapezoid', category: 'general', draw: 'trapezoid', size: { width: 150, height: 64 } },
   { kind: 'hexagon', category: 'general', draw: 'hexagon', size: { width: 170, height: 64 } },
   { kind: 'cylinder', category: 'general', draw: 'cylinder', size: { width: 130, height: 80 } },
-  { kind: 'note', category: 'general', draw: 'note', size: { width: 150, height: 90 } },
+  {
+    kind: 'note',
+    category: 'general',
+    draw: 'note',
+    size: { width: 150, height: 90 },
+    defaultStyle: { fill: '#FEF3C7', stroke: '#B45309' },
+  },
   { kind: 'triangle', category: 'general', draw: 'triangle', size: { width: 150, height: 120 } },
   {
     kind: 'star',

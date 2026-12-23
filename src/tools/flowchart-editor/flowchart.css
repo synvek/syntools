@@ -39,6 +39,31 @@
   fill: rgba(148, 163, 184, 0.22);
 }
 
+/* Notes keep their paper palette in thumbnails, matching the canvas default styles */
+.flow-shape-glyph--note .flow-shape-glyph__shape,
+.dark .flow-shape-glyph--note .flow-shape-glyph__shape {
+  fill: #fef3c7;
+  stroke: #b45309;
+}
+
+.flow-shape-glyph--note .flow-shape-glyph__decor,
+.dark .flow-shape-glyph--note .flow-shape-glyph__decor {
+  fill: #b45309;
+  stroke: #b45309;
+}
+
+.flow-shape-glyph--uml-note .flow-shape-glyph__shape,
+.dark .flow-shape-glyph--uml-note .flow-shape-glyph__shape {
+  fill: #fefce8;
+  stroke: #a16207;
+}
+
+.flow-shape-glyph--uml-note .flow-shape-glyph__decor,
+.dark .flow-shape-glyph--uml-note .flow-shape-glyph__decor {
+  fill: #a16207;
+  stroke: #a16207;
+}
+
 /* Hide the default margin of custom nodes so the SVG shape fills the container */
 .react-flow__node-shape {
   padding: 0;
