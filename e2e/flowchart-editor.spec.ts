@@ -1425,4 +1425,13 @@ test.describe('flowchart editor enhancements (zh-CN)', () => {
     await expect(ghost).toHaveCount(0);
     await expect(page.locator(NODE)).toHaveCount(1);
   });
+
+  test('UML fork/join palette glyph is filled solid like the canvas bar', async ({ page }) => {
+    await page.goto('/tools/flowchart-editor');
+    const glyph = page
+      .getByRole('button', { name: '分叉/汇合', exact: true })
+      .locator('.flow-shape-glyph__shape');
+    await expect(glyph).toHaveClass(/flow-shape-glyph__shape--solid/);
+    await expect(glyph).toHaveCSS('fill', 'rgb(37, 99, 235)');
+  });
 });

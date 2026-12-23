@@ -42,6 +42,8 @@ export function ShapeGlyph({
   const h = def.size.height;
   const outlineStroke = Math.max(w, h) / 18;
   const glyphStyle = glyphStyleFor(def, w, h);
+  // UML fork/join is a solid filled bar on the canvas; keep its thumbnail solid instead of the outline palette
+  const solid = def.kind === 'umlForkJoin';
   return (
     <svg
       viewBox={`0 0 ${w} ${h}`}
@@ -49,7 +51,10 @@ export function ShapeGlyph({
       preserveAspectRatio="xMidYMid meet"
       aria-hidden="true"
     >
-      <g className="flow-shape-glyph__shape" strokeWidth={outlineStroke}>
+      <g
+        className={`flow-shape-glyph__shape${solid ? ' flow-shape-glyph__shape--solid' : ''}`}
+        strokeWidth={outlineStroke}
+      >
         {drawShape(def, w, h, glyphStyle)}
       </g>
       {/* Overlay the internal decorations as on the canvas (separators, history H, event circles, etc.) to make thumbnails more recognizable */}

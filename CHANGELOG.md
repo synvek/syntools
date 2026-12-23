@@ -6,6 +6,7 @@
 - feat(flowchart-editor): render drag preview at final node size
 - feat(flowchart-editor): add rich text formatting for table cells
 - fix(flowchart-editor): render text color picker as icon button with single color bar
+  -fix(flowchart-editor): fill UML fork/join palette glyph solid
 
 ** 0.17.1
 
