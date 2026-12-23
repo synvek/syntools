@@ -1365,4 +1365,26 @@ test.describe('flowchart editor enhancements (zh-CN)', () => {
     await page.reload();
     await expect(page.getByTestId('flowchart-onboarding')).toHaveCount(0);
   });
+
+  test('shape palette drag preview uses the final node size', async ({ page }) => {
+    await page.goto('/tools/flowchart-editor');
+    const button = page.getByRole('button', { name: '过程', exact: true });
+    const box = (await button.boundingBox())!;
+
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+
+    const ghost = page.getByTestId('flowchart-shape-drag-ghost');
+    await expect(ghost).toHaveCount(1);
+    const preview = ghost.locator('svg');
+    await expect(preview).toHaveAttribute('width', '150');
+    await expect(preview).toHaveAttribute('height', '64');
+
+    const canvas = (await page.locator('.react-flow').boundingBox())!;
+    await page.mouse.move(canvas.x + 300, canvas.y + 200, { steps: 10 });
+    await page.mouse.up();
+
+    await expect(ghost).toHaveCount(0);
+    await expect(page.locator(NODE)).toHaveCount(1);
+  });
 });

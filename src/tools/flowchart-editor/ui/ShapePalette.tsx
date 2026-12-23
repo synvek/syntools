@@ -1,6 +1,16 @@
-import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@/core/components/Icon';
+import { defaultData } from '../core';
+import { nodeDashArrayOf } from '../ops';
+import { drawDecor, drawShape } from '../nodes/shapeDraw';
 import { DROP_MIME } from './FlowCanvas';
 import { ICON_GROUPS, iconsOfGroup, type IconDef } from '../model/icons';
 import type { ShapeKind } from '../model/types';
@@ -12,22 +22,90 @@ import {
 } from '../model/shapes';
 import { ShapeGlyph } from './ShapeGlyph';
 
+/**
+ * Full-size drag preview: drawn with the same shape/decor functions and default style as the node created on drop,
+ * so the ghost under the cursor matches the final shape instead of the tiny palette glyph.
+ */
+function ShapeDragPreview({ def }: { def: ShapeDef }) {
+  const w = def.size.width;
+  const h = def.size.height;
+  const style = defaultData(def.kind).style;
+  const strokeWidth = style.strokeWidth;
+  return (
+    <svg
+      width={w}
+      height={h}
+      viewBox={`0 0 ${w} ${h}`}
+      className="overflow-visible"
+      style={{ filter: 'drop-shadow(0 4px 10px rgba(15, 23, 42, 0.22))' }}
+    >
+      <g
+        fill={style.fill}
+        stroke={style.stroke}
+        strokeWidth={strokeWidth}
+        fillOpacity={style.opacity ?? 1}
+        strokeDasharray={nodeDashArrayOf(style.lineDash, strokeWidth)}
+      >
+        {drawShape(def, w, h, style)}
+      </g>
+      <g stroke={style.stroke} fill={style.stroke} strokeWidth={Math.max(1.5, strokeWidth - 0.5)}>
+        {drawDecor(def, w, h, style)}
+      </g>
+    </svg>
+  );
+}
+
 function ShapeButton({ def, onAddNode }: { def: ShapeDef; onAddNode: (kind: ShapeKind) => void }) {
   const { t } = useTranslation();
+  /** Mounted only around a drag (pointer down → release), so the drag image ref is ready for `setDragImage` */
+  const [ghost, setGhost] = useState(false);
+  const ghostRef = useRef<HTMLDivElement>(null);
+  const { width, height } = def.size;
+  useEffect(() => {
+    if (!ghost) return;
+    const clear = () => setGhost(false);
+    window.addEventListener('pointerup', clear);
+    window.addEventListener('pointercancel', clear);
+    return () => {
+      window.removeEventListener('pointerup', clear);
+      window.removeEventListener('pointercancel', clear);
+    };
+  }, [ghost]);
   return (
-    <button
-      type="button"
-      draggable
-      onClick={() => onAddNode(def.kind)}
-      onDragStart={(e) => {
-        e.dataTransfer.setData(DROP_MIME, def.kind);
-        e.dataTransfer.effectAllowed = 'move';
-      }}
-      title={t(`tools.flowchart.shape_${def.kind}`)}
-      className="flex cursor-grab items-center justify-center rounded-lg border border-gray-200 bg-white p-1 text-gray-600 transition-all hover:-translate-y-0.5 hover:border-blue-400 hover:shadow-sm active:cursor-grabbing dark:border-gray-700 dark:bg-gray-900/60 dark:text-gray-300 dark:hover:border-blue-500"
-    >
-      <ShapeGlyph def={def} />
-    </button>
+    <>
+      <button
+        type="button"
+        draggable
+        onClick={() => onAddNode(def.kind)}
+        onPointerDown={() => setGhost(true)}
+        onDragStart={(e) => {
+          e.dataTransfer.setData(DROP_MIME, def.kind);
+          e.dataTransfer.effectAllowed = 'move';
+          const preview = ghostRef.current;
+          // Center the preview under the cursor: matching onDrop, which places the new node centered at the pointer
+          if (preview) e.dataTransfer.setDragImage(preview, width / 2, height / 2);
+        }}
+        onDragEnd={() => setGhost(false)}
+        title={t(`tools.flowchart.shape_${def.kind}`)}
+        className="flex cursor-grab items-center justify-center rounded-lg border border-gray-200 bg-white p-1 text-gray-600 transition-all hover:-translate-y-0.5 hover:border-blue-400 hover:shadow-sm active:cursor-grabbing dark:border-gray-700 dark:bg-gray-900/60 dark:text-gray-300 dark:hover:border-blue-500"
+      >
+        <ShapeGlyph def={def} />
+      </button>
+      {ghost && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              ref={ghostRef}
+              data-testid="flowchart-shape-drag-ghost"
+              aria-hidden="true"
+              className="pointer-events-none fixed"
+              style={{ left: -9999, top: -9999, width, height }}
+            >
+              <ShapeDragPreview def={def} />
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
   );
 }
 
