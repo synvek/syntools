@@ -6,6 +6,7 @@
  * and only the top-left cell of a merged region keeps content and spans.
  */
 
+import type { RichTextRun } from '@/core/richText/runs';
 import type { TableCellData, TableData } from './types';
 
 export const DEFAULT_TABLE_ROWS = 3;
@@ -122,9 +123,52 @@ export function patchCell(
   return sanitizeSpans({ ...t, cells });
 }
 
-/** Write cell text */
-export function setCellText(table: TableData, row: number, col: number, text: string): TableData {
-  return patchCell(table, row, col, { text });
+/** Write cell text, optionally with per-character rich-text runs (omitting / empty runs clears formatting) */
+export function setCellText(
+  table: TableData,
+  row: number,
+  col: number,
+  text: string,
+  textRuns?: readonly RichTextRun[],
+): TableData {
+  const t = patchCell(table, row, col, { text });
+  if (textRuns && textRuns.length > 0) {
+    return patchCell(t, row, col, { textRuns: textRuns.map((run) => ({ ...run })) });
+  }
+  const cell = t.cells?.[row]?.[col];
+  if (!cell || cell.textRuns === undefined) return t;
+  const cells = t.cells!.map((line, ri) =>
+    ri === row
+      ? line.map((entry, ci) => {
+          if (ci !== col || !entry) return entry;
+          const { textRuns: _drop, ...rest } = entry;
+          void _drop;
+          return rest;
+        })
+      : line,
+  );
+  return sanitizeSpans({ ...t, cells });
+}
+
+/** Deep-copy table data (including cell rich-text runs) so duplicated nodes never share mutable arrays */
+export function cloneTableData(table: TableData | undefined): TableData | undefined {
+  if (!table) return undefined;
+  const copy: TableData = { rows: table.rows, cols: table.cols };
+  if (table.cells) {
+    copy.cells = table.cells.map((line) =>
+      line.map((cell) =>
+        cell
+          ? {
+              ...cell,
+              ...(cell.textRuns ? { textRuns: cell.textRuns.map((run) => ({ ...run })) } : {}),
+            }
+          : null,
+      ),
+    );
+  }
+  if (table.rowWeights) copy.rowWeights = [...table.rowWeights];
+  if (table.colWeights) copy.colWeights = [...table.colWeights];
+  return copy;
 }
 
 /** Insert an empty row before / after row `at` */

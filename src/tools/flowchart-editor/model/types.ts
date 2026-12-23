@@ -267,6 +267,8 @@ export const MAX_PASTE_NODES = 500;
 /** Table cell (on merge only the top-left cell keeps content; covered subordinate cells are null) */
 export interface TableCellData {
   text?: string;
+  /** Inline rich-text runs of the cell text (effective styles; overrides the cell base typography) */
+  textRuns?: RichTextRun[];
   /** Column span (≥1, defaults to 1) */
   colspan?: number;
   /** Row span (≥1, defaults to 1) */

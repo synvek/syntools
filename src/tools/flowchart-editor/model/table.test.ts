@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { defaultData } from '../core';
+import { applyNodeStylePatch } from './richText';
 import {
   cellAt,
+  cloneTableData,
   columnWidths,
   computeTableLayout,
   emptyTable,
@@ -35,6 +38,44 @@ describe('表格纯逻辑', () => {
   it('写入单元格文本', () => {
     const t = setCellText(emptyTable(2, 2), 1, 1, '值');
     expect(cellAt(t, 1, 1).text).toBe('值');
+  });
+
+  it('单元格富文本 runs 可写入、深拷贝并清除', () => {
+    const runs = [{ text: 'A' }, { text: 'B', bold: true }];
+    const t = setCellText(emptyTable(2, 2), 0, 0, 'AB', runs);
+    expect(cellAt(t, 0, 0).textRuns).toEqual(runs);
+
+    const copy = cloneTableData(t)!;
+    expect(copy.cells![0][0]!.textRuns).toEqual(runs);
+    copy.cells![0][0]!.textRuns![1]!.text = 'X';
+    expect(cellAt(t, 0, 0).textRuns![1]!.text).toBe('B');
+
+    const plain = setCellText(t, 0, 0, 'AB');
+    expect('textRuns' in cellAt(plain, 0, 0)).toBe(false);
+  });
+
+  it('节点基础样式补丁同步单元格富文本 runs', () => {
+    const data = {
+      ...defaultData('rect', ''),
+      table: {
+        rows: 1,
+        cols: 1,
+        cells: [
+          [
+            {
+              text: 'AB',
+              textRuns: [{ text: 'A' }, { text: 'B', bold: true }],
+            },
+          ],
+        ],
+      },
+    };
+    const next = applyNodeStylePatch(data, { italic: true, textColor: '#FF0000' });
+    const runs = cellAt(next.table!, 0, 0).textRuns!;
+    expect(runs.every((run) => run.italic === true && run.color === '#FF0000')).toBe(true);
+    expect(runs[1]!.bold).toBe(true);
+    // Original data stays untouched
+    expect(cellAt(data.table, 0, 0).textRuns![0]!.italic).toBeUndefined();
   });
 
   it('行列增删并保证至少 1 行 1 列', () => {

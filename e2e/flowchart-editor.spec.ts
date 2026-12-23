@@ -900,11 +900,38 @@ test.describe('flowchart editor enhancements (zh-CN)', () => {
 
     // Double-click the first cell → type text → ⌘/Ctrl+Enter commits (Enter inserts a newline)
     await page.getByTestId('table-cell-0-0').dblclick();
-    const editor = page.locator('[data-testid="table-cell-0-0"] textarea');
+    const editor = page.getByTestId('table-cell-0-0').getByTestId('flowchart-table-cell-editor');
     await expect(editor).toBeVisible();
     await editor.fill('表头');
     await page.keyboard.press('Control+Enter');
     await expect(page.getByTestId('table-cell-0-0')).toHaveText('表头');
+  });
+
+  test('table cell text supports inline rich formatting', async ({ page }) => {
+    await page.goto('/tools/flowchart-editor');
+    await page.getByTestId('insert-table').click();
+    await expect(page.getByTestId('flowchart-table')).toHaveCount(1);
+
+    await page.getByTestId('table-cell-0-0').dblclick();
+    const editor = page.getByTestId('table-cell-0-0').getByTestId('flowchart-table-cell-editor');
+    await expect(editor).toBeVisible();
+    await page.keyboard.type('AB');
+    await page.keyboard.press('Shift+ArrowLeft');
+    await page.getByTestId('flowchart-text-bold').click();
+
+    // The ribbon command formats the live cell selection without ending editing
+    await expect(editor).toBeVisible();
+    await expect(page.getByTestId('flowchart-text-bold')).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Control+Enter');
+
+    const cell = page.getByTestId('table-cell-0-0');
+    await expect(cell).toHaveText('AB');
+    const runs = cell.getByTestId('table-cell-rich-0-0').locator('span');
+    await expect(runs).toHaveCount(2);
+    await expect(runs.nth(0)).toHaveText('A');
+    await expect(runs.nth(0)).not.toHaveCSS('font-weight', '700');
+    await expect(runs.nth(1)).toHaveText('B');
+    await expect(runs.nth(1)).toHaveCSS('font-weight', '700');
   });
 
   test('node text: Enter inserts a newline for multiple lines and does not create a connected node', async ({

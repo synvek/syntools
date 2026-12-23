@@ -8,7 +8,13 @@ import {
 } from '@/core/richText/runs';
 import { absoluteRectOf, anchorOf, stubPoint } from '../core';
 import { paramGetterFor, shapeDefOf } from '../model/shapes';
-import { nodeLabelBaseStyle, nodeLabelRuns } from '../model/richText';
+import {
+  TABLE_CELL_FONT_SIZE,
+  nodeLabelBaseStyle,
+  nodeLabelRuns,
+  tableCellBaseStyle,
+  tableCellRuns,
+} from '../model/richText';
 import { iconDefOf } from '../model/icons';
 import { drawDecor, drawShape } from '../nodes/shapeDraw';
 import { columnWidths, computeTableLayout, normalizeTable, rowHeights } from '../model/table';
@@ -283,21 +289,29 @@ function TableNode({
       ))}
       {boxes
         .filter((b) => b.cell.text)
-        .map((b) => (
-          <TextLines
-            key={`t-${b.row}-${b.col}`}
-            text={b.cell.text ?? ''}
-            x={before(colW, b.col)}
-            y={before(rowH, b.row)}
-            width={sum(colW, b.col, b.colSpan)}
-            height={sum(rowH, b.row, b.rowSpan)}
-            style={{
-              ...style,
-              bold: b.cell.bold ?? style.bold,
-              align: b.cell.align ?? style.align,
-            }}
-          />
-        ))}
+        .map((b) => {
+          const baseStyle = tableCellBaseStyle(style, b.cell);
+          return (
+            <TextLines
+              key={`t-${b.row}-${b.col}`}
+              text={b.cell.text ?? ''}
+              runs={tableCellRuns(b.cell, baseStyle)}
+              baseStyle={baseStyle}
+              x={before(colW, b.col)}
+              y={before(rowH, b.row)}
+              width={sum(colW, b.col, b.colSpan)}
+              height={sum(rowH, b.row, b.rowSpan)}
+              style={{
+                ...style,
+                fontSize: TABLE_CELL_FONT_SIZE,
+                bold: baseStyle.bold === true,
+                italic: baseStyle.italic === true,
+                textColor: baseStyle.color,
+                align: b.cell.align ?? style.align,
+              }}
+            />
+          );
+        })}
     </g>
   );
 }

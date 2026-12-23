@@ -8,6 +8,7 @@ import { i18n } from '@/core/i18n';
 import { createId, defaultData, orderNodesByHierarchy } from '../core';
 import { DEFAULT_PAGE_NAME } from '../model/migrate';
 import { shapeSize } from '../model/shapes';
+import { cloneTableData } from '../model/table';
 import {
   DEFAULT_EDGE_STYLE,
   type FlowEdgeStyle,
@@ -126,7 +127,7 @@ export function nodesFromPage(page: FlowPage): FlowNode[] {
           ...(n.data.src ? { src: n.data.src } : {}),
           ...(n.data.iconId ? { iconId: n.data.iconId } : {}),
           ...(n.data.formula ? { formula: n.data.formula } : {}),
-          ...(n.data.table ? { table: n.data.table } : {}),
+          ...(n.data.table ? { table: cloneTableData(n.data.table)! } : {}),
           ...(n.mxStyle ? { mxStyle: [...n.mxStyle] } : {}),
         },
       };

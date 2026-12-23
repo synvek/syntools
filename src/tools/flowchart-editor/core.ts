@@ -29,7 +29,7 @@ import {
 } from './model/shapeAnchors';
 import type { AnchorSide } from './model/shapeAnchors';
 import { migrateDoc, toDocV3 } from './model/migrate';
-import { emptyTable } from './model/table';
+import { cloneTableData, emptyTable } from './model/table';
 
 let idCounter = 0;
 
@@ -570,7 +570,7 @@ export function serializeDoc(
       ...(n.data.src ? { src: n.data.src } : {}),
       ...(n.data.iconId ? { iconId: n.data.iconId } : {}),
       ...(n.data.formula ? { formula: n.data.formula } : {}),
-      ...(n.data.table ? { table: n.data.table } : {}),
+      ...(n.data.table ? { table: cloneTableData(n.data.table)! } : {}),
     },
   }));
   const recEdges: FlowEdgeRec[] = edges.map((e) => ({

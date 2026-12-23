@@ -4,6 +4,7 @@
 - feat(flowchart-editor): use icon buttons for insert actions
 - fix(flowchart-editor): improve shape thumbnail legibility and dark theme
 - feat(flowchart-editor): render drag preview at final node size
+- feat(flowchart-editor): add rich text formatting for table cells
 
 ** 0.17.1
 

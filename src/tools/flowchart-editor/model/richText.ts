@@ -17,7 +17,10 @@ import {
   type RichTextRun,
   type RichTextStyle,
 } from '@/core/richText/runs';
-import type { FlowNodeData, FlowNodeStyle } from './types';
+import type { FlowNodeData, FlowNodeStyle, TableCellData, TableData } from './types';
+
+/** Fixed default font size of table cell text (matches the cell renderer) */
+export const TABLE_CELL_FONT_SIZE = 12;
 
 /** Base rich-text style of a node label, derived from the node style */
 export function nodeLabelBaseStyle(style: FlowNodeStyle): RichTextStyle {
@@ -47,6 +50,26 @@ export function hasRichLabelStyle(runs: readonly RichTextRun[], base: RichTextSt
   return runs.some((run) => !stylesEqual(styleOfRun(run), base));
 }
 
+/** Base rich-text style of one table cell: cell bold override on top of the table node style */
+export function tableCellBaseStyle(style: FlowNodeStyle, cell: TableCellData): RichTextStyle {
+  const base: RichTextStyle = {
+    bold: (cell.bold ?? style.bold) === true,
+    italic: style.italic === true,
+    underline: style.underline === true,
+    strike: style.strike === true,
+    size: TABLE_CELL_FONT_SIZE,
+    color: style.textColor ?? style.stroke,
+  };
+  if (style.fontFamily) base.font = style.fontFamily;
+  return base;
+}
+
+/** Materialize table cell runs: stored rich runs, otherwise one run of the legacy plain cell text */
+export function tableCellRuns(cell: TableCellData, base: RichTextStyle): RichTextRun[] {
+  if (cell.textRuns && cell.textRuns.length > 0) return normalizeRichTextRuns(cell.textRuns);
+  return runsFromText(cell.text ?? '', base);
+}
+
 export function stylesEqual(a: RichTextStyle, b: RichTextStyle): boolean {
   return JSON.stringify(cleanStyle(a)) === JSON.stringify(cleanStyle(b));
 }
@@ -68,6 +91,55 @@ export function nodeStylePatchFromRich(patch: RichTextStyle): Partial<FlowNodeSt
   if (patch.color !== undefined) out.textColor = patch.color;
   if (patch.font !== undefined) out.fontFamily = patch.font;
   return out;
+}
+
+/** Style patch between two base styles (only keys whose effective values changed) */
+function baseStyleDiff(oldBase: RichTextStyle, newBase: RichTextStyle): RichTextStyle {
+  const patch: RichTextStyle = {};
+  if (oldBase.bold !== newBase.bold) patch.bold = newBase.bold === true;
+  if (oldBase.italic !== newBase.italic) patch.italic = newBase.italic === true;
+  if (oldBase.underline !== newBase.underline) patch.underline = newBase.underline === true;
+  if (oldBase.strike !== newBase.strike) patch.strike = newBase.strike === true;
+  if (oldBase.size !== newBase.size && newBase.size !== undefined) patch.size = newBase.size;
+  if (oldBase.color !== newBase.color && newBase.color) patch.color = newBase.color;
+  if (oldBase.font !== newBase.font && newBase.font) patch.font = newBase.font;
+  return patch;
+}
+
+/** Keep rich-text cell runs in sync when the table node's base typography changes */
+function applyStylePatchToTableCellRuns(
+  table: TableData | undefined,
+  oldStyle: FlowNodeStyle,
+  newStyle: FlowNodeStyle,
+): TableData | undefined {
+  if (
+    !table?.cells?.some((row) => row?.some((cell) => cell?.textRuns && cell.textRuns.length > 0))
+  ) {
+    return table;
+  }
+  let changed = false;
+  const cells = table.cells.map((row) =>
+    row.map((cell) => {
+      if (!cell?.textRuns || cell.textRuns.length === 0) return cell;
+      const oldBase = tableCellBaseStyle(oldStyle, cell);
+      const newBase = tableCellBaseStyle(newStyle, cell);
+      const patch = baseStyleDiff(oldBase, newBase);
+      const fontRemoved = oldBase.font !== newBase.font && newBase.font === undefined;
+      if (Object.keys(patch).length === 0 && !fontRemoved) return cell;
+      let runs =
+        Object.keys(patch).length > 0 ? applyStyleToAllRuns(cell.textRuns, patch) : cell.textRuns;
+      if (fontRemoved) {
+        runs = runs.map((run) => {
+          const { font: _font, ...rest } = run;
+          void _font;
+          return rest;
+        });
+      }
+      changed = true;
+      return { ...cell, textRuns: runs };
+    }),
+  );
+  return changed ? { ...table, cells } : table;
 }
 
 /**
@@ -122,7 +194,13 @@ export function applyNodeStylePatch(
       });
     }
   }
-  return textRuns ? { ...data, style, textRuns } : { ...data, style };
+  const table = applyStylePatchToTableCellRuns(data.table, data.style, style);
+  return {
+    ...data,
+    style,
+    ...(textRuns ? { textRuns } : {}),
+    ...(table !== data.table ? { table } : {}),
+  };
 }
 
 /** CSS for one run, emitting only properties that differ from the container base (keeps inheritance intact) */

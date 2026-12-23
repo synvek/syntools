@@ -14,6 +14,7 @@ import {
 } from './core';
 import { isContainerKind, type FlowEdgeStyle } from './model/types';
 import { applyNodeStylePatch, cloneTextRuns } from './model/richText';
+import { cloneTableData } from './model/table';
 import { shapeSize } from './model/shapes';
 import { themeOf, type ThemeId } from './model/themes';
 import {
@@ -343,6 +344,7 @@ export function pasteClipboard(): void {
         ...n.data,
         style: { ...n.data.style },
         ...(n.data.textRuns ? { textRuns: cloneTextRuns(n.data.textRuns) } : {}),
+        ...(n.data.table ? { table: cloneTableData(n.data.table)! } : {}),
       },
     };
   });

@@ -62,7 +62,7 @@ import {
 } from './model/types';
 import { DEFAULT_PAGE_NAME } from './model/migrate';
 import { routeEdges } from './model/routing';
-import { normalizeTable, setCellText } from './model/table';
+import { cloneTableData, normalizeTable, setCellText } from './model/table';
 import { applyNodeStylePatch, cloneTextRuns } from './model/richText';
 import { shapeSize } from './model/shapes';
 import { activePageOf, migrateDoc } from './model/migrate';
@@ -243,8 +243,15 @@ interface FlowState {
   ) => void;
   /** Write table data of a table node (row/column add & remove / merge & split / styles) */
   setNodeTable: (id: string, table: TableData, history?: boolean) => void;
-  /** Write the text of a table cell */
-  setTableCellText: (id: string, row: number, col: number, text: string, history?: boolean) => void;
+  /** Write the text of a table cell together with optional rich-text runs (undefined clears formatting) */
+  setTableCellText: (
+    id: string,
+    row: number,
+    col: number,
+    text: string,
+    history?: boolean,
+    textRuns?: RichTextRun[],
+  ) => void;
   patchSelected: (patch: FlowNodePatch, history?: boolean) => void;
   /** Geometry edit (property panel X / Y / W / H): X / Y are absolute canvas coordinates; only the given fields change */
   setNodeGeometry: (ids: string[], patch: NodeGeometryPatch, history?: boolean) => void;
@@ -996,10 +1003,10 @@ export const useFlowStore = create<FlowState>((set, get) => ({
     }));
   },
 
-  setTableCellText: (id, row, col, text, history = true) => {
+  setTableCellText: (id, row, col, text, history = true, textRuns) => {
     const node = get().nodes.find((n) => n.id === id);
     const table = normalizeTable((node?.data as FlowNodeData | undefined)?.table);
-    get().setNodeTable(id, setCellText(table, row, col, text), history);
+    get().setNodeTable(id, setCellText(table, row, col, text, textRuns), history);
   },
 
   patchSelected: (patch, history = true) => {
@@ -1249,6 +1256,7 @@ export const useFlowStore = create<FlowState>((set, get) => ({
           ...n.data,
           style: { ...n.data.style },
           ...(n.data.textRuns ? { textRuns: cloneTextRuns(n.data.textRuns) } : {}),
+          ...(n.data.table ? { table: cloneTableData(n.data.table)! } : {}),
         },
       }));
     set((s) => {
@@ -1310,6 +1318,7 @@ export const useFlowStore = create<FlowState>((set, get) => ({
         ...n.data,
         style: { ...n.data.style },
         ...(n.data.textRuns ? { textRuns: cloneTextRuns(n.data.textRuns) } : {}),
+        ...(n.data.table ? { table: cloneTableData(n.data.table)! } : {}),
       },
       parentId: n.parentId ? (idMap.get(n.parentId) ?? null) : null,
     }));
