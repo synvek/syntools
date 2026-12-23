@@ -5,6 +5,31 @@
   fill: rgba(71, 85, 105, 0.14);
 }
 
+/* Shape thumbnails (sidebar library / quick-connect picker / change-shape menu): theme-aware palette */
+.flow-shape-glyph__shape {
+  fill: #eff6ff;
+  stroke: #2563eb;
+}
+
+.flow-shape-glyph__decor {
+  fill: #2563eb;
+  stroke: #2563eb;
+}
+
+.dark .flow-shape-glyph__shape {
+  fill: rgba(59, 130, 246, 0.16);
+  stroke: #60a5fa;
+}
+
+.dark .flow-shape-glyph__decor {
+  fill: #60a5fa;
+  stroke: #60a5fa;
+}
+
+.dark .flow-shape-glyph .swimlane-header {
+  fill: rgba(148, 163, 184, 0.22);
+}
+
 /* Hide the default margin of custom nodes so the SVG shape fills the container */
 .react-flow__node-shape {
   padding: 0;

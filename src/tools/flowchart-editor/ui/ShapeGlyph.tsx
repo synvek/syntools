@@ -1,9 +1,34 @@
+import type { FlowNodeStyle } from '../model/types';
 import type { ShapeDef } from '../model/shapes';
 import { drawDecor, drawShape } from '../nodes/shapeDraw';
 
 /**
+ * Shapes whose default internal spacing collapses at thumbnail size (the gap between internal edges becomes
+ * narrower than the stroke, so lines visually merge). Thumbnails widen those gaps only; the canvas geometry
+ * and the user-adjustable parameters stay untouched.
+ */
+function glyphStyleFor(def: ShapeDef, w: number, h: number): Partial<FlowNodeStyle> | undefined {
+  switch (def.kind) {
+    case 'flag':
+      return { shapeParams: { flagPole: w * 0.16 } };
+    case 'swimlane':
+      return { shapeParams: { laneHeader: w * 0.24 } };
+    case 'swimlaneV':
+      return { shapeParams: { laneHeader: h * 0.24 } };
+    case 'umlActiveClass':
+      return { shapeParams: { activeClassInset: w * 0.15 } };
+    default:
+      return undefined;
+  }
+}
+
+/**
  * Shape thumbnail: reuses the canvas drawing logic (`drawShape`) so previews match what gets drawn.
  * The sidebar shape library, the quick-connect picker and the right-click "change shape" menu all share this one implementation.
+ *
+ * Stroke widths are expressed relative to the longer side of the shape `viewBox` (the factor an SVG with
+ * `preserveAspectRatio="meet"` in a square box scales by), so every shape renders with the same visual line
+ * weight regardless of its native size or aspect ratio. Colors come from `flowchart.css` and follow the theme.
  */
 export function ShapeGlyph({
   def,
@@ -15,20 +40,21 @@ export function ShapeGlyph({
 }) {
   const w = def.size.width;
   const h = def.size.height;
-  const strokeWidth = Math.max(2, w / 38);
+  const outlineStroke = Math.max(w, h) / 18;
+  const glyphStyle = glyphStyleFor(def, w, h);
   return (
     <svg
       viewBox={`0 0 ${w} ${h}`}
-      className={className}
+      className={`flow-shape-glyph overflow-visible ${className}`}
       preserveAspectRatio="xMidYMid meet"
       aria-hidden="true"
     >
-      <g fill="#EFF6FF" stroke="#2563EB" strokeWidth={strokeWidth}>
-        {drawShape(def, w, h)}
+      <g className="flow-shape-glyph__shape" strokeWidth={outlineStroke}>
+        {drawShape(def, w, h, glyphStyle)}
       </g>
       {/* Overlay the internal decorations as on the canvas (separators, history H, event circles, etc.) to make thumbnails more recognizable */}
-      <g stroke="#2563EB" fill="#2563EB" strokeWidth={Math.max(1.5, strokeWidth - 0.5)}>
-        {drawDecor(def, w, h)}
+      <g className="flow-shape-glyph__decor" strokeWidth={outlineStroke * 0.8}>
+        {drawDecor(def, w, h, glyphStyle, outlineStroke * 1.5)}
       </g>
     </svg>
   );

@@ -180,9 +180,10 @@ export function drawShape(
         </g>
       );
     case 'flag': {
-      // Flagpole + triangular flag
+      // Flagpole + triangular flag. `flagPole` is an optional width override (used by small thumbnails so the pole
+      // strokes do not collapse into each other); the canvas keeps the proportional default.
       const poleX = w * 0.2;
-      const poleW = Math.max(3, w * 0.05);
+      const poleW = Math.max(3, w * 0.05, p('flagPole'));
       return (
         <path
           d={`M${poleX - poleW / 2},0 H${poleX + poleW / 2} V${h} H${poleX - poleW / 2} Z M${poleX + poleW / 2},${h * 0.1} H${w * 0.9} L${w * 0.78},${h * 0.32} L${w * 0.9},${h * 0.54} H${poleX + poleW / 2} Z`}
@@ -256,6 +257,8 @@ export function drawDecor(
   w: number,
   h: number,
   style?: Partial<FlowNodeStyle>,
+  /** Stroke width of the BPMN thick ring (canvas default 3; thumbnails pass a scaled value) */
+  thickRingStrokeWidth = 3,
 ): ReactElement | null {
   const p = paramGetterFor(def, style, w, h);
   const cx = w / 2;
@@ -289,7 +292,7 @@ export function drawDecor(
     case 'doubleCircle':
       return <circle {...common} cx={cx} cy={cy} r={m * 0.3} />;
     case 'thickRing':
-      return <circle {...common} cx={cx} cy={cy} r={m * 0.28} strokeWidth={3} />;
+      return <circle {...common} cx={cx} cy={cy} r={m * 0.28} strokeWidth={thickRingStrokeWidth} />;
     case 'grid':
       return <path {...common} d={`M${w / 3},0 V${h} M${(w * 2) / 3},0 V${h}`} />;
     case 'serverLines':
