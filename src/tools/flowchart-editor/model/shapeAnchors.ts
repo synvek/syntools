@@ -995,6 +995,53 @@ export function resolveOutlineAnchor(
   return { point, side: outlineSideOfPoint(point, w, h) };
 }
 
+/**
+ * Whether the shape outline reaches all four corners of its bounding box (plain / slightly rounded rectangles).
+ * Such shapes already have a selection outline coinciding with the resize handle frame; non-rectangular shapes
+ * (ellipse, diamond, capsule, arrows, ...) leave the handle area unframed and need an extra bounding outline.
+ */
+export function shapeOutlineFillsBox(
+  kind: ShapeKind,
+  w: number,
+  h: number,
+  style?: Partial<FlowNodeStyle>,
+): boolean {
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return false;
+  const geo = geometryFor(kind, w, h, style);
+  if (geo.closed.length === 0) return false;
+  const corners: Pt[] = [
+    { x: 0, y: 0 },
+    { x: w, y: 0 },
+    { x: w, y: h },
+    { x: 0, y: h },
+  ];
+  // Allow small corner rounding (the default rect radius is 4px) so rectangles do not get a second frame
+  const tolerance = 5;
+  return corners.every((corner) => {
+    let best = Infinity;
+    for (const sub of geo.closed) {
+      const pts = sub.pts;
+      if (pts.length < 2) continue;
+      const segments = sub.closed ? pts.length : pts.length - 1;
+      for (let i = 0; i < segments; i += 1) {
+        const a = pts[i];
+        const b = pts[(i + 1) % pts.length];
+        const vx = b.x - a.x;
+        const vy = b.y - a.y;
+        const len2 = vx * vx + vy * vy;
+        const t =
+          len2 > 0
+            ? Math.max(0, Math.min(1, ((corner.x - a.x) * vx + (corner.y - a.y) * vy) / len2))
+            : 0;
+        const dx = corner.x - (a.x + vx * t);
+        const dy = corner.y - (a.y + vy * t);
+        best = Math.min(best, Math.hypot(dx, dy));
+      }
+    }
+    return best <= tolerance;
+  });
+}
+
 const outlinePathCache = new Map<string, string>();
 
 /** SVG path data of the shape outline in local coordinates (used for the drag-time outline highlight) */

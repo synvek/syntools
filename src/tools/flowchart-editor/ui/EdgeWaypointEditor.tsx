@@ -123,7 +123,7 @@ export function EdgeWaypointEditor() {
               const next = item.waypoints.filter((_, i) => i !== item.index);
               useFlowStore.getState().setEdgeWaypoints(item.edgeId, next);
             }}
-            className="pointer-events-auto absolute rounded-[2px] border border-white bg-amber-500 shadow-sm transition-colors hover:bg-amber-600"
+            className="pointer-events-auto absolute rounded-[2px] border border-white/80 bg-amber-400/90 shadow-sm transition-colors hover:bg-amber-500"
             style={{
               left: item.x - HANDLE / 2,
               top: item.y - HANDLE / 2,

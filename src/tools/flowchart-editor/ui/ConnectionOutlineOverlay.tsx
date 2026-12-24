@@ -54,17 +54,17 @@ export function ConnectionOutlineOverlay() {
           <path
             d={outline}
             fill="none"
-            stroke="#2563EB"
-            strokeOpacity={0.25}
-            strokeWidth={7 / zoom}
+            stroke="#3B82F6"
+            strokeOpacity={0.16}
+            strokeWidth={5 / zoom}
             strokeLinecap="round"
             strokeLinejoin="round"
           />
           <path
             d={outline}
             fill="none"
-            stroke="#2563EB"
-            strokeWidth={1.75 / zoom}
+            stroke="#3B82F6"
+            strokeWidth={1.25 / zoom}
             strokeLinecap="round"
             strokeLinejoin="round"
           />
@@ -73,10 +73,10 @@ export function ConnectionOutlineOverlay() {
           <g transform={`translate(${target.snapPoint.x} ${target.snapPoint.y})`}>
             <circle
               data-testid="flowchart-outline-snap-point"
-              r={5 / zoom}
-              fill="#2563EB"
+              r={4 / zoom}
+              fill="#3B82F6"
               stroke="#ffffff"
-              strokeWidth={2 / zoom}
+              strokeWidth={1.5 / zoom}
             />
           </g>
         ) : null}

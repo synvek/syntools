@@ -62,7 +62,7 @@ function EndpointSquare(props: {
       data-end={end}
       aria-label={label}
       title={label}
-      className="edge-endpoint pointer-events-auto absolute cursor-grab rounded-[2px] border border-white bg-blue-600 shadow-sm transition-colors hover:bg-blue-700 active:cursor-grabbing"
+      className="edge-endpoint pointer-events-auto absolute cursor-grab rounded-[2px] border border-white/80 bg-blue-500/80 shadow-sm transition-colors hover:bg-blue-600 active:cursor-grabbing"
       style={{ left, top, width: size, height: size }}
     />
   );

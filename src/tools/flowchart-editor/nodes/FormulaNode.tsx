@@ -47,7 +47,7 @@ function FormulaNodeComponent({ data, selected, width, height }: NodeProps) {
   const w = width ?? FORMULA_NODE_SIZE.width;
   const h = height ?? FORMULA_NODE_SIZE.height;
   const html = useKatexHtml(d.formula ?? '');
-  const color = selected ? '#1D4ED8' : (d.style.textColor ?? d.style.stroke ?? '#0F172A');
+  const color = selected ? '#3B82F6' : (d.style.textColor ?? d.style.stroke ?? '#0F172A');
 
   return (
     <div className="relative" style={{ width: w, height: h, cursor: 'grab' }}>

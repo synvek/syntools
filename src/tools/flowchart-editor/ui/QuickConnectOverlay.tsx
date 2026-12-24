@@ -160,12 +160,12 @@ export function QuickConnectOverlay() {
               draft.curY - rect.top,
             )}
             fill="none"
-            stroke="#2563EB"
-            strokeWidth={2}
+            stroke="#3B82F6"
+            strokeWidth={1.5}
             strokeDasharray="5 4"
             strokeLinecap="round"
           />
-          <circle cx={draft.curX - rect.left} cy={draft.curY - rect.top} r={4} fill="#2563EB" />
+          <circle cx={draft.curX - rect.left} cy={draft.curY - rect.top} r={3.5} fill="#3B82F6" />
         </svg>
       ) : null}
 

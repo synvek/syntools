@@ -22,6 +22,7 @@ import {
 } from '@/core/richText/runs';
 import { useFlowStore } from '../store';
 import { nodeDashArrayOf } from '../ops';
+import { AnchorCross } from './AnchorCross';
 import {
   TABLE_CELL_FONT_SIZE,
   hasRichLabelStyle,
@@ -228,9 +229,9 @@ function TableNodeComponent({ id, data, selected, width, height }: NodeProps) {
   const applyTable = (next: TableData) => useFlowStore.getState().setNodeTable(id, next, true);
   const target: CellRef = active ?? { row: table.rows - 1, col: table.cols - 1 };
 
-  const stroke = selected ? '#1D4ED8' : d.style.stroke;
-  const strokeWidth = selected ? d.style.strokeWidth + 0.8 : d.style.strokeWidth;
-  const textColor = d.style.textColor ?? stroke;
+  const stroke = selected ? '#3B82F6' : d.style.stroke;
+  const strokeWidth = selected ? d.style.strokeWidth + 0.4 : d.style.strokeWidth;
+  const textColor = d.style.textColor ?? d.style.stroke;
   const lineHeight = d.style.lineHeight ?? 1.25;
   const justifyOf = (align: Align | undefined) =>
     align === 'center' ? 'center' : align === 'right' ? 'flex-end' : 'flex-start';
@@ -487,7 +488,7 @@ function TableNodeComponent({ id, data, selected, width, height }: NodeProps) {
           position={handle.position}
           className="!h-px !w-px !min-h-0 !min-w-0 !border-0 !bg-transparent"
         >
-          <span className="absolute left-1/2 top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 cursor-crosshair rounded-full border-2 border-white bg-blue-500 ring-2 ring-blue-300/70 opacity-0 transition-opacity group-hover/node:opacity-100" />
+          <AnchorCross />
         </Handle>
       ))}
     </div>

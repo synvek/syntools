@@ -765,7 +765,7 @@ const FlowInner = forwardRef<HTMLDivElement>(function FlowInner(_props, ref) {
         reconnectRadius={10}
         connectionLineType={connectionLineType}
         connectionLineComponent={ConnectionPreview}
-        connectionLineStyle={{ stroke: '#2563EB', strokeWidth: 2, strokeDasharray: '5 4' }}
+        connectionLineStyle={{ stroke: '#3B82F6', strokeWidth: 1.5, strokeDasharray: '5 4' }}
         snapToGrid={gridEnabled}
         snapGrid={[gridSize, gridSize]}
         // Drawing-tool habit: drag with the left button for a selection box, pan the canvas with the middle/right button

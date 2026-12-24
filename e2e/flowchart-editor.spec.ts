@@ -1795,4 +1795,42 @@ test.describe('flowchart editor enhancements (zh-CN)', () => {
       page.locator(`${SHAPE} [data-kind="text"] [data-testid="flowchart-node-label"]`),
     ).toContainText('Text');
   });
+
+  test('selection visuals: thin cross anchors and a clear dashed selection outline', async ({
+    page,
+  }) => {
+    await page.goto('/tools/flowchart-editor');
+    await dropProcess(page, 300, 220);
+    const node = page.locator(NODE).first();
+    await node.click();
+
+    const outline = node.getByTestId('flowchart-selection-outline');
+    await expect(outline).toBeVisible();
+    await expect(outline).toHaveAttribute('stroke', '#2563EB');
+    await expect(outline).toHaveAttribute('stroke-dasharray', '5 4');
+    await expect(outline).toHaveAttribute('stroke-width', '1.5');
+    await expect(outline).not.toHaveAttribute('stroke-opacity', /.+/);
+
+    const crosses = node.getByTestId('flowchart-anchor-cross');
+    await expect(crosses).toHaveCount(8);
+    await expect(crosses.first().locator('svg path')).toHaveCount(1);
+    await expect(crosses.first()).not.toHaveClass(/rounded-full/);
+
+    // Rectangular shapes already outline their resize frame, so no second bounding box is drawn
+    await expect(node.getByTestId('flowchart-selection-bounds')).toHaveCount(0);
+
+    // Switching to a diamond leaves the handle area outside the contour, so a thin opaque dashed frame is added
+    await node.click({ button: 'right' });
+    await page
+      .getByTestId('flow-context-menu')
+      .getByRole('button', { name: '流程图', exact: true })
+      .click();
+    await page.getByTestId('context-shape-decision').click();
+    const bounds = node.getByTestId('flowchart-selection-bounds');
+    await expect(bounds).toBeVisible();
+    await expect(bounds).toHaveAttribute('stroke', '#3B82F6');
+    await expect(bounds).toHaveAttribute('stroke-width', '1');
+    await expect(bounds).toHaveAttribute('stroke-dasharray', '3 3');
+    await expect(bounds).not.toHaveAttribute('stroke-opacity', /.+/);
+  });
 });

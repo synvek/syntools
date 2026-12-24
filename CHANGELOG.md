@@ -4,6 +4,7 @@
 - feat(flowchart-editor): drag and nudge standalone connectors
 - feat(flowchart-editor): add general shapes for text, lines, and arrows
 - feat(flowchart-editor): show default Text label for text shapes
+- feat(flowchart-editor): refine selection outline and anchor markers
 
 ## 0.17.2
 

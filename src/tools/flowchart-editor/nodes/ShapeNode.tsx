@@ -43,7 +43,13 @@ import {
   isContainerKind,
 } from '../model/types';
 import { paramGetterFor, paramValue, shapeDefOf, shapeSize } from '../model/shapes';
-import { isOutlineAnchorHandle, resolveOutlineAnchor, shapeAnchors } from '../model/shapeAnchors';
+import {
+  isOutlineAnchorHandle,
+  resolveOutlineAnchor,
+  shapeAnchors,
+  shapeOutlineFillsBox,
+  shapeOutlinePath,
+} from '../model/shapeAnchors';
 import type { AnchorSide } from '../model/shapeAnchors';
 import {
   hasRichLabelStyle,
@@ -52,6 +58,7 @@ import {
   richRunStyle,
 } from '../model/richText';
 import { renderInlineMarkdown } from '../model/markdown';
+import { AnchorCross } from './AnchorCross';
 import { drawDecor, drawShape } from './shapeDraw';
 import { ShapeAdjustHandles } from './ShapeAdjustHandles';
 import { ShapeRotateHandle } from './ShapeRotateHandle';
@@ -336,9 +343,8 @@ function ShapeNodeComponent({ id, data, selected, width, height }: NodeProps) {
   }, [editing]);
 
   const style = d.style;
-  const strokeColor = selected ? '#1D4ED8' : style.stroke;
-  const strokeWidth = selected ? style.strokeWidth + 1.5 : style.strokeWidth;
-  const textColor = style.textColor ?? strokeColor;
+  const strokeWidth = style.strokeWidth;
+  const textColor = style.textColor ?? style.stroke;
   const isContainer = isContainerKind(d.kind);
   const isGroup = d.kind === 'group';
   // Vertical swimlanes and groups have the title bar on top; horizontal swimlanes on the left
@@ -351,6 +357,13 @@ function ShapeNodeComponent({ id, data, selected, width, height }: NodeProps) {
    * the resize frame / adjust handles / edge anchors stay on the outer layer, always axis-aligned and hit-testable.
    */
   const transform = nodeTransformCss(style);
+  /**
+   * Non-rectangular shapes have a selection outline that follows their real contour, leaving the axis-aligned
+   * resize handle area unframed; add a thin opaque dashed bounding outline so the handles sit on a visible box.
+   * Rectangular shapes already have their outline on the handle frame, so no second frame is drawn for them.
+   */
+  const showBoundsFrame =
+    selected === true && Boolean(def) && !shapeOutlineFillsBox(d.kind, w, h, style);
   /** Container collapsed: keep only the title bar; child nodes are hidden by the canvas layer (see FlowCanvas's derived nodes) */
   const collapsed = isContainer && d.collapsed === true;
   /** Vertical text alignment (defaults to middle, matching legacy behavior) */
@@ -442,11 +455,10 @@ function ShapeNodeComponent({ id, data, selected, width, height }: NodeProps) {
         >
           <g
             fill={style.fill}
-            stroke={strokeColor}
+            stroke={style.stroke}
             strokeWidth={strokeWidth}
             fillOpacity={style.opacity ?? 1}
             strokeDasharray={nodeDashArrayOf(style.lineDash, strokeWidth)}
-            style={{ transition: 'stroke 120ms ease' }}
           >
             {def ? drawShape(def, w, h, style) : <rect x={0} y={0} width={w} height={h} rx={4} />}
           </g>
@@ -454,12 +466,26 @@ function ShapeNodeComponent({ id, data, selected, width, height }: NodeProps) {
             // fill takes the stroke color so decorations such as the solid inner circle of "activity final" follow the theme;
             // existing decorations all set fill:'none' explicitly, so they are unaffected.
             <g
-              stroke={strokeColor}
-              fill={strokeColor}
+              stroke={style.stroke}
+              fill={style.stroke}
               strokeWidth={Math.max(1.5, strokeWidth - 0.5)}
             >
               {drawDecor(def, w, h, style)}
             </g>
+          ) : null}
+          {selected && def ? (
+            // Clear selection outline: slightly thinner dashed line instead of thickening/recoloring the shape stroke
+            <path
+              data-testid="flowchart-selection-outline"
+              d={shapeOutlinePath(d.kind, w, h, style)}
+              fill="none"
+              stroke="#2563EB"
+              strokeWidth={1.5}
+              strokeDasharray="5 4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              pointerEvents="none"
+            />
           ) : null}
         </svg>
 
@@ -634,6 +660,31 @@ function ShapeNodeComponent({ id, data, selected, width, height }: NodeProps) {
         )}
       </div>
 
+      {/* Bounding-box dashed frame for non-rectangular selected shapes (frames the resize handles) */}
+      {showBoundsFrame ? (
+        <svg
+          width={w}
+          height={h}
+          viewBox={`0 0 ${w} ${h}`}
+          className="pointer-events-none absolute inset-0 overflow-visible"
+          aria-hidden="true"
+        >
+          <rect
+            data-testid="flowchart-selection-bounds"
+            x={0.5}
+            y={0.5}
+            width={Math.max(0, w - 1)}
+            height={Math.max(0, h - 1)}
+            fill="none"
+            stroke="#3B82F6"
+            strokeWidth={1}
+            strokeDasharray="3 3"
+            strokeLinecap="round"
+            pointerEvents="none"
+          />
+        </svg>
+      ) : null}
+
       {/* Collapsed badge: shows how many child nodes are hidden, so content does not look lost */}
       {collapsed && childCount > 0 ? (
         <span
@@ -713,8 +764,8 @@ function ShapeNodeComponent({ id, data, selected, width, height }: NodeProps) {
             style={handleAnchorStyle(handle.position, handlePoints[handle.id] ?? { x: 0, y: 0 })}
             className="!h-px !w-px !min-h-0 !min-w-0 !border-0 !bg-transparent"
           >
-            {/* Visible dot (12px): centered on the anchor center (i.e. the shape edge) and carries the actual click */}
-            <span className="absolute left-1/2 top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 cursor-crosshair rounded-full border-2 border-white bg-blue-500 ring-2 ring-blue-300/70 opacity-0 transition-opacity group-hover/node:opacity-100" />
+            {/* Thin cross marker (16px hit area): centered on the shape edge and carries the actual click */}
+            <AnchorCross />
           </Handle>
         ))}
 
@@ -750,25 +801,25 @@ function ShapeNodeComponent({ id, data, selected, width, height }: NodeProps) {
                 .getState()
                 .start({ sourceId: id, dir: q.dir, x: e.clientX, y: e.clientY });
             }}
-            className={`quick-connect nodrag nopan absolute z-20 flex cursor-crosshair items-center justify-center rounded-full bg-blue-500 text-white shadow-md ring-2 ring-white transition ${
+            className={`quick-connect nodrag nopan absolute z-20 flex cursor-crosshair items-center justify-center rounded-full bg-blue-500/75 text-white shadow-sm ring-1 ring-white/70 transition ${
               endpointOfSelectedEdge
                 ? 'pointer-events-none opacity-0'
                 : selected
-                  ? 'opacity-100'
+                  ? 'opacity-90'
                   : 'opacity-0 group-hover/node:opacity-100'
             }`}
             style={q.pos}
           >
             <svg
               viewBox="0 0 24 24"
-              className="h-3 w-3"
+              className="h-2.5 w-2.5"
               style={{ transform: `rotate(${q.rotate}deg)` }}
             >
               <path
                 d="M12 4 L12 20 M6 10 L12 4 L18 10"
                 fill="none"
                 stroke="currentColor"
-                strokeWidth={2.4}
+                strokeWidth={2.2}
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />

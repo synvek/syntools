@@ -91,10 +91,10 @@
   cursor: grabbing;
 }
 
-/* Resize handles: draw.io-style small dots, enlarged and made circular, shared by all shapes (including swimlanes/groups) */
+/* Resize handles: clear opaque circular handles shared by all shapes (solid white fill, crisp blue border) */
 .react-flow__resize-control.handle {
-  width: 11px !important;
-  height: 11px !important;
+  width: 10px !important;
+  height: 10px !important;
   border-radius: 50% !important;
   background-color: #ffffff !important;
   border: 2px solid #2563eb !important;
@@ -105,10 +105,10 @@
   background-color: #2563eb !important;
 }
 
-/* The four side control points also collapse into centered small circles, completing the 8 circular handles (Draw.io style) */
+/* The four side control points also collapse into centered circular handles, completing the 8 handles */
 .react-flow__resize-control.line {
-  width: 11px !important;
-  height: 11px !important;
+  width: 10px !important;
+  height: 10px !important;
   border-radius: 50% !important;
   background-color: #ffffff !important;
   border: 2px solid #2563eb !important;
@@ -173,7 +173,7 @@ body.flow-connecting .react-flow__handle {
   background: #f59e0b;
   border: 1.5px solid #ffffff;
   border-radius: 2px;
-  box-shadow: 0 0 0 1px rgba(180, 83, 9, 0.45);
+  box-shadow: 0 0 0 1px #b45309;
   transform: rotate(45deg);
   transition:
     transform 100ms ease,
@@ -182,7 +182,7 @@ body.flow-connecting .react-flow__handle {
 
 .shape-adjust:hover .shape-adjust__dot {
   background: #d97706;
-  transform: rotate(45deg) scale(1.25);
+  transform: rotate(45deg) scale(1.15);
 }
 
 .shape-adjust:active .shape-adjust__dot {
@@ -312,12 +312,12 @@ body.flow-connecting .react-flow__handle {
 }
 
 .quick-connect:hover {
-  background-color: #1d4ed8 !important;
-  transform: scale(1.18);
+  background-color: #3b82f6 !important;
+  transform: scale(1.1);
 }
 
 .quick-connect:hover svg {
-  transform: rotate(var(--qc-rot, 0deg)) scale(1.05);
+  transform: rotate(var(--qc-rot, 0deg)) scale(1.03);
 }
 
 /* ---------------------------- Touch and narrow-screen enhancements ---------------------------- */

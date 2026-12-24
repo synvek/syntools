@@ -201,8 +201,8 @@ export function FlowEdgeLine(props: EdgeProps) {
   const style: FlowEdgeStyle = { ...DEFAULT_EDGE_STYLE, ...data?.style };
   // Selected state: thicker and highlighted stroke (custom edges use inline styles, so selection feedback is explicit here)
   const selected = props.selected === true;
-  const strokeColor = selected ? '#2563EB' : style.stroke;
-  const strokeWidth = selected ? style.strokeWidth + 1.5 : style.strokeWidth;
+  const strokeColor = selected ? '#3B82F6' : style.stroke;
+  const strokeWidth = selected ? style.strokeWidth + 0.5 : style.strokeWidth;
   /** Label slot currently being edited in place (null means none) */
   const [editingSlot, setEditingSlot] = useState<LabelSlot | null>(null);
   const [draft, setDraft] = useState('');

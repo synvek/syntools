@@ -8,6 +8,7 @@ import {
   shapeAnchorPoint,
   shapeAnchors,
   shapeOutlineContains,
+  shapeOutlineFillsBox,
   shapeOutlinePath,
   shapeOutlinePointAt,
   type AnchorPoint,
@@ -377,6 +378,20 @@ describe('shapeAnchors', () => {
     expect(norm).toBeCloseTo(1, 4);
     expect(resolveOutlineAnchor('decision', 0, 0, handle)).toBeNull();
     expect(resolveOutlineAnchor('decision', w, h, 'r')).toBeNull();
+  });
+
+  it('distinguishes rectangular outlines from non-rectangular ones for the bounding frame', () => {
+    expect(shapeOutlineFillsBox('rect', 150, 64)).toBe(true);
+    expect(shapeOutlineFillsBox('roundRect', 150, 64)).toBe(true);
+    expect(shapeOutlineFillsBox('decision', 150, 80)).toBe(false);
+    expect(shapeOutlineFillsBox('ellipse', 120, 80)).toBe(false);
+    expect(shapeOutlineFillsBox('terminator', 130, 56)).toBe(false);
+    expect(shapeOutlineFillsBox('line', 120, 16)).toBe(false);
+    expect(shapeOutlineFillsBox('rect', 0, 0)).toBe(false);
+    // Heavily rounded rectangles no longer reach the bounding-box corners
+    expect(shapeOutlineFillsBox('rect', 150, 64, { shapeParams: { cornerRadius: 24 } })).toBe(
+      false,
+    );
   });
 });
 

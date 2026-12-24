@@ -11,7 +11,7 @@ function IconNodeComponent({ data, selected, width, height }: NodeProps) {
   const w = width ?? ICON_NODE_SIZE.width;
   const h = height ?? ICON_NODE_SIZE.height;
   const def = iconDefOf(d.iconId);
-  const color = selected ? '#1D4ED8' : (d.style.textColor ?? d.style.stroke ?? '#0F172A');
+  const color = selected ? '#3B82F6' : (d.style.textColor ?? d.style.stroke ?? '#0F172A');
   const strokeWidth = Math.max(1.2, (d.style.fontSize ?? 14) / 8);
 
   return (

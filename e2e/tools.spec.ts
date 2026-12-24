@@ -908,7 +908,7 @@ test.describe('flowchart editor (zh-CN)', () => {
       .locator('.react-flow__edge-path')
       .first()
       .evaluate((el) => getComputedStyle(el).stroke);
-    expect(stroke).toBe('rgb(37, 99, 235)');
+    expect(stroke).toBe('rgb(59, 130, 246)');
     const box = (await endpoints.first().boundingBox())!;
     // Square, and smaller
     expect(Math.abs(box.width - box.height)).toBeLessThan(1);
