@@ -306,6 +306,73 @@ function derivedAdjusts(def: ShapeDef): ShapeAdjustDef[] {
         }),
       );
       break;
+    case 'arrowLeft':
+      out.push(
+        axisAdjust({
+          key: 'arrowHead',
+          labelKey: 'arrowHead',
+          axis: 'x',
+          cross: (_w, h) => h / 2,
+          default: (w) => w * 0.38,
+          max: (w) => w * 0.8,
+          mx: pxMx((w) => w),
+        }),
+      );
+      break;
+    case 'arrowUp':
+      out.push(
+        axisAdjust({
+          key: 'arrowHead',
+          labelKey: 'arrowHead',
+          axis: 'y',
+          cross: (w) => w / 2,
+          default: (_w, h) => h * 0.38,
+          max: (_w, h) => h * 0.8,
+          mx: pxMx((_w, h) => h),
+        }),
+      );
+      break;
+    case 'arrowDown':
+      out.push(
+        axisAdjust({
+          key: 'arrowHead',
+          labelKey: 'arrowHead',
+          axis: 'y',
+          scale: () => -1,
+          bias: (_w, h) => h,
+          cross: (w) => w / 2,
+          default: (_w, h) => h * 0.38,
+          max: (_w, h) => h * 0.8,
+          mx: pxMx((_w, h) => h),
+        }),
+      );
+      break;
+    case 'arrowLeftRight':
+      out.push(
+        axisAdjust({
+          key: 'arrowHead',
+          labelKey: 'arrowHead',
+          axis: 'x',
+          cross: (_w, h) => h / 2,
+          default: (w) => w * 0.25,
+          max: (w) => w * 0.45,
+          mx: pxMx((w) => w),
+        }),
+      );
+      break;
+    case 'arrowUpDown':
+      out.push(
+        axisAdjust({
+          key: 'arrowHead',
+          labelKey: 'arrowHead',
+          axis: 'y',
+          cross: (w) => w / 2,
+          default: (_w, h) => h * 0.25,
+          max: (_w, h) => h * 0.45,
+          mx: pxMx((_w, h) => h),
+        }),
+      );
+      break;
     case 'bracket':
       out.push(
         axisAdjust({

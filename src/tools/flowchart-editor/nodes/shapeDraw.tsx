@@ -1,6 +1,17 @@
 import type { ReactElement } from 'react';
 import { paramGetterFor, type ShapeDef } from '../model/shapes';
+import {
+  blockArrowPoints,
+  lineArrowHeadPoints,
+  rotateArrowPoints,
+  turnArrowPoints,
+  type PointTuple,
+} from '../model/shapes/arrowGeometry';
 import type { FlowNodeStyle } from '../model/types';
+
+function pointsAttr(points: PointTuple[]): string {
+  return points.map(([x, y]) => `${x},${y}`).join(' ');
+}
 
 /** Regular n-gon vertices (pointing up by default) */
 function regularPolygon(sides: number, w: number, h: number, rotDeg = -90): string {
@@ -204,6 +215,28 @@ export function drawShape(
         />
       );
     }
+    case 'arrowLeft':
+      return <polygon points={pointsAttr(blockArrowPoints(w, h, 'left', p('arrowHead')))} />;
+    case 'arrowUp':
+      return <polygon points={pointsAttr(blockArrowPoints(w, h, 'up', p('arrowHead')))} />;
+    case 'arrowDown':
+      return <polygon points={pointsAttr(blockArrowPoints(w, h, 'down', p('arrowHead')))} />;
+    case 'arrowLeftRight':
+      return <polygon points={pointsAttr(blockArrowPoints(w, h, 'leftRight', p('arrowHead')))} />;
+    case 'arrowUpDown':
+      return <polygon points={pointsAttr(blockArrowPoints(w, h, 'upDown', p('arrowHead')))} />;
+    case 'arrowRotateLeft':
+      return <polygon points={pointsAttr(rotateArrowPoints(w, h, 'left'))} />;
+    case 'arrowRotateRight':
+      return <polygon points={pointsAttr(rotateArrowPoints(w, h, 'right'))} />;
+    case 'arrowTurnLeft':
+      return <polygon points={pointsAttr(turnArrowPoints(w, h, 'left'))} />;
+    case 'arrowTurnRight':
+      return <polygon points={pointsAttr(turnArrowPoints(w, h, 'right'))} />;
+    case 'line':
+      return <path d={`M0,${h / 2} H${w}`} fill="none" />;
+    case 'text':
+      return <rect x={0} y={0} width={w} height={h} />;
     case 'bracket': {
       // Left square bracket [ shape; armThickness is the thickness of the top and bottom arms
       const t = p('bracketArm');
@@ -368,6 +401,8 @@ export function drawDecor(
         />
       );
     }
+    case 'arrowHead':
+      return <polygon points={pointsAttr(lineArrowHeadPoints(w, h))} stroke="none" />;
     case 'none':
     default:
       return null;

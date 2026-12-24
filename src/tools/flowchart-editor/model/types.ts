@@ -31,6 +31,22 @@ export type ShapeKind =
   | 'flag'
   | 'lightning'
   | 'arrow'
+  | 'arrowLeft'
+  | 'arrowUp'
+  | 'arrowDown'
+  | 'arrowLeftRight'
+  | 'arrowUpDown'
+  | 'arrowRotateLeft'
+  | 'arrowRotateRight'
+  | 'arrowTurnLeft'
+  | 'arrowTurnRight'
+  | 'line'
+  | 'arrowLine'
+  | 'text'
+  | 'circle'
+  | 'delay'
+  | 'heart'
+  | 'tag'
   | 'bracket'
   // Flowchart
   | 'startEnd'
@@ -677,6 +693,22 @@ export const SHAPE_LABELS: Record<ShapeKind, string> = {
   flag: '旗帜',
   lightning: '闪电',
   arrow: '箭头图形',
+  arrowLeft: '向左箭头',
+  arrowUp: '向上箭头',
+  arrowDown: '向下箭头',
+  arrowLeftRight: '左右箭头',
+  arrowUpDown: '上下箭头',
+  arrowRotateLeft: '左旋箭头',
+  arrowRotateRight: '右旋箭头',
+  arrowTurnLeft: '左转箭头',
+  arrowTurnRight: '右转箭头',
+  line: '直线连接线',
+  arrowLine: '带箭头直线连接线',
+  text: '文本',
+  circle: '圆形',
+  delay: '延迟',
+  heart: '心形',
+  tag: '标签',
   bracket: '方括号',
   startEnd: '开始/结束',
   decision: '判断',

@@ -1,4 +1,10 @@
-** 0.17.2
+## 0.17.3
+
+- feat(flowchart-editor): support independent connectors with free endpoints
+- feat(flowchart-editor): drag and nudge standalone connectors
+- feat(flowchart-editor): add general shapes for text, lines, and arrows
+
+## 0.17.2
 
 - fix(flowchart-editor): anchor connectors to real shape outlines
 - feat(flowchart-editor): use icon buttons for insert actions
@@ -11,7 +17,7 @@
 - fix(flowchart-editor): rename rect shape label to Rectangle
 - fix(flowchart-editor): use note palette in shape thumbnails
 
-** 0.17.1
+## 0.17.1
 
 - feat(rich-text-editor): add crop marks and align ruler geometry
 - feat(flowchart-editor): support per-shape label box for text layout

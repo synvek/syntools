@@ -1,5 +1,5 @@
 /**
- * zhTW copy: UI copy + shape names (84 shapes).
+ * zhTW copy: UI copy + shape names (152 shapes).
  * Merged and registered via on-demand import() in `strings/index.ts`, with keys under `tools.flowchart.*`.
  */
 
@@ -572,6 +572,22 @@ const shapes: Record<string, string> = {
   lightning: '閃電',
   arrow: '箭頭圖形',
   bracket: '方括號',
+  text: '文字',
+  line: '直線連接線',
+  arrowLine: '帶箭頭直線連接線',
+  circle: '圓形',
+  delay: '延遲',
+  heart: '心形',
+  tag: '標籤',
+  arrowLeft: '向左箭頭',
+  arrowUp: '向上箭頭',
+  arrowDown: '向下箭頭',
+  arrowLeftRight: '左右箭頭',
+  arrowUpDown: '上下箭頭',
+  arrowRotateLeft: '左旋箭頭',
+  arrowRotateRight: '右旋箭頭',
+  arrowTurnLeft: '左轉箭頭',
+  arrowTurnRight: '右轉箭頭',
 };
 
 const bundle: LangBundle = { ui, shapes };

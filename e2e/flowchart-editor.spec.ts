@@ -1722,4 +1722,52 @@ test.describe('flowchart editor enhancements (zh-CN)', () => {
     expect(ratios.width).toBeGreaterThan(0.95);
     expect(ratios.height).toBeGreaterThan(0.95);
   });
+
+  test('new general shapes: transparent text, straight connectors and arrow variants', async ({
+    page,
+  }) => {
+    await page.goto('/tools/flowchart-editor');
+    const names = [
+      '文本',
+      '向左箭头',
+      '向上箭头',
+      '向下箭头',
+      '左右箭头',
+      '上下箭头',
+      '左旋箭头',
+      '右旋箭头',
+      '左转箭头',
+      '右转箭头',
+      '直线连接线',
+      '带箭头直线连接线',
+      '圆形',
+      '延迟',
+      '心形',
+      '标签',
+    ];
+    for (const name of names) {
+      await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+    }
+    // Text is the first entry of the general shapes category and uses a bold T glyph
+    const general = page
+      .locator('section')
+      .filter({ has: page.getByRole('button', { name: '通用图形', exact: true }) });
+    await expect(
+      general.getByTestId('shape-grid').first().locator('button').first(),
+    ).toHaveAttribute('title', '文本');
+    await expect(
+      page.getByRole('button', { name: '文本', exact: true }).locator('svg.flow-shape-glyph path'),
+    ).toHaveCount(1);
+    for (const name of ['文本', '带箭头直线连接线', '直线连接线', '向左箭头']) {
+      await page.getByRole('button', { name, exact: true }).click();
+    }
+    await expect(page.locator(SHAPE)).toHaveCount(4);
+    const kinds = await page
+      .locator(`${SHAPE} [data-kind]`)
+      .evaluateAll((els) => els.map((el) => el.getAttribute('data-kind')));
+    expect(kinds).toEqual(['text', 'arrowLine', 'line', 'arrowLeft']);
+    const textSurface = page.locator(`${SHAPE} [data-kind="text"] svg g`).first();
+    await expect(textSurface).toHaveAttribute('fill', 'transparent');
+    await expect(textSurface).toHaveAttribute('stroke', 'transparent');
+  });
 });

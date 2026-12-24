@@ -321,7 +321,7 @@ function shapeTokenOf(kind: ShapeKind): string {
 /**
  * Exact shape token prefix.
  *
- * draw.io has no counterpart for all 84 shapes of this tool (especially the UML 2.5 sub-shapes),
+ * draw.io has no counterpart for all 152 shapes of this tool (especially the UML 2.5 sub-shapes),
  * and some draw.io native tokens are ambiguous (e.g. `ellipse` is used for both ellipse and start/end).
  * So for shapes with no counterpart or ambiguous ones, `shape=syntools.<kind>` is always written:
  * - round-trip within this tool is 100% exact (see the round-trip invariant tests in io.test);

@@ -1,5 +1,5 @@
 /**
- * ja copy: UI copy + shape names (84 shapes).
+ * ja copy: UI copy + shape names (152 shapes).
  * Merged and registered via on-demand import() in `strings/index.ts`, with keys under `tools.flowchart.*`.
  */
 
@@ -577,6 +577,22 @@ const shapes: Record<string, string> = {
   lightning: '雷',
   arrow: '矢印図形',
   bracket: '大括弧',
+  text: 'テキスト',
+  line: '直線コネクタ',
+  arrowLine: '矢印付き直線',
+  circle: '円',
+  delay: '遅延',
+  heart: 'ハート',
+  tag: 'タグ',
+  arrowLeft: '左向き矢印',
+  arrowUp: '上向き矢印',
+  arrowDown: '下向き矢印',
+  arrowLeftRight: '左右矢印',
+  arrowUpDown: '上下矢印',
+  arrowRotateLeft: '左回転矢印',
+  arrowRotateRight: '右回転矢印',
+  arrowTurnLeft: '左折れ矢印',
+  arrowTurnRight: '右折れ矢印',
 };
 
 const bundle: LangBundle = { ui, shapes };

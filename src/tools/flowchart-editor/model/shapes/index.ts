@@ -65,6 +65,17 @@ export type ShapeDraw =
   | 'flag'
   | 'lightning'
   | 'arrow'
+  | 'arrowLeft'
+  | 'arrowUp'
+  | 'arrowDown'
+  | 'arrowLeftRight'
+  | 'arrowUpDown'
+  | 'arrowRotateLeft'
+  | 'arrowRotateRight'
+  | 'arrowTurnLeft'
+  | 'arrowTurnRight'
+  | 'line'
+  | 'text'
   | 'bracket'
   | 'laneH'
   | 'laneV'
@@ -93,7 +104,8 @@ export type ShapeDecor =
   | 'person'
   | 'bullseye'
   | 'history'
-  | 'historyDeep';
+  | 'historyDeep'
+  | 'arrowHead';
 
 export interface ShapeDef {
   kind: ShapeKind;

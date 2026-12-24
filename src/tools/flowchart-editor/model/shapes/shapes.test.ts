@@ -70,4 +70,39 @@ describe('图形目录', () => {
     expect(SHAPE_DEFS.swimlaneV.isContainer).toBe(true);
     expect(SHAPE_DEFS.group.isContainer).toBe(true);
   });
+
+  it('新增通用图形：文本透明、直线连接线与多方向箭头齐全', () => {
+    expect(SHAPE_DEFS.text.defaultStyle).toMatchObject({
+      fill: 'transparent',
+      stroke: 'transparent',
+    });
+    expect(SHAPE_DEFS.text.defaultStyle?.textColor).toBeTruthy();
+    expect(SHAPE_DEFS.line.draw).toBe('line');
+    expect(SHAPE_DEFS.arrowLine.draw).toBe('line');
+    expect(SHAPE_DEFS.arrowLine.decor).toBe('arrowHead');
+    const blockArrows: ShapeKind[] = [
+      'arrow',
+      'arrowLeft',
+      'arrowUp',
+      'arrowDown',
+      'arrowLeftRight',
+      'arrowUpDown',
+    ];
+    for (const kind of blockArrows) {
+      expect(adjustsFor(SHAPE_DEFS[kind]).some((adj) => adj.key === 'arrowHead')).toBe(true);
+    }
+    const extras: ShapeKind[] = [
+      'arrowRotateLeft',
+      'arrowRotateRight',
+      'arrowTurnLeft',
+      'arrowTurnRight',
+      'circle',
+      'delay',
+      'heart',
+      'tag',
+    ];
+    for (const kind of extras) {
+      expect(SHAPE_DEFS[kind].category).toBe('general');
+    }
+  });
 });

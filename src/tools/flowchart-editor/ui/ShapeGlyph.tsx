@@ -44,6 +44,21 @@ export function ShapeGlyph({
   const glyphStyle = glyphStyleFor(def, w, h);
   // UML fork/join is a solid filled bar on the canvas; keep its thumbnail solid instead of the outline palette
   const solid = def.kind === 'umlForkJoin';
+  // Text is a transparent rectangle on the canvas; thumbnails show a bold T so the entry stays recognizable
+  if (def.kind === 'text') {
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        className={`flow-shape-glyph overflow-visible ${className}`}
+        preserveAspectRatio="xMidYMid meet"
+        aria-hidden="true"
+      >
+        <g className="flow-shape-glyph__decor" strokeWidth={0}>
+          <path d="M4 4 H20 V8 H14 V21 H10 V8 H4 Z" />
+        </g>
+      </svg>
+    );
+  }
   // Notes keep their paper palette in thumbnails, matching the default node style on the canvas instead of the shared blue outline
   const notePalette =
     def.kind === 'note' ? 'note' : def.kind === 'umlNote' ? 'uml-note' : undefined;

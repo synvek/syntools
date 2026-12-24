@@ -1,5 +1,5 @@
 /**
- * zh copy: UI copy + shape names (84 shapes).
+ * zh copy: UI copy + shape names (152 shapes).
  * Merged and registered via on-demand import() in `strings/index.ts`, with keys under `tools.flowchart.*`.
  */
 

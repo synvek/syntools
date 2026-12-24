@@ -11,6 +11,7 @@
 
 import type { FlowNodeStyle, ShapeKind } from './types';
 import { paramGetterFor, shapeDefOf, type ParamGetter, type ShapeDef } from './shapes';
+import { blockArrowPoints, rotateArrowPoints, turnArrowPoints } from './shapes/arrowGeometry';
 
 export type AnchorSide = 't' | 'b' | 'l' | 'r';
 
@@ -488,6 +489,8 @@ function buildSubpaths(
 ): SubPath[] {
   const p: ParamGetter = paramGetterFor(def, style, w, h);
   switch (def.draw) {
+    case 'text':
+      return [roundedRect(w, h, 0)];
     case 'rect':
     case 'roundRect':
       return [roundedRect(w, h, p('cornerRadius'))];
@@ -676,6 +679,34 @@ function buildSubpaths(
         ]),
       ];
     }
+    case 'arrowLeft':
+      return [polygon(blockArrowPoints(w, h, 'left', p('arrowHead')))];
+    case 'arrowUp':
+      return [polygon(blockArrowPoints(w, h, 'up', p('arrowHead')))];
+    case 'arrowDown':
+      return [polygon(blockArrowPoints(w, h, 'down', p('arrowHead')))];
+    case 'arrowLeftRight':
+      return [polygon(blockArrowPoints(w, h, 'leftRight', p('arrowHead')))];
+    case 'arrowUpDown':
+      return [polygon(blockArrowPoints(w, h, 'upDown', p('arrowHead')))];
+    case 'arrowRotateLeft':
+      return [polygon(rotateArrowPoints(w, h, 'left'))];
+    case 'arrowRotateRight':
+      return [polygon(rotateArrowPoints(w, h, 'right'))];
+    case 'arrowTurnLeft':
+      return [polygon(turnArrowPoints(w, h, 'left'))];
+    case 'arrowTurnRight':
+      return [polygon(turnArrowPoints(w, h, 'right'))];
+    case 'line':
+      return [
+        {
+          pts: [
+            { x: 0, y: h / 2 },
+            { x: w, y: h / 2 },
+          ],
+          closed: false,
+        },
+      ];
     case 'bracket': {
       const t = p('bracketArm');
       return [

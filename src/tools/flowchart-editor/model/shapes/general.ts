@@ -1,7 +1,39 @@
 import type { ShapeDef } from './index';
 
+/** D-shaped delay symbol: flat left edge, semicircular right edge */
+function delayPath(w: number, h: number): string {
+  const rx = Math.min(h / 2, w / 2);
+  return `M0,0 H${w - rx} A${rx},${h / 2} 0 0 1 ${w - rx},${h} H0 Z`;
+}
+
+/** Heart outline (cubic bezier approximation) */
+function heartPath(w: number, h: number): string {
+  return (
+    `M${w / 2},${h * 0.92} ` +
+    `C${w * 0.08},${h * 0.64} ${w * 0.02},${h * 0.3} ${w * 0.24},${h * 0.14} ` +
+    `C${w * 0.38},${h * 0.04} ${w * 0.5},${h * 0.12} ${w / 2},${h * 0.26} ` +
+    `C${w * 0.5},${h * 0.12} ${w * 0.62},${h * 0.04} ${w * 0.76},${h * 0.14} ` +
+    `C${w * 0.98},${h * 0.3} ${w * 0.92},${h * 0.64} ${w / 2},${h * 0.92} Z`
+  );
+}
+
+/** Tag: rectangle with a pointed right end */
+function tagPath(w: number, h: number): string {
+  const notch = Math.min(w * 0.35, h * 0.4);
+  return `M0,0 H${w - notch} L${w},${h / 2} L${w - notch},${h} H0 Z`;
+}
+
+const ARROW_DEFAULT_STYLE = { fill: '#E2E8F0', stroke: '#475569' };
+
 /** Generic shapes: base outlines used by every diagram type, listed first in the category */
 export const GENERAL_SHAPES: ShapeDef[] = [
+  {
+    kind: 'text',
+    category: 'general',
+    draw: 'text',
+    size: { width: 120, height: 40 },
+    defaultStyle: { fill: 'transparent', stroke: 'transparent', textColor: '#0F172A' },
+  },
   { kind: 'rect', category: 'general', draw: 'rect', size: { width: 150, height: 64 } },
   { kind: 'roundRect', category: 'general', draw: 'roundRect', size: { width: 150, height: 64 } },
   { kind: 'ellipse', category: 'general', draw: 'ellipse', size: { width: 140, height: 90 } },
@@ -84,4 +116,105 @@ export const GENERAL_SHAPES: ShapeDef[] = [
     defaultStyle: { fill: '#E2E8F0', stroke: '#475569' },
   },
   { kind: 'bracket', category: 'general', draw: 'bracket', size: { width: 90, height: 140 } },
+  {
+    kind: 'line',
+    category: 'general',
+    draw: 'line',
+    size: { width: 160, height: 40 },
+    defaultStyle: { fill: 'transparent', stroke: '#475569' },
+  },
+  {
+    kind: 'arrowLine',
+    category: 'general',
+    draw: 'line',
+    decor: 'arrowHead',
+    size: { width: 160, height: 40 },
+    defaultStyle: { fill: 'transparent', stroke: '#475569' },
+  },
+  { kind: 'circle', category: 'general', draw: 'circle', size: { width: 110, height: 110 } },
+  {
+    kind: 'delay',
+    category: 'general',
+    draw: 'path',
+    size: { width: 150, height: 70 },
+    path: delayPath,
+  },
+  {
+    kind: 'heart',
+    category: 'general',
+    draw: 'path',
+    size: { width: 120, height: 110 },
+    path: heartPath,
+    defaultStyle: { fill: '#FCE7F3', stroke: '#DB2777' },
+  },
+  {
+    kind: 'tag',
+    category: 'general',
+    draw: 'path',
+    size: { width: 140, height: 60 },
+    path: tagPath,
+  },
+  {
+    kind: 'arrowLeft',
+    category: 'general',
+    draw: 'arrowLeft',
+    size: { width: 170, height: 80 },
+    defaultStyle: ARROW_DEFAULT_STYLE,
+  },
+  {
+    kind: 'arrowUp',
+    category: 'general',
+    draw: 'arrowUp',
+    size: { width: 80, height: 160 },
+    defaultStyle: ARROW_DEFAULT_STYLE,
+  },
+  {
+    kind: 'arrowDown',
+    category: 'general',
+    draw: 'arrowDown',
+    size: { width: 80, height: 160 },
+    defaultStyle: ARROW_DEFAULT_STYLE,
+  },
+  {
+    kind: 'arrowLeftRight',
+    category: 'general',
+    draw: 'arrowLeftRight',
+    size: { width: 200, height: 80 },
+    defaultStyle: ARROW_DEFAULT_STYLE,
+  },
+  {
+    kind: 'arrowUpDown',
+    category: 'general',
+    draw: 'arrowUpDown',
+    size: { width: 80, height: 180 },
+    defaultStyle: ARROW_DEFAULT_STYLE,
+  },
+  {
+    kind: 'arrowRotateLeft',
+    category: 'general',
+    draw: 'arrowRotateLeft',
+    size: { width: 120, height: 120 },
+    defaultStyle: ARROW_DEFAULT_STYLE,
+  },
+  {
+    kind: 'arrowRotateRight',
+    category: 'general',
+    draw: 'arrowRotateRight',
+    size: { width: 120, height: 120 },
+    defaultStyle: ARROW_DEFAULT_STYLE,
+  },
+  {
+    kind: 'arrowTurnLeft',
+    category: 'general',
+    draw: 'arrowTurnLeft',
+    size: { width: 150, height: 120 },
+    defaultStyle: ARROW_DEFAULT_STYLE,
+  },
+  {
+    kind: 'arrowTurnRight',
+    category: 'general',
+    draw: 'arrowTurnRight',
+    size: { width: 150, height: 120 },
+    defaultStyle: ARROW_DEFAULT_STYLE,
+  },
 ];

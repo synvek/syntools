@@ -1,5 +1,5 @@
 /**
- * en copy: UI copy + shape names (84 shapes).
+ * en copy: UI copy + shape names (152 shapes).
  * Merged and registered via on-demand import() in `strings/index.ts`, with keys under `tools.flowchart.*`.
  */
 
@@ -597,6 +597,22 @@ const shapes: Record<string, string> = {
   lightning: 'Lightning',
   arrow: 'Arrow',
   bracket: 'Bracket',
+  text: 'Text',
+  line: 'Straight line',
+  arrowLine: 'Arrow line',
+  circle: 'Circle',
+  delay: 'Delay',
+  heart: 'Heart',
+  tag: 'Tag',
+  arrowLeft: 'Left arrow',
+  arrowUp: 'Up arrow',
+  arrowDown: 'Down arrow',
+  arrowLeftRight: 'Left-right arrow',
+  arrowUpDown: 'Up-down arrow',
+  arrowRotateLeft: 'Rotate left arrow',
+  arrowRotateRight: 'Rotate right arrow',
+  arrowTurnLeft: 'Turn left arrow',
+  arrowTurnRight: 'Turn right arrow',
 };
 
 const bundle: LangBundle = { ui, shapes };
