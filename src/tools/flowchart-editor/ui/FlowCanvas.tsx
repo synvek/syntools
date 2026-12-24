@@ -24,7 +24,7 @@ import {
   type Connection,
   type NodeChange,
 } from '@xyflow/react';
-import { useFlowStore, type FlowEdge, type FlowNode } from '../store';
+import { useFlowStore, type EdgeReconnectInput, type FlowEdge, type FlowNode } from '../store';
 import { ShapeNode } from '../nodes/ShapeNode';
 import { FlowEdgeLine } from '../nodes/FlowEdgeLine';
 import { ImageNode } from '../nodes/ImageNode';
@@ -38,11 +38,14 @@ import {
   computeHelperLines,
 } from '../core';
 import {
+  type FlowEdgeData,
   type FlowEdgeStyle,
   type FlowNodeData,
   isContainerKind,
   type ShapeKind,
 } from '../model/types';
+import { freeEndpointNodeId, isFreeEndpointNodeId } from '../model/edgeEndpoints';
+import { FreeEndpointNode } from './FreeEndpointNode';
 import { shapeSize } from '../model/shapes';
 import { handleSideOf, isOutlineAnchorHandle } from '../model/shapeAnchors';
 import { OUTLINE_SNAP_DISTANCE, outlineSnapAt } from '../model/outlineSnap';
@@ -64,6 +67,7 @@ const nodeTypes = {
   icon: IconNode,
   formula: FormulaNode,
   table: TableNode,
+  freeEndpoint: FreeEndpointNode,
 };
 const edgeTypes = { flow: FlowEdgeLine };
 
@@ -221,7 +225,7 @@ const FlowInner = forwardRef<HTMLDivElement>(function FlowInner(_props, ref) {
    * Derives the view only and never touches the store: collapsing is view state, child data must stay intact;
    * with no collapsed container the original array reference is reused, avoiding needless re-renders.
    */
-  const displayNodes = useMemo(() => {
+  const collapsedDisplayNodes = useMemo(() => {
     const collapsed = new Set<string>();
     for (const n of nodes) {
       if (n.data.collapsed === true) collapsed.add(n.id);
@@ -231,6 +235,59 @@ const FlowInner = forwardRef<HTMLDivElement>(function FlowInner(_props, ref) {
       n.parentId && collapsed.has(n.parentId) && n.hidden !== true ? { ...n, hidden: true } : n,
     );
   }, [nodes]);
+  /**
+   * Detached (free) edge endpoints are rendered through invisible helper nodes so React Flow can draw the edge.
+   * They exist only in the view layer; the store keeps plain edges with `source` / `target` and free points.
+   */
+  const displayNodes = useMemo(() => {
+    const free: FlowNode[] = [];
+    for (const edge of edges) {
+      const data = edge.data as FlowEdgeData | undefined;
+      const endpointData = { kind: 'rect', label: '', style: {} } as FlowNodeData;
+      const base = {
+        type: 'freeEndpoint',
+        width: 1,
+        height: 1,
+        data: endpointData,
+        selectable: false,
+        draggable: false,
+        connectable: false,
+        focusable: false,
+        className: 'pointer-events-none',
+      } as const;
+      if (!edge.source) {
+        const point = data?.sourcePoint ?? { x: 0, y: 0 };
+        free.push({
+          ...base,
+          id: freeEndpointNodeId(edge.id, 'source'),
+          position: { x: point.x, y: point.y },
+        });
+      }
+      if (!edge.target) {
+        const point = data?.targetPoint ?? { x: 0, y: 0 };
+        free.push({
+          ...base,
+          id: freeEndpointNodeId(edge.id, 'target'),
+          position: { x: point.x, y: point.y },
+        });
+      }
+    }
+    return free.length > 0 ? [...collapsedDisplayNodes, ...free] : collapsedDisplayNodes;
+  }, [collapsedDisplayNodes, edges]);
+  /** Store edges mapped to the view edge array (free ends point at their helper nodes) */
+  const displayEdges = useMemo(() => {
+    if (!edges.some((e) => !e.source || !e.target)) return edges;
+    return edges.map((e) => {
+      if (e.source && e.target) return e;
+      return {
+        ...e,
+        source: e.source || freeEndpointNodeId(e.id, 'source'),
+        target: e.target || freeEndpointNodeId(e.id, 'target'),
+        sourceHandle: e.source ? e.sourceHandle : null,
+        targetHandle: e.target ? e.targetHandle : null,
+      };
+    });
+  }, [edges]);
   const canvasBackground = useFlowStore((s) => s.canvasBackground);
   const gridStyle = useFlowStore((s) => s.gridStyle);
   const wheelMode = useFlowStore((s) => s.wheelMode);
@@ -293,7 +350,25 @@ const FlowInner = forwardRef<HTMLDivElement>(function FlowInner(_props, ref) {
 
   const onReconnect = useCallback((oldEdge: FlowEdge, connection: Connection) => {
     reconnectedRef.current = true;
-    useFlowStore.getState().reconnectEdge(oldEdge.id, connection);
+    // Reconnect drags started from a detached end reference its helper node: translate back to the edge's own free end
+    const source =
+      connection.source && isFreeEndpointNodeId(connection.source)
+        ? oldEdge.source
+        : connection.source;
+    const target =
+      connection.target && isFreeEndpointNodeId(connection.target)
+        ? oldEdge.target
+        : connection.target;
+    const patch: EdgeReconnectInput = {};
+    if (source !== undefined) {
+      patch.source = source;
+      patch.sourceHandle = connection.sourceHandle ?? null;
+    }
+    if (target !== undefined) {
+      patch.target = target;
+      patch.targetHandle = connection.targetHandle ?? null;
+    }
+    useFlowStore.getState().reconnectEdge(oldEdge.id, patch);
   }, []);
   const addNode = useFlowStore((s) => s.addNode);
   const defaultEdge = useFlowStore((s) => s.defaultEdge);
@@ -375,29 +450,46 @@ const FlowInner = forwardRef<HTMLDivElement>(function FlowInner(_props, ref) {
       // `screenToFlowPosition` snaps to the grid by default, which shifts the anchor away from where the preview ended.
       const flowPoint = screenToFlowPosition({ x: pt.x, y: pt.y }, { snapToGrid: false });
       const byId = new Map(nodes.map((n) => [n.id, n] as const));
-      const snap = outlineSnapAt(flowPoint, nodes, byId, {
-        excludeNodeIds: [from.nodeId],
-        threshold: OUTLINE_SNAP_DISTANCE,
-      });
-      if (!snap) return; // dropped on empty space / itself / a container → create nothing
-      const target = byId.get(snap.nodeId);
-      if (!target) return;
-
       const sb = absoluteRectOf(src, byId);
-      const tb = absoluteRectOf(target, byId);
-      const dx = tb.x + tb.width / 2 - (sb.x + sb.width / 2);
-      const dy = tb.y + tb.height / 2 - (sb.y + sb.height / 2);
-      const horizontal = Math.abs(dx) >= Math.abs(dy);
-      const sh =
+      const anchorHandle = (dx: number, dy: number) =>
         from.handleId && (handleSideOf(from.handleId) || isOutlineAnchorHandle(from.handleId))
           ? from.handleId
-          : horizontal
+          : Math.abs(dx) >= Math.abs(dy)
             ? dx >= 0
               ? 'r'
               : 'l'
             : dy >= 0
               ? 'b'
               : 't';
+      const snap = outlineSnapAt(flowPoint, nodes, byId, {
+        excludeNodeIds: [from.nodeId],
+        threshold: OUTLINE_SNAP_DISTANCE,
+      });
+      if (!snap) {
+        // Dropped on the source shape itself: ignore (no self-connection)
+        if (
+          flowPoint.x >= sb.x &&
+          flowPoint.x <= sb.x + sb.width &&
+          flowPoint.y >= sb.y &&
+          flowPoint.y <= sb.y + sb.height
+        ) {
+          return;
+        }
+        // Dropped on empty canvas: create an edge with a detached (free) end at the drop point
+        const freeHandle = anchorHandle(
+          flowPoint.x - (sb.x + sb.width / 2),
+          flowPoint.y - (sb.y + sb.height / 2),
+        );
+        useFlowStore.getState().addEdgeToPoint(from.nodeId, freeHandle, flowPoint);
+        return;
+      }
+      const target = byId.get(snap.nodeId);
+      if (!target) return;
+
+      const tb = absoluteRectOf(target, byId);
+      const dx = tb.x + tb.width / 2 - (sb.x + sb.width / 2);
+      const dy = tb.y + tb.height / 2 - (sb.y + sb.height / 2);
+      const sh = anchorHandle(dx, dy);
       useFlowStore.getState().onConnect({
         source: from.nodeId,
         sourceHandle: sh,
@@ -476,7 +568,13 @@ const FlowInner = forwardRef<HTMLDivElement>(function FlowInner(_props, ref) {
   useEffect(() => () => cancelHelperSnap(), [cancelHelperSnap]);
 
   const onNodesChange = useCallback(
-    (changes: NodeChange[]) => {
+    (rawChanges: NodeChange[]) => {
+      // Helper nodes for detached edge endpoints live only in the view: ignore their measurement changes
+      const changes = rawChanges.filter((change) => {
+        const id = (change as { id?: string }).id;
+        return !id || !isFreeEndpointNodeId(id);
+      });
+      if (changes.length === 0) return;
       onNodesChangeStore(changes);
       const drag = changes.find(
         (c): c is NodeChange & { type: 'position'; dragging: boolean } =>
@@ -562,7 +660,7 @@ const FlowInner = forwardRef<HTMLDivElement>(function FlowInner(_props, ref) {
       <PageBoundary />
       <ReactFlow
         nodes={displayNodes}
-        edges={edges}
+        edges={displayEdges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         defaultEdgeOptions={defaultEdgeOptions}
@@ -599,24 +697,36 @@ const FlowInner = forwardRef<HTMLDivElement>(function FlowInner(_props, ref) {
           const flowPoint = screenToFlowPosition({ x: pt.x, y: pt.y }, { snapToGrid: false });
           const keptNodeId = context.end === 'source' ? edge.target : edge.source;
           const snap = outlineSnapAt(flowPoint, nodes, byId, {
-            excludeNodeIds: [keptNodeId],
+            excludeNodeIds: keptNodeId ? [keptNodeId] : undefined,
             threshold: OUTLINE_SNAP_DISTANCE,
           });
-          if (!snap) return;
+          if (!snap) {
+            // Dropped back on the shape at the other end: keep the edge as-is
+            const keptNode = keptNodeId ? byId.get(keptNodeId) : undefined;
+            if (keptNode) {
+              const rect = absoluteRectOf(keptNode, byId);
+              if (
+                flowPoint.x >= rect.x &&
+                flowPoint.x <= rect.x + rect.width &&
+                flowPoint.y >= rect.y &&
+                flowPoint.y <= rect.y + rect.height
+              ) {
+                return;
+              }
+            }
+            // Dropped on empty canvas: detach the dragged end to the pointer (the other end stays untouched)
+            const point = { x: Math.round(flowPoint.x), y: Math.round(flowPoint.y) };
+            if (context.end === 'target') {
+              state.reconnectEdge(edge.id, { target: '', targetPoint: point });
+            } else {
+              state.reconnectEdge(edge.id, { source: '', sourcePoint: point });
+            }
+            return;
+          }
           if (context.end === 'target') {
-            state.reconnectEdge(edge.id, {
-              source: edge.source,
-              sourceHandle: edge.sourceHandle ?? null,
-              target: snap.nodeId,
-              targetHandle: snap.handleId,
-            });
+            state.reconnectEdge(edge.id, { target: snap.nodeId, targetHandle: snap.handleId });
           } else {
-            state.reconnectEdge(edge.id, {
-              source: snap.nodeId,
-              sourceHandle: snap.handleId,
-              target: edge.target,
-              targetHandle: edge.targetHandle ?? null,
-            });
+            state.reconnectEdge(edge.id, { source: snap.nodeId, sourceHandle: snap.handleId });
           }
         }}
         onSelectionChange={onSelectionChange}
@@ -676,7 +786,8 @@ const FlowInner = forwardRef<HTMLDivElement>(function FlowInner(_props, ref) {
          */
         onlyRenderVisibleElements={nodes.length > virtualizeThresholdOf(viewportArea)}
         proOptions={{ hideAttribution: true }}
-        deleteKeyCode={['Backspace', 'Delete']}
+        // Deletion is handled by the store (so deleting a shape detaches its connectors instead of deleting them)
+        deleteKeyCode={null}
         className={
           canvasBackground === 'transparent' ? 'bg-gray-50 dark:bg-gray-950' : 'bg-transparent'
         }
@@ -711,7 +822,12 @@ const FlowInner = forwardRef<HTMLDivElement>(function FlowInner(_props, ref) {
         <MiniMap
           pannable
           zoomable
-          nodeColor={(n) => ((n.data as FlowNodeData)?.style?.fill as string) ?? '#cbd5e1'}
+          nodeColor={(n) =>
+            n.type === 'freeEndpoint'
+              ? 'transparent'
+              : (((n.data as FlowNodeData)?.style?.fill as string) ?? '#cbd5e1')
+          }
+          nodeStrokeColor={(n) => (n.type === 'freeEndpoint' ? 'transparent' : '#555')}
           className="!bottom-2 !right-2 !h-24 !w-36 rounded-md border border-gray-200 bg-white/90 dark:border-gray-700 dark:bg-gray-900/90"
         />
       </ReactFlow>

@@ -739,23 +739,27 @@ test.describe('flowchart editor (zh-CN)', () => {
     await expect(page.locator('.react-flow__node svg rect[rx="10"]')).toHaveCount(1);
   });
 
-  test('free connection: dropping on blank canvas creates no shape or edge', async ({ page }) => {
+  test('free connection: dropping on blank canvas creates a free-ended edge without a new shape', async ({
+    page,
+  }) => {
     await page.goto('/tools/flowchart-editor');
     await page.getByRole('button', { name: '矩形', exact: true }).click();
-    await expect(page.locator('.react-flow__node')).toHaveCount(1);
+    await expect(page.locator('.react-flow__node-shape')).toHaveCount(1);
     const canvasBox = (await page.locator('.react-flow').boundingBox())!;
-    const node = page.locator('.react-flow__node').first();
+    const node = page.locator('.react-flow__node-shape').first();
     await node.hover();
     const handle = node.locator('.react-flow__handle-left');
     await expect(handle).toBeVisible();
     const hb = (await handle.boundingBox())!;
-    // Drag from the left anchor to empty canvas: releasing should create no shape or edge
+    // Drag from the left anchor to empty canvas: no new shape, but a connector with a detached endpoint
     await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
     await page.mouse.down();
     await page.mouse.move(canvasBox.x + 40, hb.y + hb.height / 2, { steps: 12 });
     await page.mouse.up();
-    await expect(page.locator('.react-flow__node')).toHaveCount(1);
-    await expect(page.locator('.react-flow__edge')).toHaveCount(0);
+    await expect(page.locator('.react-flow__node-shape')).toHaveCount(1);
+    await expect(page.locator('.react-flow__edge')).toHaveCount(1);
+    await expect(page.getByLabel('终点节点')).toHaveValue('');
+    await expect(page.getByLabel('终点节点').locator('option:checked')).toHaveText('自由端点');
   });
 
   test('quick connect: drag an arrow and release to open the picker', async ({ page }) => {
@@ -910,9 +914,9 @@ test.describe('flowchart editor (zh-CN)', () => {
     expect(Math.abs(box.width - box.height)).toBeLessThan(1);
     expect(box.width).toBeLessThanOrEqual(12);
 
-    // Change "终点节点" to the 3rd shape in the properties panel; the edge geometry should change
+    // Change "终点节点" to the 3rd shape in the properties panel (index 0 is the free endpoint option)
     const dBefore = await page.locator('.react-flow__edge-path').first().getAttribute('d');
-    await page.getByLabel('终点节点').selectOption({ index: 2 });
+    await page.getByLabel('终点节点').selectOption({ index: 3 });
     await expect
       .poll(() => page.locator('.react-flow__edge-path').first().getAttribute('d'))
       .not.toBe(dBefore);

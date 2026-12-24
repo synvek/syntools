@@ -442,6 +442,8 @@ export function anchorOf<T extends HierarchyNode>(
   byId: Map<string, T>,
   handleId?: string | null,
   other?: T,
+  /** Point that acts as the other endpoint when it is detached (free), used to pick the facing side */
+  otherPoint?: { x: number; y: number },
 ): { point: { x: number; y: number }; side: AnchorSide } {
   const rect = absoluteRectOf(node, byId);
   const anchors = shapeAnchors(node.data.kind, rect.width, rect.height, node.data.style);
@@ -472,9 +474,16 @@ export function anchorOf<T extends HierarchyNode>(
       };
     }
   }
-  const otherRect = other ? absoluteRectOf(other, byId) : rect;
-  const dx = otherRect.x + otherRect.width / 2 - (rect.x + rect.width / 2);
-  const dy = otherRect.y + otherRect.height / 2 - (rect.y + rect.height / 2);
+  const otherCenter = otherPoint
+    ? otherPoint
+    : other
+      ? (() => {
+          const r = absoluteRectOf(other, byId);
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        })()
+      : { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  const dx = otherCenter.x - (rect.x + rect.width / 2);
+  const dy = otherCenter.y - (rect.y + rect.height / 2);
   let side: AnchorSide;
   if (Math.abs(dx) >= Math.abs(dy)) side = dx >= 0 ? 'r' : 'l';
   else side = dy >= 0 ? 'b' : 't';
@@ -543,6 +552,8 @@ export function serializeDoc(
     labelPosition?: EdgeLabelPosition;
     style?: FlowEdgeStyle;
     waypoints?: Waypoint[];
+    sourcePoint?: Waypoint;
+    targetPoint?: Waypoint;
     routing?: EdgeRoutingMode;
     avoidObstacles?: boolean;
     mxStyle?: string[];
@@ -587,6 +598,8 @@ export function serializeDoc(
     ...(e.waypoints && e.waypoints.length > 0
       ? { waypoints: e.waypoints.map((p) => ({ x: p.x, y: p.y })) }
       : {}),
+    ...(e.sourcePoint ? { sourcePoint: { x: e.sourcePoint.x, y: e.sourcePoint.y } } : {}),
+    ...(e.targetPoint ? { targetPoint: { x: e.targetPoint.x, y: e.targetPoint.y } } : {}),
     ...(e.routing ? { routing: e.routing } : {}),
     ...(e.avoidObstacles ? { avoidObstacles: true } : {}),
     ...(e.mxStyle && e.mxStyle.length > 0 ? { mxStyle: [...e.mxStyle] } : {}),

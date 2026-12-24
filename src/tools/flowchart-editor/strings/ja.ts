@@ -167,6 +167,8 @@ const ui: ResourceTree = {
       quickConnect: 'クイック接続',
       reconnectSource: '始点を再接続',
       reconnectTarget: '終点を再接続',
+
+      edgeFreeEndpoint: 'フリー端点',
       defaultPageName: 'ページ {{n}}',
       layers: 'レイヤー',
       history: '履歴',

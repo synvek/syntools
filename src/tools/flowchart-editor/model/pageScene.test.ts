@@ -81,6 +81,41 @@ describe('页面缩略图场景（多页浏览）', () => {
     expect(scene.edges).toHaveLength(0);
   });
 
+  it('只有自由端点连线（无形状）的页面也能生成缩略图场景', () => {
+    const scene = pageSceneOf(
+      page([], [
+        {
+          id: 'e1',
+          source: '',
+          target: '',
+          sourcePoint: { x: 20, y: 40 },
+          targetPoint: { x: 200, y: 40 },
+        },
+      ] as FlowPage['edges']),
+    )!;
+    expect(scene).not.toBeNull();
+    expect(scene.nodes).toHaveLength(0);
+    expect(scene.edges).toHaveLength(1);
+    expect(scene.width).toBe(180);
+    expect(scene.edges[0]).toMatchObject({ x1: 0, y1: 0, x2: 180, y2: 0 });
+  });
+
+  it('缩略图包围盒包含自由端点坐标', () => {
+    const scene = pageSceneOf(
+      page([node({ id: 'a', position: { x: 100, y: 100 }, width: 100, height: 60 })], [
+        {
+          id: 'e1',
+          source: 'a',
+          target: '',
+          targetPoint: { x: 400, y: 300 },
+        },
+      ] as FlowPage['edges']),
+    )!;
+    expect(scene.width).toBe(300);
+    expect(scene.height).toBe(200);
+    expect(scene.edges[0]).toMatchObject({ x2: 300, y2: 200 });
+  });
+
   it('缩略图缩放：内容等比放进图框且居中，最高 1 倍', () => {
     const big = fitScene({ width: 800, height: 400 });
     expect(big.scale).toBeLessThan(1);

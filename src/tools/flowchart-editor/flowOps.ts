@@ -12,7 +12,7 @@ import {
   normalizeRotation,
   orderNodesByHierarchy,
 } from './core';
-import { isContainerKind, type FlowEdgeStyle } from './model/types';
+import { isContainerKind, type FlowEdgeData, type FlowEdgeStyle } from './model/types';
 import { applyNodeStylePatch, cloneTextRuns } from './model/richText';
 import { cloneTableData } from './model/table';
 import { shapeSize } from './model/shapes';
@@ -308,17 +308,24 @@ export function ungroupSelected(): void {
 }
 
 export function copySelection(): void {
-  const { nodes, edges, selectedNodes } = useFlowStore.getState();
-  if (selectedNodes.length === 0) return;
+  const { nodes, edges, selectedNodes, selectedEdges } = useFlowStore.getState();
+  if (selectedNodes.length === 0 && selectedEdges.length === 0) return;
   const ids = new Set(selectedNodes);
+  const pinnedEdgeIds = new Set(selectedEdges);
   const picked = nodes.filter((n) => ids.has(n.id));
-  const pickedEdges = edges.filter((e) => ids.has(e.source) && ids.has(e.target));
+  // Copy selected edges, plus edges whose attached ends are all selected (detached ends travel as free points)
+  const pickedEdges = edges.filter((e) => {
+    if (pinnedEdgeIds.has(e.id)) return true;
+    const sourceOk = e.source === '' || ids.has(e.source);
+    const targetOk = e.target === '' || ids.has(e.target);
+    return sourceOk && targetOk && (e.source !== '' || e.target !== '');
+  });
   useFlowStore.setState({ clipboard: { nodes: picked, edges: pickedEdges } });
 }
 
 /**
- * Cut: copy the selected nodes to the clipboard, then delete them.
- * With only edges selected (no nodes) it degrades to deleting the edges (edges cannot be pasted without nodes).
+ * Cut: copy the selection to the clipboard, then delete it.
+ * Selected connectors are included, so cutting only connectors can be restored with paste.
  */
 export function cutSelection(): void {
   const { selectedNodes, selectedEdges } = useFlowStore.getState();
@@ -329,7 +336,8 @@ export function cutSelection(): void {
 
 export function pasteClipboard(): void {
   const clipboard = useFlowStore.getState().clipboard;
-  if (!clipboard || clipboard.nodes.length === 0) return;
+  if (!clipboard || (clipboard.nodes.length === 0 && clipboard.edges.length === 0)) return;
+  const edgeOnly = clipboard.nodes.length === 0;
 
   const idMap = new Map<string, string>();
   const copies = clipboard.nodes.map((n) => {
@@ -348,20 +356,39 @@ export function pasteClipboard(): void {
       },
     };
   });
-  const copyEdges = clipboard.edges.map((e) => ({
-    ...e,
-    id: createId('e'),
-    source: idMap.get(e.source) ?? e.source,
-    target: idMap.get(e.target) ?? e.target,
-  }));
+  const copyEdges = clipboard.edges.map((e) => {
+    const data = e.data as FlowEdgeData | undefined;
+    const shift = (p?: { x: number; y: number }) => (p ? { x: p.x + 24, y: p.y + 24 } : undefined);
+    const sourcePoint = shift(data?.sourcePoint);
+    const targetPoint = shift(data?.targetPoint);
+    return {
+      ...e,
+      id: createId('e'),
+      source: idMap.get(e.source) ?? e.source,
+      target: idMap.get(e.target) ?? e.target,
+      ...(edgeOnly ? { selected: true } : { selected: false }),
+      data: {
+        ...(data ?? {}),
+        ...(sourcePoint ? { sourcePoint } : {}),
+        ...(targetPoint ? { targetPoint } : {}),
+      },
+    };
+  });
 
   const state = useFlowStore.getState();
   const ids = copies.map((c) => c.id);
+  const pastedEdgeIds = copyEdges.map((e) => e.id);
   state.commit();
   useFlowStore.setState({
     nodes: selectOnly(orderNodesByHierarchy([...state.nodes, ...copies]), ids),
-    edges: [...state.edges, ...copyEdges],
+    edges: [
+      ...(edgeOnly
+        ? state.edges.map((e) => (e.selected ? { ...e, selected: false } : e))
+        : state.edges),
+      ...copyEdges,
+    ],
     selectedNodes: ids,
+    selectedEdges: edgeOnly ? pastedEdgeIds : state.selectedEdges,
   });
 }
 

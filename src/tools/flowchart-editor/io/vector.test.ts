@@ -79,4 +79,24 @@ describe('矢量 SVG 导出', () => {
     };
     expect(pageHasFormula(withFormula)).toBe(true);
   });
+
+  it('只有自由端点连线的页面仍可导出矢量 SVG', async () => {
+    const edgeOnly: FlowPage = {
+      id: 'p2',
+      name: '独立连线',
+      nodes: [],
+      edges: [
+        {
+          id: 'e1',
+          source: '',
+          target: '',
+          sourcePoint: { x: 20, y: 40 },
+          targetPoint: { x: 220, y: 140 },
+        },
+      ],
+    };
+    const svg = await pageToVectorSvg(edgeOnly, { padding: 10 });
+    expect(svg).toContain('<svg');
+    expect(svg).toContain('<path');
+  });
 });

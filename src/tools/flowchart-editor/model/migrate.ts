@@ -92,10 +92,22 @@ function normalizeNode(v: FlowNodeRec): FlowNodeRec {
 }
 
 function normalizeEdge(v: FlowEdgeRec): FlowEdgeRec {
+  const point = (p: unknown) =>
+    isPlainObject(p) && Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y))
+      ? { x: num(p.x), y: num(p.y) }
+      : undefined;
+  // Detached points only make sense on a detached end; stale points on attached ends are dropped
+  const sourcePoint = v.source === '' ? point(v.sourcePoint) : undefined;
+  const targetPoint = v.target === '' ? point(v.targetPoint) : undefined;
+  const rest: FlowEdgeRec = { ...v };
+  delete rest.sourcePoint;
+  delete rest.targetPoint;
   return {
-    ...v,
+    ...rest,
     sourceHandle: v.sourceHandle ?? null,
     targetHandle: v.targetHandle ?? null,
+    ...(sourcePoint ? { sourcePoint } : {}),
+    ...(targetPoint ? { targetPoint } : {}),
   };
 }
 

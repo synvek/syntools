@@ -644,6 +644,22 @@ function pointsOf(mxGeometry: unknown): Waypoint[] {
   return out;
 }
 
+/** Detached endpoint point stored on an edge geometry (`mxPoint as="sourcePoint" / "targetPoint"`) */
+function freeEndpointPointOf(
+  mxGeometry: unknown,
+  role: 'sourcePoint' | 'targetPoint',
+): Waypoint | undefined {
+  if (!mxGeometry || typeof mxGeometry !== 'object') return undefined;
+  const pts = asArray((mxGeometry as XmlNode).mxPoint as XmlNode | XmlNode[] | undefined);
+  for (const p of pts) {
+    if (attr(p, '@_as') !== role) continue;
+    const x = Number(attr(p, '@_x'));
+    const y = Number(attr(p, '@_y'));
+    if (Number.isFinite(x) && Number.isFinite(y)) return { x, y };
+  }
+  return undefined;
+}
+
 function pageToCells(page: FlowPage): XmlNode[] {
   const cells: XmlNode[] = [{ '@_id': '0' }, { '@_id': '1', '@_parent': '0' }];
 
@@ -673,12 +689,29 @@ function pageToCells(page: FlowPage): XmlNode[] {
   }
 
   for (const e of page.edges) {
+    const sourceFree = e.source === '';
+    const targetFree = e.target === '';
+    const freePoints: XmlNode[] = [];
+    if (sourceFree && e.sourcePoint) {
+      freePoints.push({
+        '@_x': e.sourcePoint.x,
+        '@_y': e.sourcePoint.y,
+        '@_as': 'sourcePoint',
+      });
+    }
+    if (targetFree && e.targetPoint) {
+      freePoints.push({
+        '@_x': e.targetPoint.x,
+        '@_y': e.targetPoint.y,
+        '@_as': 'targetPoint',
+      });
+    }
     const cell: XmlNode = {
       '@_id': e.id,
       '@_edge': '1',
       '@_parent': '1',
-      '@_source': e.source,
-      '@_target': e.target,
+      ...(!sourceFree ? { '@_source': e.source } : {}),
+      ...(!targetFree ? { '@_target': e.target } : {}),
       '@_style': edgeStyleOf(e.style, [...edgeLabelTokens(e), ...(e.mxStyle ?? [])]),
       mxGeometry: {
         '@_relative': '1',
@@ -691,6 +724,7 @@ function pageToCells(page: FlowPage): XmlNode[] {
               },
             }
           : {}),
+        ...(freePoints.length > 0 ? { mxPoint: freePoints } : {}),
       },
     };
     if (e.label) cell['@_value'] = toMxHtmlLabel(e.label);
@@ -778,9 +812,13 @@ function buildPage(diagram: XmlNode, index: number): FlowPage {
         },
       });
     } else if (attr(cell, '@_edge') === '1') {
-      const source = attr(cell, '@_source');
-      const target = attr(cell, '@_target');
-      if (!source || !target) continue;
+      const sourceAttr = attr(cell, '@_source');
+      const targetAttr = attr(cell, '@_target');
+      const source = sourceAttr ?? '';
+      const target = targetAttr ?? '';
+      const sourcePoint = source ? undefined : freeEndpointPointOf(cell.mxGeometry, 'sourcePoint');
+      const targetPoint = target ? undefined : freeEndpointPointOf(cell.mxGeometry, 'targetPoint');
+      if ((!source && !sourcePoint) || (!target && !targetPoint)) continue;
       const rawStyle = attr(cell, '@_style');
       const { style: edgeStyle, mxStyle: edgeMxStyle } = edgeStyleFromMx(rawStyle);
       const labels = edgeLabelsFromMx(rawStyle);
@@ -790,6 +828,8 @@ function buildPage(diagram: XmlNode, index: number): FlowPage {
         id,
         source,
         target,
+        ...(sourcePoint ? { sourcePoint } : {}),
+        ...(targetPoint ? { targetPoint } : {}),
         label: labelOf(cell, rawStyle) || undefined,
         ...(labels.sourceLabel ? { sourceLabel: labels.sourceLabel } : {}),
         ...(labels.targetLabel ? { targetLabel: labels.targetLabel } : {}),

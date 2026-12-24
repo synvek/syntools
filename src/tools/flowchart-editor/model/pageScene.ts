@@ -1,4 +1,5 @@
 import { absolutePositionOf } from '../core';
+import { resolveEdgeRecEndpoints } from './edgeEndpoints';
 import { shapeDefOf, shapeSize } from './shapes';
 import type { FlowPage, ShapeKind } from './types';
 
@@ -59,8 +60,6 @@ function outlineOf(kind: ShapeKind): SceneNode['shape'] {
 /** One page → thumbnail scene; returns null for an empty page (callers show the "blank page" hint) */
 export function pageSceneOf(page: FlowPage): PageScene | null {
   const visible = page.nodes.filter((node) => !node.hidden);
-  if (visible.length === 0) return null;
-
   const byId = new Map(visible.map((node) => [node.id, node] as const));
   const nodes: SceneNode[] = [];
   for (const node of visible) {
@@ -83,16 +82,21 @@ export function pageSceneOf(page: FlowPage): PageScene | null {
   }
 
   // Edges are drawn as straight "node center → node center" lines: enough to convey direction at thumbnail size
-  const centerOf = (id: string) => {
-    const node = nodes.find((item) => item.id === id);
-    if (!node) return null;
-    return { x: node.x + node.width / 2, y: node.y + node.height / 2 };
-  };
+  // (detached ends use their stored canvas point instead of a node center)
   const edges: SceneEdge[] = [];
   for (const edge of page.edges) {
-    const from = centerOf(edge.source);
-    const to = centerOf(edge.target);
-    if (!from || !to) continue;
+    const endpoints = resolveEdgeRecEndpoints(edge, byId);
+    if (!endpoints) continue;
+    const centerOf = (ep: (typeof endpoints)['source']) => {
+      const node = ep.node;
+      if (!node) return ep.point;
+      const width = node.width ?? shapeSize(node.data.kind).width;
+      const height = node.height ?? shapeSize(node.data.kind).height;
+      const position = absolutePositionOf(node, byId);
+      return { x: position.x + width / 2, y: position.y + height / 2 };
+    };
+    const from = centerOf(endpoints.source);
+    const to = centerOf(endpoints.target);
     edges.push({
       id: edge.id,
       x1: from.x,
@@ -102,11 +106,20 @@ export function pageSceneOf(page: FlowPage): PageScene | null {
       dashed: edge.style?.dash !== undefined && edge.style.dash !== 'solid',
     });
   }
+  if (nodes.length === 0 && edges.length === 0) return null;
 
-  const minX = Math.min(...nodes.map((node) => node.x));
-  const minY = Math.min(...nodes.map((node) => node.y));
-  const maxX = Math.max(...nodes.map((node) => node.x + node.width));
-  const maxY = Math.max(...nodes.map((node) => node.y + node.height));
+  const allX = [
+    ...nodes.flatMap((node) => [node.x, node.x + node.width]),
+    ...edges.flatMap((edge) => [edge.x1, edge.x2]),
+  ];
+  const allY = [
+    ...nodes.flatMap((node) => [node.y, node.y + node.height]),
+    ...edges.flatMap((edge) => [edge.y1, edge.y2]),
+  ];
+  const minX = Math.min(...allX);
+  const minY = Math.min(...allY);
+  const maxX = Math.max(...allX);
+  const maxY = Math.max(...allY);
   return {
     width: Math.max(1, maxX - minX),
     height: Math.max(1, maxY - minY),

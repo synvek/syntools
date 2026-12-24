@@ -8,6 +8,8 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const NODE = '.react-flow__node';
 const EDGE = '.react-flow__edge';
+/** Only real shapes (detached connector endpoints use invisible helper nodes with `.react-flow__node`) */
+const SHAPE = '.react-flow__node-shape';
 
 async function dropProcess(page: Page, x: number, y: number) {
   const canvas = page.locator('.react-flow');
@@ -1381,6 +1383,122 @@ test.describe('flowchart editor enhancements (zh-CN)', () => {
     for (const h of fixedHandles) {
       expect(Math.hypot(end.x - h.x, end.y - h.y)).toBeGreaterThan(5);
     }
+  });
+
+  test('independent connector: deleting a shape keeps its edge with a free endpoint and can be reattached', async ({
+    page,
+  }) => {
+    await page.goto('/tools/flowchart-editor');
+    await dropProcess(page, 140, 120);
+    await dropProcess(page, 620, 140);
+    await dropProcess(page, 140, 420);
+    await expect(page.locator(SHAPE)).toHaveCount(3);
+    await connectNodes(page, 0, 1);
+    await expect(page.locator(EDGE)).toHaveCount(1);
+
+    // Delete the source shape through the context menu: the connector must stay on the canvas
+    await page.locator(SHAPE).first().click({ button: 'right' });
+    await page.getByTestId('context-delete').click();
+    await expect(page.locator(SHAPE)).toHaveCount(2);
+    await expect(page.locator(EDGE)).toHaveCount(1);
+
+    // The selected edge's source node shows the free endpoint option
+    await selectFirstEdge(page);
+    const sourceSelect = page.getByLabel('起点节点');
+    await expect(sourceSelect).toHaveValue('');
+    await expect(sourceSelect.locator('option:checked')).toHaveText('自由端点');
+    const sourceEndpoint = page.locator('[data-testid="edge-endpoint"][data-end="source"]');
+    await expect(sourceEndpoint).toBeVisible();
+
+    // Drag the free endpoint onto the remaining lower shape to reattach it
+    const epBox = (await sourceEndpoint.boundingBox())!;
+    const targetBox = (await page.locator(SHAPE).nth(1).boundingBox())!;
+    await page.mouse.move(epBox.x + epBox.width / 2, epBox.y + epBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(targetBox.x + targetBox.width / 2, targetBox.y + targetBox.height / 2, {
+      steps: 12,
+    });
+    await page.mouse.up();
+    await expect(page.locator(EDGE)).toHaveCount(1);
+    await expect(page.locator('.react-flow__node-freeEndpoint')).toHaveCount(0);
+    await expect(sourceSelect).not.toHaveValue('');
+    await expect(sourceSelect.locator('option:checked')).not.toHaveText('自由端点');
+  });
+
+  test('independent connector: dragging an edge endpoint to empty canvas detaches it, dragging back reattaches', async ({
+    page,
+  }) => {
+    await page.goto('/tools/flowchart-editor');
+    await dropProcess(page, 140, 120);
+    await dropProcess(page, 520, 120);
+    await expect(page.locator(SHAPE)).toHaveCount(2);
+    await connectNodes(page, 0, 1);
+    await expect(page.locator(EDGE)).toHaveCount(1);
+
+    await selectFirstEdge(page);
+    const targetSelect = page.getByLabel('终点节点');
+    await expect(targetSelect).not.toHaveValue('');
+    const targetEndpoint = page.locator('[data-testid="edge-endpoint"][data-end="target"]');
+    await expect(targetEndpoint).toBeVisible();
+
+    // Drop the target endpoint on empty canvas: the edge remains with a detached target
+    const canvasBox = (await page.locator('.react-flow').boundingBox())!;
+    const empty = {
+      x: canvasBox.x + canvasBox.width * 0.78,
+      y: canvasBox.y + canvasBox.height * 0.78,
+    };
+    const epBox = (await targetEndpoint.boundingBox())!;
+    await page.mouse.move(epBox.x + epBox.width / 2, epBox.y + epBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(empty.x, empty.y, { steps: 12 });
+    await page.mouse.up();
+
+    await expect(page.locator(EDGE)).toHaveCount(1);
+    await expect(targetSelect).toHaveValue('');
+    await expect(targetSelect.locator('option:checked')).toHaveText('自由端点');
+    await expect(page.getByLabel('起点节点')).not.toHaveValue('');
+    const freeEnd = await edgeEndpointScreen(page, 'end');
+    expect(Math.hypot(freeEnd.x - empty.x, freeEnd.y - empty.y)).toBeLessThan(20);
+
+    // Drag the free endpoint back onto the second shape to reattach
+    const freeBox = (await targetEndpoint.boundingBox())!;
+    const targetBox = (await page.locator(SHAPE).nth(1).boundingBox())!;
+    await page.mouse.move(freeBox.x + freeBox.width / 2, freeBox.y + freeBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(targetBox.x + targetBox.width / 2, targetBox.y + targetBox.height / 2, {
+      steps: 12,
+    });
+    await page.mouse.up();
+    await expect(page.locator(EDGE)).toHaveCount(1);
+    await expect(targetSelect).not.toHaveValue('');
+  });
+
+  test('independent connector: dropping a new connection on empty canvas creates a free-ended edge', async ({
+    page,
+  }) => {
+    await page.goto('/tools/flowchart-editor');
+    await dropProcess(page, 140, 120);
+    await expect(page.locator(SHAPE)).toHaveCount(1);
+
+    const source = page.locator(SHAPE).first();
+    const canvasBox = (await page.locator('.react-flow').boundingBox())!;
+    const empty = {
+      x: canvasBox.x + canvasBox.width * 0.72,
+      y: canvasBox.y + canvasBox.height * 0.7,
+    };
+    await source.hover();
+    const handle = (await source.locator('.react-flow__handle-right').boundingBox())!;
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(empty.x, empty.y, { steps: 12 });
+    await page.mouse.up();
+
+    await expect(page.locator(EDGE)).toHaveCount(1);
+    const targetSelect = page.getByLabel('终点节点');
+    await expect(targetSelect).toHaveValue('');
+    await expect(targetSelect.locator('option:checked')).toHaveText('自由端点');
+    const end = await edgeEndpointScreen(page, 'end');
+    expect(Math.hypot(end.x - empty.x, end.y - empty.y)).toBeLessThan(20);
   });
 
   test('onboarding: opens automatically on first visit and never again after skipping', async ({

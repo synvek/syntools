@@ -167,6 +167,8 @@ const ui: ResourceTree = {
       quickConnect: 'Connexion rapide',
       reconnectSource: 'Reconnecter le début',
       reconnectTarget: 'Reconnecter la fin',
+
+      edgeFreeEndpoint: 'Extrémité libre',
       defaultPageName: 'Page {{n}}',
       layers: 'Calques',
       history: 'Historique',

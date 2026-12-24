@@ -12,7 +12,7 @@
  * keeping large diagrams legible while keeping the cost bounded.
  */
 
-import { anchorOf } from '../core';
+import { resolveFlowEdgeEndpoints } from './edgeEndpoints';
 import { normalizeEdgeStyle } from '../ops';
 import type { EdgeJumpStyle, FlowEdgeStyle, ShapeKind, Waypoint } from './types';
 
@@ -35,7 +35,12 @@ export interface JumpEdge {
   sourceHandle?: string | null;
   targetHandle?: string | null;
   hidden?: boolean;
-  data?: { style?: Partial<FlowEdgeStyle>; waypoints?: Waypoint[] };
+  data?: {
+    style?: Partial<FlowEdgeStyle>;
+    waypoints?: Waypoint[];
+    sourcePoint?: Waypoint;
+    targetPoint?: Waypoint;
+  };
 }
 
 export interface Point2 {
@@ -97,17 +102,16 @@ function polylineOf(
   edge: JumpEdge,
   byId: Map<string, JumpNode>,
 ): { points: Point2[]; style: FlowEdgeStyle } | null {
-  const source = byId.get(edge.source);
-  const target = byId.get(edge.target);
-  if (!source || !target) return null;
+  const endpoints = resolveFlowEdgeEndpoints(edge, byId);
+  if (!endpoints) return null;
   const style = normalizeEdgeStyle(edge.data?.style);
   const waypoints = edge.data?.waypoints ?? [];
   // Only orthogonal polylines with waypoints and straight lines can be reproduced exactly (see the file header)
   if (waypoints.length === 0 && style.type !== 'straight') return null;
   const points: Point2[] = [
-    anchorOf(source, byId, edge.sourceHandle, target).point,
+    endpoints.source.point,
     ...waypoints.map((p) => ({ x: p.x, y: p.y })),
-    anchorOf(target, byId, edge.targetHandle, source).point,
+    endpoints.target.point,
   ];
   return { points, style };
 }

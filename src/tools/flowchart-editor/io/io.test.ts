@@ -169,6 +169,35 @@ describe('Mermaid 导出', () => {
     expect(res.doc.pages).toHaveLength(2);
     expect(res.doc.pages[1].name).toBe('第二页');
   });
+
+  it('自由端点连线导出时跳过，linkStyle 编号只统计实际导出的连线', () => {
+    const nodes: FlowNodeRec[] = [
+      { id: 'a', type: 'shape', position: { x: 0, y: 0 }, data: defaultData('rect', 'A') },
+      { id: 'b', type: 'shape', position: { x: 200, y: 0 }, data: defaultData('rect', 'B') },
+    ];
+    const edges: FlowEdgeRec[] = [
+      {
+        id: 'eFree',
+        source: 'a',
+        target: '',
+        targetPoint: { x: 300, y: 100 },
+        label: '悬空',
+        style: { ...DEFAULT_EDGE_STYLE, dash: 'dashed' },
+      },
+      {
+        id: 'eAttached',
+        source: 'a',
+        target: 'b',
+        label: '连接',
+        style: { ...DEFAULT_EDGE_STYLE, dash: 'dashed' },
+      },
+    ];
+    const md = toMermaid(toDocV3(nodes, edges));
+    expect(md).toContain('|连接|');
+    expect(md).not.toContain('悬空');
+    expect(md).toContain('linkStyle 0 stroke-dasharray:6 4;');
+    expect(md).not.toContain('linkStyle 1');
+  });
 });
 
 describe('Draw.io XML', () => {
@@ -416,6 +445,46 @@ describe('Draw.io XML', () => {
     expect(back.style?.endArrow).toBe('diamond');
     expect(back.label).toBe('flow');
     expect(back.waypoints).toEqual([{ x: 80, y: 100 }]);
+  });
+
+  it('自由端点连线经 drawio 往返保留自由点坐标', () => {
+    const nodes: FlowNodeRec[] = [
+      { id: 'a', type: 'shape', position: { x: 0, y: 0 }, data: defaultData('rect', 'A') },
+    ];
+    const edges: FlowEdgeRec[] = [
+      {
+        id: 'e1',
+        source: '',
+        target: 'a',
+        sourcePoint: { x: 20, y: 30 },
+        style: { ...DEFAULT_EDGE_STYLE },
+      },
+      {
+        id: 'e2',
+        source: '',
+        target: '',
+        sourcePoint: { x: 20, y: 40 },
+        targetPoint: { x: 200, y: 40 },
+        label: '独立',
+        style: { ...DEFAULT_EDGE_STYLE },
+      },
+    ];
+    const xml = toDrawioXml(toDocV3(nodes, edges));
+    expect(xml).toContain('sourcePoint');
+    expect(xml).toContain('targetPoint');
+
+    const page = activePageOf(parseDrawioXml(xml)!)!;
+    expect(page.edges).toHaveLength(2);
+    const e1 = page.edges.find((e) => e.id === 'e1')!;
+    expect(e1.source).toBe('');
+    expect(e1.target).toBe('a');
+    expect(e1.sourcePoint).toEqual({ x: 20, y: 30 });
+    const e2 = page.edges.find((e) => e.id === 'e2')!;
+    expect(e2.source).toBe('');
+    expect(e2.target).toBe('');
+    expect(e2.sourcePoint).toEqual({ x: 20, y: 40 });
+    expect(e2.targetPoint).toEqual({ x: 200, y: 40 });
+    expect(e2.label).toBe('独立');
   });
 
   it('连线起止标签与标签位置往返（自定义 token）', () => {

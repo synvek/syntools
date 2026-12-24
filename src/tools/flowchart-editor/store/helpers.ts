@@ -15,6 +15,7 @@ import {
   type FlowNodeData,
   type FlowPage,
   type ShapeKind,
+  type Waypoint,
 } from '../model/types';
 import { edgePropsOf, normalizeEdgeStyle } from '../ops';
 
@@ -75,14 +76,29 @@ export function makeNode(
 export function makeEdge(
   connection: Connection | FlowEdge,
   override?: Partial<FlowEdgeStyle>,
+  points?: { sourcePoint?: Waypoint; targetPoint?: Waypoint },
 ): FlowEdge {
   const style = normalizeEdgeStyle({ ...DEFAULT_EDGE_STYLE, ...override });
   return {
     ...connection,
     id: (connection as FlowEdge).id ?? createId('e'),
     ...edgePropsOf(style),
-    data: { style },
+    data: {
+      style,
+      ...(points?.sourcePoint ? { sourcePoint: { ...points.sourcePoint } } : {}),
+      ...(points?.targetPoint ? { targetPoint: { ...points.targetPoint } } : {}),
+    },
   } as FlowEdge;
+}
+
+/** Whether an edge record's endpoints can be carried over when remapping a page/copied selection */
+export function isEdgeWithinNodeMap(
+  edge: { source: string; target: string },
+  idMap: ReadonlyMap<string, string>,
+): boolean {
+  const sourceOk = edge.source === '' || idMap.has(edge.source);
+  const targetOk = edge.target === '' || idMap.has(edge.target);
+  return sourceOk && targetOk;
 }
 
 /**
@@ -154,6 +170,8 @@ export function edgesFromPage(page: FlowPage): FlowEdge[] {
         ...(e.waypoints && e.waypoints.length > 0
           ? { waypoints: e.waypoints.map((p) => ({ x: p.x, y: p.y })) }
           : {}),
+        ...(e.sourcePoint ? { sourcePoint: { ...e.sourcePoint } } : {}),
+        ...(e.targetPoint ? { targetPoint: { ...e.targetPoint } } : {}),
         ...(e.routing ? { routing: e.routing } : {}),
         ...(e.avoidObstacles ? { avoidObstacles: true } : {}),
         ...(e.mxStyle ? { mxStyle: [...e.mxStyle] } : {}),

@@ -1,7 +1,8 @@
 import { useTranslation } from 'react-i18next';
 import { useReactFlow, useViewport } from '@xyflow/react';
 import { useFlowStore } from '../store';
-import { anchorOf, type HierarchyNode } from '../core';
+import type { HierarchyNode } from '../core';
+import { resolveFlowEdgeEndpoints } from '../model/edgeEndpoints';
 import type { FlowEdgeData, Waypoint } from '../model/types';
 
 /** Waypoint handle edge length (screen pixels) */
@@ -69,17 +70,16 @@ export function EdgeWaypointEditor() {
 
   for (const edge of edges) {
     if (!selected.has(edge.id)) continue;
-    const source = byId.get(edge.source);
-    const target = byId.get(edge.target);
-    if (!source || !target) continue;
+    const endpoints = resolveFlowEdgeEndpoints(edge, byId);
+    if (!endpoints) continue;
     const data = edge.data as FlowEdgeData | undefined;
     const waypoints = data?.waypoints ?? [];
-    const from = anchorOf(source, byId, edge.sourceHandle, target);
-    const to = anchorOf(target, byId, edge.targetHandle, source);
+    const from = endpoints.source.point;
+    const to = endpoints.target.point;
     const path: Waypoint[] = [
-      { x: from.point.x, y: from.point.y },
+      { x: from.x, y: from.y },
       ...waypoints.map((w) => ({ x: w.x, y: w.y })),
-      { x: to.point.x, y: to.point.y },
+      { x: to.x, y: to.y },
     ];
 
     for (let i = 0; i < waypoints.length; i += 1) {

@@ -37,7 +37,12 @@ function filterPage(page: FlowPage, ids?: readonly string[]): FlowPage {
   return {
     ...page,
     nodes,
-    edges: page.edges.filter((e) => keptIds.has(e.source) && keptIds.has(e.target)),
+    edges: page.edges.filter(
+      (e) =>
+        (e.source === '' || keptIds.has(e.source)) &&
+        (e.target === '' || keptIds.has(e.target)) &&
+        ((e.source !== '' && keptIds.has(e.source)) || (e.target !== '' && keptIds.has(e.target))),
+    ),
   };
 }
 
@@ -104,9 +109,10 @@ export async function exportVectorSvg(
   filename: string,
   options: VectorExportOptions = {},
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  const pages = pagesOf(doc, options).filter(
-    (p) => filterPage(p, options.selection).nodes.length > 0,
-  );
+  const pages = pagesOf(doc, options).filter((p) => {
+    const filtered = filterPage(p, options.selection);
+    return filtered.nodes.length > 0 || filtered.edges.length > 0;
+  });
   if (pages.length === 0) return { ok: false, error: 'EMPTY' };
 
   if (pages.length === 1) {

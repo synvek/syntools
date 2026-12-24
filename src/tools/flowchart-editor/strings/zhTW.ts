@@ -162,6 +162,8 @@ const ui: ResourceTree = {
       quickConnect: '快速連線',
       reconnectSource: '重連起點',
       reconnectTarget: '重連終點',
+
+      edgeFreeEndpoint: '自由端點',
       defaultPageName: '頁面 {{n}}',
       layers: '圖層',
       history: '歷史',

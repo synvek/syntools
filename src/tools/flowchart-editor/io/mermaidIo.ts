@@ -143,14 +143,20 @@ function pageMermaidOf(page: FlowPage): string {
   }
 
   // Edges + linkStyle (the index is the edge declaration order)
+  // Mermaid edges require both endpoints to be nodes: detached/free connectors are skipped on export
+  const nodeIds = new Set(page.nodes.map((node) => node.id));
   const linkLines: string[] = [];
-  page.edges.forEach((edge, index) => {
+  let linkIndex = 0;
+  for (const edge of page.edges) {
+    if (!edge.source || !edge.target) continue;
+    if (!nodeIds.has(edge.source) || !nodeIds.has(edge.target)) continue;
     const label = edge.label ? safe(edge.label) : '';
     const arrow = label ? `-->|${label}|` : '-->';
     lines.push(`  ${edge.source} ${arrow} ${edge.target}`);
     const body = linkBodyOf(edge.style);
-    if (body) linkLines.push(`  linkStyle ${index} ${body};`);
-  });
+    if (body) linkLines.push(`  linkStyle ${linkIndex} ${body};`);
+    linkIndex += 1;
+  }
 
   for (let i = 0; i < classBodies.length; i += 1) {
     lines.push(`  classDef c${i} ${classBodies[i]};`);

@@ -20,7 +20,6 @@ import {
 import {
   absolutePositionOf,
   absoluteRectOf,
-  anchorOf,
   createId,
   defaultData,
   normalizeRotation,
@@ -77,6 +76,7 @@ import {
   copyPageName,
   defaultPageName,
   edgesFromPage,
+  isEdgeWithinNodeMap,
   makeEdge,
   makeNode,
   nodesFromPage,
@@ -85,7 +85,18 @@ import {
   type FlowNode,
   type PageMeta,
 } from './store/helpers';
+import { resolveFlowEdgeEndpoints } from './model/edgeEndpoints';
 import { createHistorySlice, type HistoryDiff } from './store/history';
+
+/** Update for reconnecting one or both ends of an edge (attaching to a node id or detaching to a free point) */
+export interface EdgeReconnectInput {
+  source?: string | null;
+  sourceHandle?: string | null;
+  sourcePoint?: Waypoint | null;
+  target?: string | null;
+  targetHandle?: string | null;
+  targetPoint?: Waypoint | null;
+}
 
 /** Version snapshot: independent of the in-memory undo stack; can be named, previewed and restored */
 export interface SnapshotRec {
@@ -190,9 +201,11 @@ interface FlowState {
   onNodesChange: (changes: NodeChange[]) => void;
   onEdgesChange: (changes: EdgeChange[]) => void;
   onConnect: (connection: Connection) => void;
-  /** Reconnect: drag one end of an existing edge onto a new node/anchor */
-  reconnectEdge: (edgeId: string, connection: Connection) => void;
-  /** Change the node an edge's source/target connects to (property panel dropdown) */
+  /** Create a new edge from a node anchor to a detached (free) point on the canvas */
+  addEdgeToPoint: (sourceId: string, sourceHandle: string | null, point: Waypoint) => void;
+  /** Reconnect: attach one end to a node/anchor, or detach it to a free canvas point */
+  reconnectEdge: (edgeId: string, connection: EdgeReconnectInput) => void;
+  /** Change the node an edge's source/target connects to (property panel dropdown; empty string detaches it) */
   setEdgeEndpoint: (edgeId: string, end: 'source' | 'target', nodeId: string) => void;
   /** Write or clear edge waypoints (an empty array clears them) */
   setEdgeWaypoints: (edgeId: string, waypoints: Waypoint[] | undefined, history?: boolean) => void;
@@ -482,6 +495,8 @@ export const useFlowStore = create<FlowState>((set, get) => ({
             labelPosition: data?.labelPosition,
             style: data?.style,
             waypoints: data?.waypoints,
+            sourcePoint: data?.sourcePoint,
+            targetPoint: data?.targetPoint,
             mxStyle: data?.mxStyle,
           };
         }),
@@ -519,13 +534,31 @@ export const useFlowStore = create<FlowState>((set, get) => ({
 
   insertDoc: (doc, at) => {
     const page = activePageOf(doc);
-    if (!page || page.nodes.length === 0) return 0;
+    if (!page) return 0;
+    const hasNodes = page.nodes.length > 0;
+    // Without node records only fully detached connectors can be inserted (standalone connectors)
+    const pageEdges = hasNodes
+      ? page.edges
+      : page.edges.filter(
+          (e) => e.source === '' && e.target === '' && e.sourcePoint && e.targetPoint,
+        );
+    if (!hasNodes && pageEdges.length === 0) return 0;
     // Upper bound: keep an abnormally large clipboard payload from being dumped into the current page at once
     const source = page.nodes.slice(0, MAX_PASTE_NODES);
     const idMap = new Map<string, string>();
     for (const n of source) idMap.set(n.id, createId('n'));
-    const minX = Math.min(...source.map((n) => n.position.x));
-    const minY = Math.min(...source.map((n) => n.position.y));
+    let minX: number;
+    let minY: number;
+    if (source.length > 0) {
+      minX = Math.min(...source.map((n) => n.position.x));
+      minY = Math.min(...source.map((n) => n.position.y));
+    } else {
+      const points = pageEdges.flatMap((e) => [e.sourcePoint!, e.targetPoint!]);
+      minX = Math.min(...points.map((p) => p.x));
+      minY = Math.min(...points.map((p) => p.y));
+    }
+    const dx = at.x - minX;
+    const dy = at.y - minY;
     const nextNodes: FlowNodeRec[] = source.map((n) => ({
       ...n,
       id: idMap.get(n.id)!,
@@ -536,26 +569,44 @@ export const useFlowStore = create<FlowState>((set, get) => ({
       },
       parentId: n.parentId ? (idMap.get(n.parentId) ?? null) : null,
     }));
-    const nextEdges: FlowEdgeRec[] = page.edges
-      .filter((e) => idMap.has(e.source) && idMap.has(e.target))
+    const nextEdges: FlowEdgeRec[] = pageEdges
+      .filter((e) => isEdgeWithinNodeMap(e, idMap))
       .map((e) => ({
         ...e,
         id: createId('e'),
-        source: idMap.get(e.source)!,
-        target: idMap.get(e.target)!,
+        source: e.source ? idMap.get(e.source)! : '',
+        target: e.target ? idMap.get(e.target)! : '',
+        ...(e.sourcePoint
+          ? {
+              sourcePoint: {
+                x: Math.round(e.sourcePoint.x + dx),
+                y: Math.round(e.sourcePoint.y + dy),
+              },
+            }
+          : {}),
+        ...(e.targetPoint
+          ? {
+              targetPoint: {
+                x: Math.round(e.targetPoint.x + dx),
+                y: Math.round(e.targetPoint.y + dy),
+              },
+            }
+          : {}),
       }));
     const nextPage: FlowPage = { ...page, nodes: nextNodes, edges: nextEdges };
     const createdNodes = nodesFromPage(nextPage);
-    const createdEdges = edgesFromPage(nextPage);
+    const createdEdges = edgesFromPage(nextPage).map((e) =>
+      createdNodes.length === 0 ? { ...e, selected: true } : e,
+    );
     const ids = createdNodes.map((n) => n.id);
     get().commit();
     set((s) => ({
       nodes: selectOnly(orderNodesByHierarchy([...s.nodes, ...createdNodes]), ids),
       edges: [...s.edges, ...createdEdges],
       selectedNodes: ids,
-      selectedEdges: [],
+      selectedEdges: createdNodes.length === 0 ? createdEdges.map((e) => e.id) : [],
     }));
-    return createdNodes.length;
+    return createdNodes.length === 0 ? createdEdges.length : createdNodes.length;
   },
 
   onNodesChange: (changes) => {
@@ -617,35 +668,121 @@ export const useFlowStore = create<FlowState>((set, get) => ({
     set((s) => ({ edges: addEdge(edge, s.edges) }));
   },
 
+  addEdgeToPoint: (sourceId, sourceHandle, point) => {
+    const state = get();
+    if (!state.nodes.some((n) => n.id === sourceId)) return;
+    state.commit();
+    const targetPoint = {
+      x:
+        state.gridEnabled && state.gridSize > 1
+          ? Math.round(point.x / state.gridSize) * state.gridSize
+          : Math.round(point.x),
+      y:
+        state.gridEnabled && state.gridSize > 1
+          ? Math.round(point.y / state.gridSize) * state.gridSize
+          : Math.round(point.y),
+    };
+    const edge = makeEdge(
+      {
+        source: sourceId,
+        sourceHandle: sourceHandle ?? null,
+        target: '',
+        targetHandle: null,
+      } as Connection,
+      state.defaultEdge,
+      { targetPoint },
+    );
+    set((s) => ({
+      nodes: s.nodes.map((n) => (n.selected ? { ...n, selected: false } : n)),
+      edges: [...s.edges, { ...edge, selected: true }],
+      selectedNodes: [],
+      selectedEdges: [edge.id],
+    }));
+  },
+
   reconnectEdge: (edgeId, connection) => {
-    const edge = get().edges.find((e) => e.id === edgeId);
+    const state = get();
+    const edge = state.edges.find((e) => e.id === edgeId);
     if (!edge) return;
-    const nextSource = connection.source ?? edge.source;
-    const nextTarget = connection.target ?? edge.target;
-    const nextSourceHandle = connection.sourceHandle ?? null;
-    const nextTargetHandle = connection.targetHandle ?? null;
-    // No change, so nothing is written to history
+    const edgeData = (edge.data ?? {}) as FlowEdgeData;
+    const nodes = state.nodes;
+    const byId = new Map(nodes.map((n) => [n.id, n] as const));
+    const snapValue = (v: number) =>
+      state.gridEnabled && state.gridSize > 1
+        ? Math.round(v / state.gridSize) * state.gridSize
+        : Math.round(v);
+    const snapPoint = (p: Waypoint): Waypoint => ({ x: snapValue(p.x), y: snapValue(p.y) });
+
+    let nextSource = edge.source;
+    let nextSourceHandle = edge.sourceHandle ?? null;
+    let nextSourcePoint = edgeData.sourcePoint;
+    if (connection.source !== undefined || connection.sourcePoint !== undefined) {
+      if (connection.source) {
+        nextSource = connection.source;
+        nextSourceHandle = connection.sourceHandle ?? null;
+        nextSourcePoint = undefined;
+      } else {
+        const point =
+          connection.sourcePoint ??
+          resolveFlowEdgeEndpoints(edge, byId)?.source.point ??
+          edgeData.sourcePoint;
+        if (!point) return;
+        nextSource = '';
+        nextSourceHandle = null;
+        nextSourcePoint = snapPoint(point);
+      }
+    }
+
+    let nextTarget = edge.target;
+    let nextTargetHandle = edge.targetHandle ?? null;
+    let nextTargetPoint = edgeData.targetPoint;
+    if (connection.target !== undefined || connection.targetPoint !== undefined) {
+      if (connection.target) {
+        nextTarget = connection.target;
+        nextTargetHandle = connection.targetHandle ?? null;
+        nextTargetPoint = undefined;
+      } else {
+        const point =
+          connection.targetPoint ??
+          resolveFlowEdgeEndpoints(edge, byId)?.target.point ??
+          edgeData.targetPoint;
+        if (!point) return;
+        nextTarget = '';
+        nextTargetHandle = null;
+        nextTargetPoint = snapPoint(point);
+      }
+    }
+
+    const samePoint = (a?: Waypoint, b?: Waypoint) =>
+      a === b || (a !== undefined && b !== undefined && a.x === b.x && a.y === b.y);
     if (
       edge.source === nextSource &&
       edge.target === nextTarget &&
       (edge.sourceHandle ?? null) === nextSourceHandle &&
-      (edge.targetHandle ?? null) === nextTargetHandle
+      (edge.targetHandle ?? null) === nextTargetHandle &&
+      samePoint(edgeData.sourcePoint, nextSourcePoint) &&
+      samePoint(edgeData.targetPoint, nextTargetPoint)
     ) {
       return;
     }
     get().commit();
     set((s) => ({
-      edges: s.edges.map((e) =>
-        e.id === edgeId
-          ? {
-              ...e,
-              source: nextSource,
-              target: nextTarget,
-              sourceHandle: nextSourceHandle,
-              targetHandle: nextTargetHandle,
-            }
-          : e,
-      ),
+      edges: s.edges.map((e) => {
+        if (e.id !== edgeId) return e;
+        const data: FlowEdgeData = { ...((e.data ?? {}) as FlowEdgeData) };
+        if (nextSourcePoint) data.sourcePoint = { ...nextSourcePoint };
+        else delete data.sourcePoint;
+        if (nextTargetPoint) data.targetPoint = { ...nextTargetPoint };
+        else delete data.targetPoint;
+        return {
+          ...e,
+          source: nextSource,
+          target: nextTarget,
+          sourceHandle: nextSourceHandle,
+          targetHandle: nextTargetHandle,
+          data,
+        };
+      }),
     }));
   },
 
@@ -653,27 +790,68 @@ export const useFlowStore = create<FlowState>((set, get) => ({
     const state = get();
     const edge = state.edges.find((e) => e.id === edgeId);
     if (!edge) return;
-    const otherId = end === 'source' ? edge.target : edge.source;
-    if (nodeId === otherId) return; // self-connections are not allowed
-    if ((end === 'source' ? edge.source : edge.target) === nodeId) return;
     const nodes = state.nodes;
-    const node = nodes.find((n) => n.id === nodeId);
-    const other = nodes.find((n) => n.id === otherId);
-    if (!node || !other) return;
     const byId = new Map(nodes.map((n) => [n.id, n] as const));
-    const a = absoluteRectOf(node, byId);
-    const b = absoluteRectOf(other, byId);
-    const dx = b.x + b.width / 2 - (a.x + a.width / 2);
-    const dy = b.y + b.height / 2 - (a.y + a.height / 2);
+    const edgeData = (edge.data ?? {}) as FlowEdgeData;
+    const pointKey = end === 'source' ? 'sourcePoint' : 'targetPoint';
+    const attachedId = end === 'source' ? edge.source : edge.target;
+    const otherId = end === 'source' ? edge.target : edge.source;
+    if (nodeId === attachedId) return;
+    if (nodeId === '') {
+      if (!attachedId) return;
+      const point = resolveFlowEdgeEndpoints(edge, byId)?.[end].point ?? edgeData[pointKey];
+      if (!point) return;
+      get().commit();
+      set((s) => ({
+        edges: s.edges.map((e) => {
+          if (e.id !== edgeId) return e;
+          const data: FlowEdgeData = { ...((e.data ?? {}) as FlowEdgeData) };
+          const snapped = { x: Math.round(point.x), y: Math.round(point.y) };
+          if (end === 'source') {
+            data.sourcePoint = snapped;
+            return { ...e, source: '', sourceHandle: null, data };
+          }
+          data.targetPoint = snapped;
+          return { ...e, target: '', targetHandle: null, data };
+        }),
+      }));
+      return;
+    }
+    if (nodeId === otherId) return; // self-connections are not allowed
+    const node = byId.get(nodeId);
+    if (!node) return;
+    const otherNode = otherId ? byId.get(otherId) : undefined;
+    let otherPoint: Waypoint | undefined;
+    if (otherNode) {
+      const rect = absoluteRectOf(otherNode, byId);
+      otherPoint = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    } else {
+      otherPoint = end === 'source' ? edgeData.targetPoint : edgeData.sourcePoint;
+      if (!otherPoint) {
+        const resolved = resolveFlowEdgeEndpoints(edge, byId);
+        otherPoint = resolved
+          ? end === 'source'
+            ? resolved.target.point
+            : resolved.source.point
+          : undefined;
+      }
+    }
+    if (!otherPoint) return;
+    const rect = absoluteRectOf(node, byId);
+    const dx = otherPoint.x - (rect.x + rect.width / 2);
+    const dy = otherPoint.y - (rect.y + rect.height / 2);
     // Anchor on the new node's side facing the opposite end
     const handle = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'r' : 'l') : dy >= 0 ? 'b' : 't';
     get().commit();
     set((s) => ({
       edges: s.edges.map((e) => {
         if (e.id !== edgeId) return e;
-        return end === 'source'
-          ? { ...e, source: nodeId, sourceHandle: handle }
-          : { ...e, target: nodeId, targetHandle: handle };
+        const data: FlowEdgeData = { ...((e.data ?? {}) as FlowEdgeData) };
+        delete data[pointKey];
+        if (end === 'source') {
+          return { ...e, source: nodeId, sourceHandle: handle, data };
+        }
+        return { ...e, target: nodeId, targetHandle: handle, data };
       }),
     }));
   },
@@ -712,11 +890,10 @@ export const useFlowStore = create<FlowState>((set, get) => ({
       .map((n) => ({ id: n.id, ...absoluteRectOf(n, byId) }));
 
     const requests = targets.flatMap((e) => {
-      const source = byId.get(e.source);
-      const target = byId.get(e.target);
-      if (!source || !target) return [];
-      const from = anchorOf(source, byId, e.sourceHandle, target);
-      const to = anchorOf(target, byId, e.targetHandle, source);
+      const endpoints = resolveFlowEdgeEndpoints(e, byId);
+      if (!endpoints) return [];
+      const from = endpoints.source;
+      const to = endpoints.target;
       return [
         {
           id: e.id,
@@ -724,7 +901,7 @@ export const useFlowStore = create<FlowState>((set, get) => ({
           to: stubPoint(to.point, to.side),
           fromSide: from.side,
           toSide: to.side,
-          exclude: [e.source, e.target],
+          exclude: [e.source, e.target].filter((id) => id !== ''),
         },
       ];
     });
@@ -1222,23 +1399,71 @@ export const useFlowStore = create<FlowState>((set, get) => ({
   },
 
   removeSelected: () => {
-    const { selectedNodes, selectedEdges } = get();
+    const { selectedNodes, selectedEdges, nodes, edges } = get();
     if (selectedNodes.length === 0 && selectedEdges.length === 0) return;
     get().commit();
     const nodeSet = new Set(selectedNodes);
     // Deleting a swimlane also deletes its child nodes, so none are left orphaned
-    for (const n of get().nodes) {
-      if (n.parentId && nodeSet.has(n.parentId)) nodeSet.add(n.id);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const n of nodes) {
+        if (n.parentId && nodeSet.has(n.parentId) && !nodeSet.has(n.id)) {
+          nodeSet.add(n.id);
+          added = true;
+        }
+      }
     }
+    const byId = new Map(nodes.map((n) => [n.id, n] as const));
     const edgeSet = new Set(selectedEdges);
-    set((s) => ({
-      nodes: s.nodes.filter((n) => !nodeSet.has(n.id)),
-      edges: s.edges.filter(
-        (e) => !edgeSet.has(e.id) && !nodeSet.has(e.source) && !nodeSet.has(e.target),
-      ),
+    const fallbackPoint = (nodeId: string) => {
+      const node = byId.get(nodeId);
+      if (!node) return undefined;
+      const rect = absoluteRectOf(node, byId);
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    };
+    // Edges connected to deleted nodes stay on the canvas: their attached end becomes a free endpoint at the old anchor position
+    const nextEdges = edges
+      .filter((e) => !edgeSet.has(e.id))
+      .map((e) => {
+        const detachSource = e.source !== '' && nodeSet.has(e.source);
+        const detachTarget = e.target !== '' && nodeSet.has(e.target);
+        if (!detachSource && !detachTarget) return e;
+        const resolved = resolveFlowEdgeEndpoints(e, byId);
+        const data: FlowEdgeData = { ...((e.data ?? {}) as FlowEdgeData) };
+        let changed = false;
+        if (detachSource) {
+          const point = resolved?.source.point ?? fallbackPoint(e.source);
+          if (point) {
+            data.sourcePoint = { x: Math.round(point.x), y: Math.round(point.y) };
+            changed = true;
+          }
+        }
+        if (detachTarget) {
+          const point = resolved?.target.point ?? fallbackPoint(e.target);
+          if (point) {
+            data.targetPoint = { x: Math.round(point.x), y: Math.round(point.y) };
+            changed = true;
+          }
+        }
+        if (!changed) return e;
+        const next = { ...e, data };
+        if (detachSource) {
+          next.source = '';
+          next.sourceHandle = null;
+        }
+        if (detachTarget) {
+          next.target = '';
+          next.targetHandle = null;
+        }
+        return next;
+      });
+    set({
+      nodes: nodes.filter((n) => !nodeSet.has(n.id)),
+      edges: nextEdges,
       selectedNodes: [],
       selectedEdges: [],
-    }));
+    });
   },
 
   duplicateSelected: () => {
@@ -1323,12 +1548,12 @@ export const useFlowStore = create<FlowState>((set, get) => ({
       parentId: n.parentId ? (idMap.get(n.parentId) ?? null) : null,
     }));
     const edges = source.edges
-      .filter((e) => idMap.has(e.source) && idMap.has(e.target))
+      .filter((e) => isEdgeWithinNodeMap(e, idMap))
       .map((e) => ({
         ...e,
         id: createId('e'),
-        source: idMap.get(e.source)!,
-        target: idMap.get(e.target)!,
+        source: e.source ? idMap.get(e.source)! : '',
+        target: e.target ? idMap.get(e.target)! : '',
       }));
     const copy: FlowPage = { id: newId, name: copyPageName(source.name), nodes, edges };
     const idx = doc.pages.findIndex((p) => p.id === id);

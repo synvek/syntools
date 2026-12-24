@@ -6,7 +6,8 @@ import {
   type RichTextRun,
   type RichTextStyle,
 } from '@/core/richText/runs';
-import { absoluteRectOf, anchorOf, stubPoint } from '../core';
+import { absoluteRectOf, stubPoint } from '../core';
+import { resolveEdgeRecEndpoints } from '../model/edgeEndpoints';
 import { paramGetterFor, shapeDefOf } from '../model/shapes';
 import {
   TABLE_CELL_FONT_SIZE,
@@ -57,6 +58,18 @@ function vectorBoundsOf(page: FlowPage, padding: number): Bounds {
     minY = Math.min(minY, rect.y);
     maxX = Math.max(maxX, rect.x + rect.width);
     maxY = Math.max(maxY, rect.y + rect.height);
+  }
+  // Detached edge endpoints (free ends / standalone connectors) must be included in the exported bounds
+  for (const edge of page.edges) {
+    const endpoints = resolveEdgeRecEndpoints(edge, byId);
+    if (!endpoints) continue;
+    for (const endpoint of [endpoints.source, endpoints.target]) {
+      if (endpoint.node) continue;
+      minX = Math.min(minX, endpoint.point.x);
+      minY = Math.min(minY, endpoint.point.y);
+      maxX = Math.max(maxX, endpoint.point.x);
+      maxY = Math.max(maxY, endpoint.point.y);
+    }
   }
   if (!Number.isFinite(minX)) return { x: 0, y: 0, width: 1, height: 1 };
   return {
@@ -332,16 +345,15 @@ function edgePointsOf(
   edge: FlowEdgeRec,
   byId: Map<string, FlowNodeRec>,
 ): { points: Point[]; kind: ShapeKind } | null {
-  const source = byId.get(edge.source);
-  const target = byId.get(edge.target);
-  if (!source || !target) return null;
-  const from = anchorOf(source, byId, edge.sourceHandle, target);
-  const to = anchorOf(target, byId, edge.targetHandle, source);
-  const fromStub = stubPoint(from.point, from.side);
-  const toStub = stubPoint(to.point, to.side);
+  const endpoints = resolveEdgeRecEndpoints(edge, byId);
+  if (!endpoints) return null;
+  const from = endpoints.source;
+  const to = endpoints.target;
+  const fromStub = from.node ? stubPoint(from.point, from.side) : from.point;
+  const toStub = to.node ? stubPoint(to.point, to.side) : to.point;
   const mid = edge.waypoints?.map((p) => ({ x: p.x, y: p.y })) ?? [];
   const points = [fromStub, ...mid, toStub];
-  return { points, kind: source.data.kind };
+  return { points, kind: from.node?.data.kind ?? to.node?.data.kind ?? 'rect' };
 }
 
 function EdgeScene({

@@ -6,10 +6,13 @@ import {
   getBezierPath,
   getSmoothStepPath,
   getStraightPath,
+  Position,
   type EdgeProps,
 } from '@xyflow/react';
 import { edgeStyleOf, polylineMidpoint, polylinePath, type Point } from '../ops';
 import { useFlowStore } from '../store';
+import { sideBetween } from '../model/edgeEndpoints';
+import type { AnchorSide } from '../model/shapeAnchors';
 import {
   DEFAULT_EDGE_STYLE,
   EDGE_LABEL_POSITION_RATIO,
@@ -135,6 +138,20 @@ function EdgeMarker({ id, kind, color }: { id: string; kind: EdgeArrow; color: s
   );
 }
 
+/** Side string → React Flow handle position (for detached endpoints) */
+function positionOfSide(side: AnchorSide): Position {
+  switch (side) {
+    case 'l':
+      return Position.Left;
+    case 'r':
+      return Position.Right;
+    case 't':
+      return Position.Top;
+    default:
+      return Position.Bottom;
+  }
+}
+
 /**
  * Custom edge: builds the path from style.type and draws arrows from startArrow / endArrow,
  * so arrow styles are free of React Flow's built-in marker limits (solid/hollow/circle/diamond/square/bar).
@@ -144,8 +161,28 @@ function EdgeMarker({ id, kind, color }: { id: string; kind: EdgeArrow; color: s
  */
 export function FlowEdgeLine(props: EdgeProps) {
   const { t } = useTranslation();
-  const { id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, label } = props;
+  const {
+    id,
+    sourceX: attachedSourceX,
+    sourceY: attachedSourceY,
+    targetX: attachedTargetX,
+    targetY: attachedTargetY,
+    sourcePosition: attachedSourcePosition,
+    targetPosition: attachedTargetPosition,
+    label,
+  } = props;
   const data = props.data as FlowEdgeData | undefined;
+  // Detached endpoints carry their own canvas coordinates; attached ends use React Flow's anchor position
+  const sourceX = data?.sourcePoint ? data.sourcePoint.x : attachedSourceX;
+  const sourceY = data?.sourcePoint ? data.sourcePoint.y : attachedSourceY;
+  const targetX = data?.targetPoint ? data.targetPoint.x : attachedTargetX;
+  const targetY = data?.targetPoint ? data.targetPoint.y : attachedTargetY;
+  const sourcePosition = data?.sourcePoint
+    ? positionOfSide(sideBetween({ x: sourceX, y: sourceY }, { x: targetX, y: targetY }))
+    : attachedSourcePosition;
+  const targetPosition = data?.targetPoint
+    ? positionOfSide(sideBetween({ x: targetX, y: targetY }, { x: sourceX, y: sourceY }))
+    : attachedTargetPosition;
   const style: FlowEdgeStyle = { ...DEFAULT_EDGE_STYLE, ...data?.style };
   // Selected state: thicker and highlighted stroke (custom edges use inline styles, so selection feedback is explicit here)
   const selected = props.selected === true;

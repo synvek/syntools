@@ -1,7 +1,7 @@
 {
   "name": "syntools",
   "private": true,
-  "version": "0.17.2",
+  "version": "0.17.3",
   "type": "module",
   "homepage": "https://github.com/synvek/syntools",
   "repository": {

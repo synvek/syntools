@@ -193,6 +193,7 @@ export function PropertyPanel() {
                 useFlowStore.getState().setEdgeEndpoint(edge.id, 'source', e.target.value)
               }
             >
+              <option value="">{t('tools.flowchart.edgeFreeEndpoint')}</option>
               {nodeOptions}
             </select>
           </Field>
@@ -204,6 +205,7 @@ export function PropertyPanel() {
                 useFlowStore.getState().setEdgeEndpoint(edge.id, 'target', e.target.value)
               }
             >
+              <option value="">{t('tools.flowchart.edgeFreeEndpoint')}</option>
               {nodeOptions}
             </select>
           </Field>

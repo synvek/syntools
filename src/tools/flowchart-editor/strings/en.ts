@@ -98,6 +98,8 @@ const ui: ResourceTree = {
       quickConnect: 'Quick connect',
       reconnectSource: 'Reconnect start',
       reconnectTarget: 'Reconnect end',
+
+      edgeFreeEndpoint: 'Free endpoint',
       defaultPageName: 'Page {{n}}',
       layers: 'Layers',
       history: 'History',
