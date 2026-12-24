@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from 'react';
+import { useRef, useState, type PointerEvent as ReactPointerEvent, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   BaseEdge,
@@ -7,11 +7,12 @@ import {
   getSmoothStepPath,
   getStraightPath,
   Position,
+  useReactFlow,
   type EdgeProps,
 } from '@xyflow/react';
 import { edgeStyleOf, polylineMidpoint, polylinePath, type Point } from '../ops';
 import { useFlowStore } from '../store';
-import { sideBetween } from '../model/edgeEndpoints';
+import { isFreeEndpointNodeId, sideBetween } from '../model/edgeEndpoints';
 import type { AnchorSide } from '../model/shapeAnchors';
 import {
   DEFAULT_EDGE_STYLE,
@@ -138,6 +139,20 @@ function EdgeMarker({ id, kind, color }: { id: string; kind: EdgeArrow; color: s
   );
 }
 
+/** Select only one edge in the store, syncing React Flow's selected flags (used when a drag starts on a connector) */
+function selectEdgeOnly(id: string): void {
+  useFlowStore.setState((s) => ({
+    selectedEdges: [id],
+    selectedNodes: [],
+    edges: s.edges.map((e) =>
+      Boolean(e.selected) === (e.id === id) ? e : { ...e, selected: e.id === id },
+    ),
+    nodes: s.nodes.some((n) => n.selected)
+      ? s.nodes.map((n) => (n.selected ? { ...n, selected: false } : n))
+      : s.nodes,
+  }));
+}
+
 /** Side string → React Flow handle position (for detached endpoints) */
 function positionOfSide(side: AnchorSide): Position {
   switch (side) {
@@ -191,6 +206,134 @@ export function FlowEdgeLine(props: EdgeProps) {
   /** Label slot currently being edited in place (null means none) */
   const [editingSlot, setEditingSlot] = useState<LabelSlot | null>(null);
   const [draft, setDraft] = useState('');
+  // Only fully detached connectors (both ends free) can be dragged as a whole; attached ends stay on their shapes
+  const movable = Boolean(
+    data?.sourcePoint &&
+    data?.targetPoint &&
+    isFreeEndpointNodeId(props.source) &&
+    isFreeEndpointNodeId(props.target),
+  );
+  const { getZoom } = useReactFlow();
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    base: { sourcePoint: Point; targetPoint: Point; waypoints?: Point[] };
+    moved: boolean;
+  } | null>(null);
+  const [moving, setMoving] = useState(false);
+
+  /** Write the whole connector geometry translated by the pointer delta from the drag start */
+  const applyDragDelta = (
+    dx: number,
+    dy: number,
+    base: NonNullable<typeof dragRef.current>['base'],
+  ) => {
+    useFlowStore.getState().setDetachedEdgeGeometry(id, {
+      sourcePoint: { x: base.sourcePoint.x + dx, y: base.sourcePoint.y + dy },
+      targetPoint: { x: base.targetPoint.x + dx, y: base.targetPoint.y + dy },
+      ...(base.waypoints
+        ? { waypoints: base.waypoints.map((p) => ({ x: p.x + dx, y: p.y + dy })) }
+        : {}),
+    });
+  };
+
+  /** Remove the temporary window drag listeners (kept until pointerup even if React Flow remounts the edge component) */
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+
+  const writeSnappedGeometry = (
+    drag: NonNullable<typeof dragRef.current>,
+    dx: number,
+    dy: number,
+  ) => {
+    const st = useFlowStore.getState();
+    const snap = (v: number) =>
+      st.gridEnabled && st.gridSize > 1 ? Math.round(v / st.gridSize) * st.gridSize : Math.round(v);
+    // Snap the moved source point to the grid and apply the same translation to the target/waypoints,
+    // keeping the connector's shape (length / bends) intact
+    const snappedSource = {
+      x: snap(drag.base.sourcePoint.x + dx),
+      y: snap(drag.base.sourcePoint.y + dy),
+    };
+    const finalDx = snappedSource.x - drag.base.sourcePoint.x;
+    const finalDy = snappedSource.y - drag.base.sourcePoint.y;
+    const base = drag.base;
+    useFlowStore.getState().setDetachedEdgeGeometry(id, {
+      sourcePoint: { x: base.sourcePoint.x + finalDx, y: base.sourcePoint.y + finalDy },
+      targetPoint: { x: base.targetPoint.x + finalDx, y: base.targetPoint.y + finalDy },
+      ...(base.waypoints
+        ? {
+            waypoints: base.waypoints.map((p) => ({ x: p.x + finalDx, y: p.y + finalDy })),
+          }
+        : {}),
+    });
+  };
+
+  const onEdgePointerDown = (e: ReactPointerEvent<Element>) => {
+    if (!movable || e.button !== 0) return;
+    const stored = useFlowStore.getState().edges.find((edge) => edge.id === id);
+    const storedData = stored?.data as FlowEdgeData | undefined;
+    if (!storedData?.sourcePoint || !storedData.targetPoint) return;
+    e.stopPropagation();
+    dragCleanupRef.current?.();
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      base: {
+        sourcePoint: { ...storedData.sourcePoint },
+        targetPoint: { ...storedData.targetPoint },
+        ...(storedData.waypoints
+          ? { waypoints: storedData.waypoints.map((p) => ({ x: p.x, y: p.y })) }
+          : {}),
+      },
+      moved: false,
+    };
+    // Listen on window with capture: the edge moves with the pointer, so relying on hit-testing (or pointer
+    // capture, which is lost when React Flow remounts the edge component) would drop subsequent moves
+    const move = (ev: PointerEvent) => {
+      const drag = dragRef.current;
+      if (!drag || drag.pointerId !== ev.pointerId) return;
+      const dxScreen = ev.clientX - drag.startX;
+      const dyScreen = ev.clientY - drag.startY;
+      if (!drag.moved) {
+        if (Math.hypot(dxScreen, dyScreen) < 3) return;
+        drag.moved = true;
+        setMoving(true);
+        useFlowStore.getState().commit();
+        selectEdgeOnly(id);
+      }
+      ev.stopPropagation();
+      ev.preventDefault();
+      const zoom = getZoom() || 1;
+      applyDragDelta(dxScreen / zoom, dyScreen / zoom, drag.base);
+    };
+    const up = (ev: PointerEvent) => {
+      cleanup();
+      const drag = dragRef.current;
+      if (!drag || drag.pointerId !== ev.pointerId) return;
+      dragRef.current = null;
+      if (!drag.moved) return;
+      ev.stopPropagation();
+      setMoving(false);
+      const zoom = getZoom() || 1;
+      writeSnappedGeometry(
+        drag,
+        (ev.clientX - drag.startX) / zoom,
+        (ev.clientY - drag.startY) / zoom,
+      );
+    };
+    const cleanup = () => {
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
+      if (dragCleanupRef.current === cleanup) dragCleanupRef.current = null;
+    };
+    dragCleanupRef.current = cleanup;
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+  };
 
   const waypoints = data?.waypoints ?? [];
   let path: string;
@@ -291,8 +434,25 @@ export function FlowEdgeLine(props: EdgeProps) {
         path={path}
         markerStart={style.startArrow !== 'none' ? `url(#${startId})` : undefined}
         markerEnd={style.endArrow !== 'none' ? `url(#${endId})` : undefined}
-        style={edgeStyleOf({ ...style, stroke: strokeColor, strokeWidth })}
-        interactionWidth={20}
+        style={{
+          ...edgeStyleOf({ ...style, stroke: strokeColor, strokeWidth }),
+          cursor: movable ? (moving ? 'grabbing' : 'move') : undefined,
+        }}
+        interactionWidth={0}
+      />
+
+      {/* Wide invisible hit area: selects the edge on click, and drags a fully detached connector as a whole */}
+      <path
+        d={path}
+        fill="none"
+        strokeOpacity={0}
+        strokeWidth={20}
+        className="react-flow__edge-interaction"
+        style={{
+          pointerEvents: 'stroke',
+          cursor: movable ? (moving ? 'grabbing' : 'move') : undefined,
+        }}
+        onPointerDown={onEdgePointerDown}
       />
 
       {/* Edge labels: main label + source / target labels, double-click to edit in place (bypassing BaseEdge's SVG text for richer interaction) */}
@@ -326,10 +486,12 @@ export function FlowEdgeLine(props: EdgeProps) {
                 type="button"
                 data-testid={s.testId}
                 title={t('tools.flowchart.edgeLabel')}
+                onPointerDown={movable ? onEdgePointerDown : undefined}
                 onDoubleClick={() => {
                   setDraft(s.text);
                   setEditingSlot(s.slot);
                 }}
+                style={{ cursor: movable ? (moving ? 'grabbing' : 'move') : undefined }}
                 className={`pointer-events-auto rounded border px-1 py-0.5 text-[11px] leading-tight shadow-sm transition-colors ${
                   s.text
                     ? 'border-gray-200 bg-white/95 text-gray-700 dark:border-gray-700 dark:bg-gray-900/95 dark:text-gray-200'

@@ -70,6 +70,36 @@ async function edgeEndpointScreen(page: Page, end: 'start' | 'end') {
     }, end);
 }
 
+/** Screen coordinates of a point at the given ratio along the first edge path */
+async function edgePathPointScreen(page: Page, ratio: number) {
+  return page
+    .locator('.react-flow__edge-path')
+    .first()
+    .evaluate((el, r) => {
+      const path = el as SVGPathElement;
+      const m = path.getScreenCTM()!;
+      const p = path.getPointAtLength(path.getTotalLength() * r);
+      const sp = new DOMPoint(p.x, p.y).matrixTransform(m);
+      return { x: sp.x, y: sp.y };
+    }, ratio);
+}
+
+/** Two shapes → connector → delete both shapes, leaving a fully detached (standalone) connector */
+async function createStandaloneConnector(page: Page) {
+  await dropProcess(page, 140, 120);
+  await dropProcess(page, 520, 120);
+  await expect(page.locator(SHAPE)).toHaveCount(2);
+  await connectNodes(page, 0, 1);
+  await expect(page.locator(EDGE)).toHaveCount(1);
+  await page.locator(SHAPE).first().click({ button: 'right' });
+  await page.getByTestId('context-delete').click();
+  await expect(page.locator(SHAPE)).toHaveCount(1);
+  await page.locator(SHAPE).first().click({ button: 'right' });
+  await page.getByTestId('context-delete').click();
+  await expect(page.locator(SHAPE)).toHaveCount(0);
+  await expect(page.locator(EDGE)).toHaveCount(1);
+}
+
 /** Resize a selected shape through the property panel geometry inputs */
 async function resizeSelected(page: Page, width: number, height: number) {
   const w = page.getByTestId('flowchart-geo-width');
@@ -1499,6 +1529,129 @@ test.describe('flowchart editor enhancements (zh-CN)', () => {
     await expect(targetSelect.locator('option:checked')).toHaveText('自由端点');
     const end = await edgeEndpointScreen(page, 'end');
     expect(Math.hypot(end.x - empty.x, end.y - empty.y)).toBeLessThan(20);
+  });
+
+  test('independent connector: reattaching a free endpoint of a standalone connector to a shape handle keeps the edge', async ({
+    page,
+  }) => {
+    await page.goto('/tools/flowchart-editor');
+    await createStandaloneConnector(page);
+    await dropProcess(page, 520, 360);
+    await dropProcess(page, 520, 580);
+    await expect(page.locator(SHAPE)).toHaveCount(2);
+    await expect(page.locator(EDGE)).toHaveCount(1);
+
+    await selectFirstEdge(page);
+    const sourceSelect = page.getByLabel('起点节点');
+    const targetSelect = page.getByLabel('终点节点');
+    await expect(sourceSelect).toHaveValue('');
+    await expect(targetSelect).toHaveValue('');
+    const sourceEndpoint = page.locator('[data-testid="edge-endpoint"][data-end="source"]');
+    await expect(sourceEndpoint).toBeVisible();
+    await expect(page.locator('.react-flow__node-freeEndpoint')).toHaveCount(2);
+
+    // Drop the source endpoint directly on another shape's fixed anchor handle (React Flow native reconnect)
+    const firstShape = page.locator(SHAPE).nth(0);
+    await firstShape.hover();
+    const firstHandle = (await firstShape.locator('.react-flow__handle-right').boundingBox())!;
+    const epBox = (await sourceEndpoint.boundingBox())!;
+    await page.mouse.move(epBox.x + epBox.width / 2, epBox.y + epBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(
+      firstHandle.x + firstHandle.width / 2,
+      firstHandle.y + firstHandle.height / 2,
+      { steps: 12 },
+    );
+    await page.mouse.up();
+
+    // The edge must stay visible: source attached, target still detached at its original point
+    await expect(page.locator(EDGE)).toHaveCount(1);
+    await expect(page.locator('.react-flow__edge-path')).toHaveCount(1);
+    await expect(sourceSelect).not.toHaveValue('');
+    await expect(sourceSelect.locator('option:checked')).not.toHaveText('自由端点');
+    await expect(targetSelect).toHaveValue('');
+    await expect(page.locator('.react-flow__node-freeEndpoint')).toHaveCount(1);
+
+    // The remaining free endpoint can be attached to the second shape as well
+    const targetEndpoint = page.locator('[data-testid="edge-endpoint"][data-end="target"]');
+    await expect(targetEndpoint).toBeVisible();
+    const secondBox = (await page.locator(SHAPE).nth(1).boundingBox())!;
+    const tpBox = (await targetEndpoint.boundingBox())!;
+    await page.mouse.move(tpBox.x + tpBox.width / 2, tpBox.y + tpBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(secondBox.x + secondBox.width / 2, secondBox.y + secondBox.height / 2, {
+      steps: 12,
+    });
+    await page.mouse.up();
+    await expect(page.locator(EDGE)).toHaveCount(1);
+    await expect(page.locator('.react-flow__edge-path')).toHaveCount(1);
+    await expect(targetSelect).not.toHaveValue('');
+    await expect(page.locator('.react-flow__node-freeEndpoint')).toHaveCount(0);
+  });
+
+  test('independent connector: a standalone connector can be dragged as a whole and nudged with arrow keys', async ({
+    page,
+  }) => {
+    await page.goto('/tools/flowchart-editor');
+    await createStandaloneConnector(page);
+    await selectFirstEdge(page);
+    const beforeStart = await edgeEndpointScreen(page, 'start');
+    const beforeEnd = await edgeEndpointScreen(page, 'end');
+    // Start away from the midpoint (the label placeholder overlays the center when selected)
+    const grab = await edgePathPointScreen(page, 0.25);
+    await page.mouse.move(grab.x, grab.y);
+    await page.mouse.down();
+    await page.mouse.move(grab.x + 120, grab.y + 80, { steps: 12 });
+    await page.mouse.up();
+
+    const afterStart = await edgeEndpointScreen(page, 'start');
+    const afterEnd = await edgeEndpointScreen(page, 'end');
+    expect(afterStart.x - beforeStart.x).toBeGreaterThan(105);
+    expect(afterStart.y - beforeStart.y).toBeGreaterThan(65);
+    expect(afterEnd.x - beforeEnd.x).toBeGreaterThan(105);
+    expect(afterEnd.y - beforeEnd.y).toBeGreaterThan(65);
+    // Whole connector moved by the same translation, keeping its length
+    expect(Math.abs(afterStart.x - beforeStart.x - (afterEnd.x - beforeEnd.x))).toBeLessThan(1.5);
+    expect(Math.abs(afterStart.y - beforeStart.y - (afterEnd.y - beforeEnd.y))).toBeLessThan(1.5);
+    // Still selected after the drag
+    await expect(page.getByLabel('起点节点')).toHaveValue('');
+    await expect(page.locator('[data-testid="edge-endpoint"]')).toHaveCount(2);
+
+    // Arrow key nudges the selected standalone connector
+    await page.keyboard.press('ArrowRight');
+    const nudged = await edgeEndpointScreen(page, 'start');
+    expect(nudged.x - afterStart.x).toBeGreaterThan(0.4);
+    expect(nudged.x - afterStart.x).toBeLessThan(1.6);
+    expect(Math.abs(nudged.y - afterStart.y)).toBeLessThan(0.5);
+  });
+
+  test('independent connector: dragging one endpoint of a standalone connector moves only that end', async ({
+    page,
+  }) => {
+    await page.goto('/tools/flowchart-editor');
+    await createStandaloneConnector(page);
+    await selectFirstEdge(page);
+    const beforeStart = await edgeEndpointScreen(page, 'start');
+    const beforeEnd = await edgeEndpointScreen(page, 'end');
+    const sourceEndpoint = page.locator('[data-testid="edge-endpoint"][data-end="source"]');
+    const epBox = (await sourceEndpoint.boundingBox())!;
+    await page.mouse.move(epBox.x + epBox.width / 2, epBox.y + epBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(epBox.x + epBox.width / 2 - 80, epBox.y + epBox.height / 2 + 60, {
+      steps: 12,
+    });
+    await page.mouse.up();
+
+    const afterStart = await edgeEndpointScreen(page, 'start');
+    const afterEnd = await edgeEndpointScreen(page, 'end');
+    expect(afterStart.x - beforeStart.x).toBeLessThan(-65);
+    expect(afterStart.y - beforeStart.y).toBeGreaterThan(45);
+    expect(Math.abs(afterEnd.x - beforeEnd.x)).toBeLessThan(1.5);
+    expect(Math.abs(afterEnd.y - beforeEnd.y)).toBeLessThan(1.5);
+    await expect(page.locator(EDGE)).toHaveCount(1);
+    await expect(page.getByLabel('起点节点')).toHaveValue('');
+    await expect(page.getByLabel('终点节点')).toHaveValue('');
+    await expect(page.locator('.react-flow__node-freeEndpoint')).toHaveCount(2);
   });
 
   test('onboarding: opens automatically on first visit and never again after skipping', async ({

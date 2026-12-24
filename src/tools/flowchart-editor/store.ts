@@ -209,6 +209,11 @@ interface FlowState {
   setEdgeEndpoint: (edgeId: string, end: 'source' | 'target', nodeId: string) => void;
   /** Write or clear edge waypoints (an empty array clears them) */
   setEdgeWaypoints: (edgeId: string, waypoints: Waypoint[] | undefined, history?: boolean) => void;
+  /** Move a fully detached (standalone) connector: writes both free endpoints and translated waypoints (no history commit) */
+  setDetachedEdgeGeometry: (
+    edgeId: string,
+    geometry: { sourcePoint: Waypoint; targetPoint: Waypoint; waypoints?: Waypoint[] },
+  ) => void;
   /** Run orthogonal auto-routing on the selected edges (avoiding other nodes' bounding boxes) */
   autoRouteSelectedEdges: () => void;
   /** Orthogonal obstacle-avoiding routing: route the selected edges or all edges on the page and mark routing=orthogonal */
@@ -387,14 +392,33 @@ export const useFlowStore = create<FlowState>((set, get) => ({
   },
 
   nudgeSelected: (dx, dy) => {
-    const ids = new Set(get().selectedNodes);
-    if (ids.size === 0) return;
+    const state = get();
+    const ids = new Set(state.selectedNodes);
+    const edgeIds = new Set(state.selectedEdges);
+    const hasDetachedEdge = state.edges.some(
+      (e) => edgeIds.has(e.id) && e.source === '' && e.target === '',
+    );
+    if (ids.size === 0 && !hasDetachedEdge) return;
     set((s) => ({
       nodes: s.nodes.map((n) =>
         ids.has(n.id) && n.draggable !== false
           ? { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } }
           : n,
       ),
+      edges: s.edges.map((e) => {
+        if (!edgeIds.has(e.id) || e.source !== '' || e.target !== '') return e;
+        const data: FlowEdgeData = { ...(e.data as FlowEdgeData | undefined) };
+        if (data.sourcePoint) {
+          data.sourcePoint = { x: data.sourcePoint.x + dx, y: data.sourcePoint.y + dy };
+        }
+        if (data.targetPoint) {
+          data.targetPoint = { x: data.targetPoint.x + dx, y: data.targetPoint.y + dy };
+        }
+        if (data.waypoints) {
+          data.waypoints = data.waypoints.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+        }
+        return { ...e, data };
+      }),
     }));
   },
 
@@ -875,6 +899,24 @@ export const useFlowStore = create<FlowState>((set, get) => ({
         return { ...e, data };
       }),
     }));
+  },
+
+  setDetachedEdgeGeometry: (edgeId, geometry) => {
+    set((s) => {
+      let changed = false;
+      const edges = s.edges.map((e) => {
+        if (e.id !== edgeId || e.source !== '' || e.target !== '') return e;
+        changed = true;
+        const data: FlowEdgeData = { ...(e.data as FlowEdgeData | undefined) };
+        data.sourcePoint = { ...geometry.sourcePoint };
+        data.targetPoint = { ...geometry.targetPoint };
+        if (geometry.waypoints) {
+          data.waypoints = geometry.waypoints.map((p) => ({ x: p.x, y: p.y }));
+        }
+        return { ...e, data };
+      });
+      return changed ? { edges } : {};
+    });
   },
 
   autoRouteSelectedEdges: () => get().autoRouteEdges('selected'),

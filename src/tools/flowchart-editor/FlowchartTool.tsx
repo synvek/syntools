@@ -450,7 +450,10 @@ function FlowchartInner() {
   const nudgeTimer = useRef<number | null>(null);
   const nudge = useCallback((dx: number, dy: number) => {
     const st = useFlowStore.getState();
-    if (st.selectedNodes.length === 0) return;
+    const hasDetachedEdge = st.edges.some(
+      (e) => st.selectedEdges.includes(e.id) && e.source === '' && e.target === '',
+    );
+    if (st.selectedNodes.length === 0 && !hasDetachedEdge) return;
     if (nudgeTimer.current !== null) window.clearTimeout(nudgeTimer.current);
     else st.commit();
     nudgeTimer.current = window.setTimeout(() => {
@@ -592,9 +595,12 @@ function FlowchartInner() {
         e.preventDefault();
         useFlowStore.getState().removeSelected();
       } else if (!mod && !e.altKey && e.key.startsWith('Arrow')) {
-        // Arrow keys nudge the selected nodes (1px by default, ⇧ accelerates to 10px)
+        // Arrow keys nudge the selected nodes and standalone connectors (1px by default, ⇧ accelerates to 10px)
         const st = useFlowStore.getState();
-        if (st.selectedNodes.length === 0) return;
+        const hasDetachedEdge = st.edges.some(
+          (e) => st.selectedEdges.includes(e.id) && e.source === '' && e.target === '',
+        );
+        if (st.selectedNodes.length === 0 && !hasDetachedEdge) return;
         const step = e.shiftKey ? 10 : 1;
         const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
         const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;

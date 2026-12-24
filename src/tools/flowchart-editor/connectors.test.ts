@@ -220,6 +220,61 @@ describe('独立连接线（删除形状不删除连线）', () => {
     expect(st.selectedEdges).toEqual([edge.id]);
   });
 
+  it('setDetachedEdgeGeometry 整体平移独立连接线，忽略仍附着的连线', () => {
+    const a = addRect(0, 0);
+    const b = addRect(300, 0);
+    const attachedId = connect(a, b);
+    useFlowStore.getState().addEdgeToPoint(a, 'r', { x: 200, y: 100 });
+    const freeId = useFlowStore.getState().edges[1].id;
+    useFlowStore.getState().reconnectEdge(freeId, { source: '', sourcePoint: { x: 20, y: 20 } });
+    useFlowStore.getState().setEdgeWaypoints(freeId, [{ x: 120, y: 60 }], false);
+
+    useFlowStore.getState().setDetachedEdgeGeometry(freeId, {
+      sourcePoint: { x: 70, y: 90 },
+      targetPoint: { x: 250, y: 170 },
+      waypoints: [{ x: 170, y: 130 }],
+    });
+    const moved = edgeById(freeId);
+    expect((moved.data as FlowEdgeData).sourcePoint).toEqual({ x: 70, y: 90 });
+    expect((moved.data as FlowEdgeData).targetPoint).toEqual({ x: 250, y: 170 });
+    expect((moved.data as FlowEdgeData).waypoints).toEqual([{ x: 170, y: 130 }]);
+
+    // Attached edge is not a standalone connector: geometry method leaves it untouched
+    useFlowStore.getState().setDetachedEdgeGeometry(attachedId, {
+      sourcePoint: { x: 0, y: 0 },
+      targetPoint: { x: 10, y: 10 },
+    });
+    const attached = edgeById(attachedId);
+    expect(attached.source).toBe(a);
+    expect((attached.data as FlowEdgeData).sourcePoint).toBeUndefined();
+    expect((attached.data as FlowEdgeData).targetPoint).toBeUndefined();
+  });
+
+  it('nudgeSelected 可微移选中的独立连接线（自由端点与折点一起移动）并支持撤销', () => {
+    const a = addRect(0, 0);
+    useFlowStore.getState().addEdgeToPoint(a, 'r', { x: 200, y: 100 });
+    const edgeId = useFlowStore.getState().edges[0].id;
+    useFlowStore.getState().reconnectEdge(edgeId, { source: '', sourcePoint: { x: 20, y: 20 } });
+    useFlowStore.getState().setEdgeWaypoints(edgeId, [{ x: 120, y: 60 }], false);
+    useFlowStore.setState({
+      nodes: useFlowStore.getState().nodes.map((n) => ({ ...n, selected: false })),
+      selectedNodes: [],
+      selectedEdges: [edgeId],
+    });
+
+    useFlowStore.getState().commit();
+    useFlowStore.getState().nudgeSelected(5, -3);
+    const moved = edgeById(edgeId);
+    expect((moved.data as FlowEdgeData).sourcePoint).toEqual({ x: 25, y: 17 });
+    expect((moved.data as FlowEdgeData).targetPoint).toEqual({ x: 205, y: 97 });
+    expect((moved.data as FlowEdgeData).waypoints).toEqual([{ x: 125, y: 57 }]);
+
+    useFlowStore.getState().undo();
+    const restored = edgeById(edgeId);
+    expect((restored.data as FlowEdgeData).sourcePoint).toEqual({ x: 20, y: 20 });
+    expect((restored.data as FlowEdgeData).targetPoint).toEqual({ x: 200, y: 100 });
+  });
+
   it('复制 / 粘贴完全独立的连接线：坐标偏移并可撤销', () => {
     const a = addRect(0, 0);
     const b = addRect(300, 0);

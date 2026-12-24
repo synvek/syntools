@@ -350,14 +350,18 @@ const FlowInner = forwardRef<HTMLDivElement>(function FlowInner(_props, ref) {
 
   const onReconnect = useCallback((oldEdge: FlowEdge, connection: Connection) => {
     reconnectedRef.current = true;
-    // Reconnect drags started from a detached end reference its helper node: translate back to the edge's own free end
+    // Reconnect drags started from a detached end reference its view helper node: translate back to the stored
+    // edge's empty endpoint (the display edge itself carries the helper id, so it cannot be used as the source of truth)
+    const storedEdge = useFlowStore.getState().edges.find((e) => e.id === oldEdge.id);
+    const storedSource = storedEdge ? storedEdge.source : oldEdge.source;
+    const storedTarget = storedEdge ? storedEdge.target : oldEdge.target;
     const source =
       connection.source && isFreeEndpointNodeId(connection.source)
-        ? oldEdge.source
+        ? storedSource
         : connection.source;
     const target =
       connection.target && isFreeEndpointNodeId(connection.target)
-        ? oldEdge.target
+        ? storedTarget
         : connection.target;
     const patch: EdgeReconnectInput = {};
     if (source !== undefined) {
