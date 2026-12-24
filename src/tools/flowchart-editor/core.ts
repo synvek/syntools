@@ -172,14 +172,14 @@ export const DEFAULT_STYLE: FlowNodeStyle = {
 
 /**
  * Base color scheme per shape (all palettes live in the shape catalog, so new shapes need no change here).
- * Default text is an empty string: a new shape carries no copy, avoiding placeholder text unrelated to the user.
+ * Label defaults to the catalog's `defaultLabel` (e.g. the transparent text shape shows "Text"); shapes without one start empty.
  */
-export function defaultData(kind: ShapeKind, label = ''): FlowNodeData {
+export function defaultData(kind: ShapeKind, label?: string): FlowNodeData {
   const base: FlowNodeStyle = { ...DEFAULT_STYLE };
   const def = shapeDefOf(kind);
   if (def?.defaultStyle) Object.assign(base, def.defaultStyle);
   if (isContainerKind(kind)) base.align = 'left';
-  return { kind, label, style: base };
+  return { kind, label: label ?? def?.defaultLabel ?? '', style: base };
 }
 
 /** Icon node data (color comes from stroke, the rest of the drawing is decided by IconNode) */

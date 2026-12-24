@@ -1696,6 +1696,28 @@ test.describe('flowchart editor enhancements (zh-CN)', () => {
     await expect(page.locator(NODE)).toHaveCount(1);
   });
 
+  test('text shape drag preview shows the default Text label', async ({ page }) => {
+    await page.goto('/tools/flowchart-editor');
+    const button = page.getByRole('button', { name: '文本', exact: true });
+    const box = (await button.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+
+    const ghost = page.getByTestId('flowchart-shape-drag-ghost');
+    await expect(ghost).toHaveCount(1);
+    await expect(ghost).toContainText('Text');
+    await expect(ghost.locator('svg')).toHaveAttribute('width', '120');
+    await expect(ghost.locator('svg')).toHaveAttribute('height', '40');
+
+    const canvas = (await page.locator('.react-flow').boundingBox())!;
+    await page.mouse.move(canvas.x + 300, canvas.y + 200, { steps: 10 });
+    await page.mouse.up();
+    await expect(ghost).toHaveCount(0);
+    await expect(
+      page.locator(`${SHAPE} [data-kind="text"] [data-testid="flowchart-node-label"]`),
+    ).toContainText('Text');
+  });
+
   test('UML fork/join palette glyph is filled solid like the canvas bar', async ({ page }) => {
     await page.goto('/tools/flowchart-editor');
     const glyph = page
@@ -1769,5 +1791,8 @@ test.describe('flowchart editor enhancements (zh-CN)', () => {
     const textSurface = page.locator(`${SHAPE} [data-kind="text"] svg g`).first();
     await expect(textSurface).toHaveAttribute('fill', 'transparent');
     await expect(textSurface).toHaveAttribute('stroke', 'transparent');
+    await expect(
+      page.locator(`${SHAPE} [data-kind="text"] [data-testid="flowchart-node-label"]`),
+    ).toContainText('Text');
   });
 });

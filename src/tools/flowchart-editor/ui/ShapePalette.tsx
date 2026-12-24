@@ -13,7 +13,7 @@ import { nodeDashArrayOf } from '../ops';
 import { drawDecor, drawShape } from '../nodes/shapeDraw';
 import { DROP_MIME } from './FlowCanvas';
 import { ICON_GROUPS, iconsOfGroup, type IconDef } from '../model/icons';
-import type { ShapeKind } from '../model/types';
+import { DEFAULT_LINE_HEIGHT, VERTICAL_ALIGN_FLEX, type ShapeKind } from '../model/types';
 import {
   SHAPE_CATEGORY_ORDER,
   shapesOfCategory,
@@ -29,29 +29,53 @@ import { ShapeGlyph } from './ShapeGlyph';
 function ShapeDragPreview({ def }: { def: ShapeDef }) {
   const w = def.size.width;
   const h = def.size.height;
-  const style = defaultData(def.kind).style;
+  const data = defaultData(def.kind);
+  const style = data.style;
   const strokeWidth = style.strokeWidth;
   return (
-    <svg
-      width={w}
-      height={h}
-      viewBox={`0 0 ${w} ${h}`}
-      className="overflow-visible"
-      style={{ filter: 'drop-shadow(0 4px 10px rgba(15, 23, 42, 0.22))' }}
-    >
-      <g
-        fill={style.fill}
-        stroke={style.stroke}
-        strokeWidth={strokeWidth}
-        fillOpacity={style.opacity ?? 1}
-        strokeDasharray={nodeDashArrayOf(style.lineDash, strokeWidth)}
+    <>
+      <svg
+        width={w}
+        height={h}
+        viewBox={`0 0 ${w} ${h}`}
+        className="overflow-visible"
+        style={{ filter: 'drop-shadow(0 4px 10px rgba(15, 23, 42, 0.22))' }}
       >
-        {drawShape(def, w, h, style)}
-      </g>
-      <g stroke={style.stroke} fill={style.stroke} strokeWidth={Math.max(1.5, strokeWidth - 0.5)}>
-        {drawDecor(def, w, h, style)}
-      </g>
-    </svg>
+        <g
+          fill={style.fill}
+          stroke={style.stroke}
+          strokeWidth={strokeWidth}
+          fillOpacity={style.opacity ?? 1}
+          strokeDasharray={nodeDashArrayOf(style.lineDash, strokeWidth)}
+        >
+          {drawShape(def, w, h, style)}
+        </g>
+        <g stroke={style.stroke} fill={style.stroke} strokeWidth={Math.max(1.5, strokeWidth - 0.5)}>
+          {drawDecor(def, w, h, style)}
+        </g>
+      </svg>
+      {data.label ? (
+        <div
+          className="pointer-events-none absolute inset-0 flex flex-col overflow-hidden px-2"
+          style={{
+            color: style.textColor ?? style.stroke,
+            fontSize: style.fontSize,
+            fontWeight: style.bold ? 700 : 400,
+            fontStyle: style.italic ? 'italic' : 'normal',
+            textAlign: style.align,
+            fontFamily: style.fontFamily,
+            whiteSpace: 'pre-wrap',
+            overflowWrap: 'anywhere',
+            lineHeight: style.lineHeight ?? DEFAULT_LINE_HEIGHT,
+            justifyContent: VERTICAL_ALIGN_FLEX[style.verticalAlign ?? 'middle'],
+          }}
+        >
+          <span style={{ width: '100%', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+            {data.label}
+          </span>
+        </div>
+      ) : null}
+    </>
   );
 }
 

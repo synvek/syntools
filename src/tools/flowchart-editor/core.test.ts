@@ -134,9 +134,11 @@ describe('normalizeColor', () => {
 });
 
 describe('defaultData', () => {
-  it('按形状给出基础配色，默认文本为空', () => {
+  it('按形状给出基础配色，文本图形带默认 Text 文案', () => {
     expect(defaultData('rect').label).toBe('');
     expect(defaultData('rect', '自定义').label).toBe('自定义');
+    expect(defaultData('text').label).toBe('Text');
+    expect(defaultData('text', '自定义').label).toBe('自定义');
     expect(defaultData('startEnd').style.stroke).toBe('#16A34A');
     expect(defaultData('decision').style.stroke).toBe('#D97706');
   });

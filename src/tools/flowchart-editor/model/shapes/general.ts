@@ -33,6 +33,7 @@ export const GENERAL_SHAPES: ShapeDef[] = [
     draw: 'text',
     size: { width: 120, height: 40 },
     defaultStyle: { fill: 'transparent', stroke: 'transparent', textColor: '#0F172A' },
+    defaultLabel: 'Text',
   },
   { kind: 'rect', category: 'general', draw: 'rect', size: { width: 150, height: 64 } },
   { kind: 'roundRect', category: 'general', draw: 'roundRect', size: { width: 150, height: 64 } },

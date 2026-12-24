@@ -130,6 +130,8 @@ export interface ShapeDef {
   ) => { x: number; y: number; width: number; height: number };
   isContainer?: boolean;
   defaultStyle?: Partial<FlowNodeStyle>;
+  /** Default label for newly created nodes (used when the caller does not pass an explicit label) */
+  defaultLabel?: string;
   /**
    * Shape-specific adjustable parameters (draw.io-style adjustment vertices).
    * Generic ones (corner radius/fold/shear/compartment height…) are derived in `adjust.ts` from draw / decor and need no repetition here.
