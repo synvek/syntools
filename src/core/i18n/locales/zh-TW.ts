@@ -148,6 +148,10 @@ const zhTW = {
     back: '返回首頁',
   },
   toolsMeta: {
+    'image-ocr': {
+      name: '圖片 OCR（批次）',
+      description: '批次辨識多張圖片中的文字，支援編輯、複製與下載（PaddleOCR 本機推論）',
+    },
     'ip-location': {
       name: 'IP 歸屬地',
       description: '查看目前訪客的 IP、國家/省份/城市與電信業者（聯通 / 電信 / 移動）',

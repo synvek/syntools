@@ -151,6 +151,11 @@ const fr = {
     },
   },
   toolsMeta: {
+    'image-ocr': {
+      name: 'OCR d’images (lot)',
+      description:
+        'Extraire le texte de plusieurs images dans le navigateur, avec résultats modifiables et inférence PaddleOCR locale',
+    },
     'ip-location': {
       name: 'Localisation IP',
       description:

@@ -4,6 +4,76 @@ import type { ToolStringsResources } from '@/core/i18n/types';
 
 const deTools = {
   tools: {
+    'image-ocr': {
+      privacy:
+        'Die Erkennung läuft vollständig in diesem Browser; Bilder werden nie hochgeladen. Beim ersten Einsatz werden ein Modell und etwa 24 MB Laufzeit geladen, danach nutzt der Browser seinen Cache.',
+      dropHint: 'Bilder hierher ziehen oder klicken, um mehrere auszuwählen',
+      formats:
+        'PNG / JPEG / WebP / BMP / AVIF; Bilder können auch aus der Zwischenablage eingefügt werden',
+      rejectedTitle: 'Diese Dateien wurden nicht zur Warteschlange hinzugefügt',
+      imagesTitle: 'Warteschlange ({{count}} / {{max}})',
+      clearAll: 'Leeren',
+      modelLabel: 'Erkennungsmodell',
+      models: {
+        tiny: {
+          name: 'Schnell · v6 tiny',
+          description:
+            'Beim ersten Mal ca. 6 MB; gut für Screenshots, klare Dokumente und schnelle Stapel',
+        },
+        small: {
+          name: 'Hohe Genauigkeit · v6 small',
+          description:
+            'Beim ersten Mal ca. 31 MB mit vollständigem Wörterbuch; besser bei seltenen Zeichen und schlechten Bildern',
+        },
+      },
+      startPending: 'Ausstehende Bilder erkennen ({{count}})',
+      rerunAll: 'Alle erneut erkennen',
+      stop: 'Stopp',
+      status: {
+        pending: 'Wartet',
+        processing: 'Erkennt',
+        success: 'Fertig',
+        error: 'Fehlgeschlagen',
+      },
+      progress: {
+        downloading: 'Modell wird heruntergeladen {{percent}}%',
+        initializing: 'Erkennungsmodul wird gestartet (Laufzeit wird beim ersten Mal geladen)…',
+        preparing: 'Bild wird vorbereitet…',
+        recognizing: 'Bild wird erkannt…',
+      },
+      position: 'Bild {{current}} von {{total}}',
+      resultTitle: 'Ergebnis',
+      copyAll: 'Alle kopieren',
+      downloadMerged: 'Zusammengeführten Text herunterladen',
+      downloadTxt: 'TXT herunterladen',
+      selectHint: 'Bild in der Warteschlange auswählen, um das Ergebnis zu sehen',
+      selectedPending: 'Dieses Bild wartet auf Erkennung',
+      selectedProcessing: 'Dieses Bild wird erkannt…',
+      noText: 'Kein Text erkannt. Korrekturen können hier eingegeben werden.',
+      downscaled:
+        'Dieses große Bild wurde vor der Erkennung von {{originalWidth}}×{{originalHeight}} auf {{width}}×{{height}} verkleinert.',
+      summary: '{{succeeded}} Bilder fertig, {{failed}} fehlgeschlagen, {{empty}} ohne Text.',
+      mainThreadFallback:
+        'Hintergrund-Threads sind hier nicht verfügbar; die Erkennung läuft im Seiten-Thread und die Oberfläche kann kurz pausieren.',
+      errors: {
+        UNSUPPORTED_IMAGE: 'Dieses Bildformat wird nicht unterstützt',
+        FILE_TOO_LARGE: 'Jedes Bild darf höchstens 20 MB groß sein',
+        TOO_MANY_FILES: 'Ein Stapel kann höchstens 20 Bilder enthalten',
+        IMAGE_DECODE_FAILED:
+          'Das Bild konnte nicht gelesen werden; anderes Bild wählen oder zuerst konvertieren',
+        MODEL_UNAVAILABLE:
+          'Die OCR-Modellressourcen fehlen; neu bauen oder Ressourcen synchronisieren',
+        MODEL_DOWNLOAD_FAILED:
+          'Der Modelldownload ist fehlgeschlagen; Netzwerk prüfen und erneut versuchen',
+        ENGINE_INIT_FAILED:
+          'Die Erkennung konnte nicht gestartet werden; dieser Browser wird eventuell nicht unterstützt. Browser aktualisieren und erneut versuchen',
+        RECOGNITION_FAILED:
+          'Die Erkennung dieses Bildes ist fehlgeschlagen; erneut versuchen oder anderes Bild wählen',
+        OUT_OF_MEMORY:
+          'Nicht genug Speicher; weniger Bilder verwenden oder andere speicherintensive Seiten schließen',
+        CANCELLED: 'Erkennung abgebrochen',
+      },
+    },
     'ip-location': {
       refresh: 'Aktualisieren',
       copyAll: 'Alles kopieren',

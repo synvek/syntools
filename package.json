@@ -1,7 +1,7 @@
 {
   "name": "syntools",
   "private": true,
-  "version": "0.17.3",
+  "version": "0.18.0",
   "type": "module",
   "homepage": "https://github.com/synvek/syntools",
   "repository": {
@@ -18,7 +18,9 @@
     "node": ">=20"
   },
   "scripts": {
+    "predev": "tsx scripts/sync-ocr-assets.ts --optional",
     "dev": "vite",
+    "prebuild": "tsx scripts/sync-ocr-assets.ts",
     "build": "tsc -b && vite build",
     "build:pages": "BASE_PATH=/syntools/ SITE_URL=https://synvek.github.io/syntools pnpm build",
     "build:cf": "PLUS_MODE=true VITE_ANALYTICS_ENDPOINT=/api/event pnpm build",
@@ -49,7 +51,8 @@
     "license:check": "node scripts/check-licenses.mjs",
     "license:check:rust": "cd src-tauri && cargo deny check licenses",
     "notices": "node scripts/gen-third-party-notices.mjs",
-    "pptx:render-ref": "node scripts/pptx-render-ref.mjs"
+    "pptx:render-ref": "node scripts/pptx-render-ref.mjs",
+    "ocr:sync": "tsx scripts/sync-ocr-assets.ts"
   },
   "lint-staged": {
     "*.{ts,tsx}": [
@@ -136,11 +139,13 @@
     "marked": "^18.0.11",
     "mediabunny": "1.59.1",
     "mermaid": "^11.17.2",
+    "onnxruntime-web": "1.24.2",
     "pako": "^3.0.1",
     "pdfjs-dist": "^6.3.289",
     "pinyin-pro": "^3.29.3",
     "polygon-clipping": "^0.15.7",
     "pptxgenjs": "^3.12.0",
+    "ppu-paddle-ocr": "6.12.0",
     "prettier": "^3.9.6",
     "prettier-plugin-java": "^2.10.4",
     "prismjs": "^1.30.0",

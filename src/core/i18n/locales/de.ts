@@ -150,6 +150,11 @@ const de = {
     },
   },
   toolsMeta: {
+    'image-ocr': {
+      name: 'Bild-OCR (Stapel)',
+      description:
+        'Text aus mehreren Bildern im Browser extrahieren, mit bearbeitbaren Ergebnissen und lokaler PaddleOCR-Inferenz',
+    },
     'ip-location': {
       name: 'IP-Standort',
       description:

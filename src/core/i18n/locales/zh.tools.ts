@@ -3153,6 +3153,67 @@ const zhTools = {
         TRANSFORM: '转换失败',
       },
     },
+    'image-ocr': {
+      privacy:
+        '所有识别都在当前浏览器内完成，图片不会上传。首次使用需要下载模型和约 24 MB 的推理运行时，之后由浏览器缓存复用。',
+      dropHint: '拖入图片，或点击选择多张图片',
+      formats: '支持 PNG / JPEG / WebP / BMP / AVIF；也可以直接粘贴剪贴板中的图片',
+      rejectedTitle: '以下文件未加入队列',
+      imagesTitle: '识别队列（{{count}} / {{max}}）',
+      clearAll: '清空',
+      modelLabel: '识别模型',
+      models: {
+        tiny: {
+          name: '快速 · v6 tiny',
+          description: '首次下载约 6 MB，适合截图、清晰文档和较快的批量处理',
+        },
+        small: {
+          name: '高精度 · v6 small',
+          description: '首次下载约 31 MB，完整字典，适合生僻字较多或质量较差的图片',
+        },
+      },
+      startPending: '识别待处理图片（{{count}} 张）',
+      rerunAll: '重新识别全部',
+      stop: '停止',
+      status: {
+        pending: '等待',
+        processing: '识别中',
+        success: '已完成',
+        error: '失败',
+      },
+      progress: {
+        downloading: '正在下载模型 {{percent}}%',
+        initializing: '正在初始化识别引擎，首次使用需加载运行时…',
+        preparing: '正在准备当前图片…',
+        recognizing: '正在识别当前图片…',
+      },
+      position: '当前第 {{current}} / {{total}} 张',
+      resultTitle: '识别结果',
+      copyAll: '复制全部',
+      downloadMerged: '下载合并文本',
+      downloadTxt: '下载 TXT',
+      selectHint: '选择队列中的图片查看结果',
+      selectedPending: '这张图片正在等待识别',
+      selectedProcessing: '正在识别这张图片…',
+      noText: '未识别到文字。可以直接在这里输入修改。',
+      downscaled:
+        '图片较大，已从 {{originalWidth}}×{{originalHeight}} 缩小到 {{width}}×{{height}} 后识别。',
+      summary: '本次完成 {{succeeded}} 张，失败 {{failed}} 张，其中 {{empty}} 张未识别到文字。',
+      mainThreadFallback:
+        '当前环境无法使用后台线程，识别会在页面线程运行，期间界面可能短暂无响应。',
+      errors: {
+        UNSUPPORTED_IMAGE: '不是受支持的图片格式',
+        FILE_TOO_LARGE: '单张图片不能超过 20 MB',
+        TOO_MANY_FILES: '一次最多处理 20 张图片',
+        IMAGE_DECODE_FAILED: '无法读取这张图片，请换一张或先转换格式',
+        MODEL_UNAVAILABLE: 'OCR 模型资源不存在，请重新构建或同步资源',
+        MODEL_DOWNLOAD_FAILED: '模型下载失败，请检查网络后重试',
+        ENGINE_INIT_FAILED: '识别引擎初始化失败，当前设备可能不支持；请更新浏览器后重试',
+        RECOGNITION_FAILED: '这张图片识别失败，可以重试或换一张图片',
+        OUT_OF_MEMORY: '内存不足，无法继续识别；请减少图片数量或关闭其他占用内存的页面',
+        CANCELLED: '识别已取消',
+      },
+    },
   },
 };
 

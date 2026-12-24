@@ -4,6 +4,73 @@ import type { ToolStringsResources } from '@/core/i18n/types';
 
 const jaTools = {
   tools: {
+    'image-ocr': {
+      privacy:
+        '認識はすべてこのブラウザー内で完結し、画像はアップロードされません。初回はモデルと約 24 MB の推論ランタイムをダウンロードし、以降はブラウザーのキャッシュを再利用します。',
+      dropHint: '画像をドロップするかクリックして複数選択',
+      formats:
+        'PNG / JPEG / WebP / BMP / AVIF に対応。クリップボードの画像を貼り付けることもできます',
+      rejectedTitle: '次のファイルはキューに追加されませんでした',
+      imagesTitle: '認識キュー（{{count}} / {{max}}）',
+      clearAll: 'クリア',
+      modelLabel: '認識モデル',
+      models: {
+        tiny: {
+          name: '高速 · v6 tiny',
+          description:
+            '初回約 6 MB。スクリーンショットや鮮明な文書、短時間の一括処理に適しています',
+        },
+        small: {
+          name: '高精度 · v6 small',
+          description: '初回約 31 MB。完全な辞書を同梱し、難しい文字や画質の低い画像に適しています',
+        },
+      },
+      startPending: '未処理の画像を認識（{{count}} 枚）',
+      rerunAll: 'すべて再認識',
+      stop: '停止',
+      status: {
+        pending: '待機中',
+        processing: '認識中',
+        success: '完了',
+        error: '失敗',
+      },
+      progress: {
+        downloading: 'モデルをダウンロード中 {{percent}}%',
+        initializing: '認識エンジンを初期化中（初回はランタイムを読み込みます）…',
+        preparing: '画像を準備中…',
+        recognizing: '画像を認識中…',
+      },
+      position: '{{current}} / {{total}} 枚目',
+      resultTitle: '認識結果',
+      copyAll: 'すべてコピー',
+      downloadMerged: '結合テキストをダウンロード',
+      downloadTxt: 'TXT をダウンロード',
+      selectHint: 'キュー内の画像を選択して結果を表示',
+      selectedPending: 'この画像は認識待ちです',
+      selectedProcessing: 'この画像を認識中…',
+      noText: '文字は認識されませんでした。ここで直接修正できます。',
+      downscaled:
+        '大きな画像のため、{{originalWidth}}×{{originalHeight}} から {{width}}×{{height}} に縮小して認識しました。',
+      summary: '{{succeeded}} 枚完了、{{failed}} 枚失敗、{{empty}} 枚は文字なしでした。',
+      mainThreadFallback:
+        'バックグラウンドスレッドが使えないため、ページのスレッドで認識します。処理中は画面が少し止まることがあります。',
+      errors: {
+        UNSUPPORTED_IMAGE: '対応していない画像形式です',
+        FILE_TOO_LARGE: '画像は 1 枚 20 MB 以下にしてください',
+        TOO_MANY_FILES: '一度に処理できる画像は 20 枚までです',
+        IMAGE_DECODE_FAILED: '画像を読み込めません。別の画像を使うか、先に形式を変換してください',
+        MODEL_UNAVAILABLE:
+          'OCR モデルのリソースが見つかりません。再ビルドするかリソースを同期してください',
+        MODEL_DOWNLOAD_FAILED:
+          'モデルのダウンロードに失敗しました。ネットワークを確認して再試行してください',
+        ENGINE_INIT_FAILED:
+          '認識エンジンを初期化できません。この端末では非対応の可能性があります。ブラウザーを更新して再試行してください',
+        RECOGNITION_FAILED: 'この画像の認識に失敗しました。再試行するか別の画像を使ってください',
+        OUT_OF_MEMORY:
+          'メモリが不足しています。画像の枚数を減らすか、他の重いページを閉じてください',
+        CANCELLED: '認識をキャンセルしました',
+      },
+    },
     'ip-location': {
       refresh: '更新',
       copyAll: 'すべてコピー',

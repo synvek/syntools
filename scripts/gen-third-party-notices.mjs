@@ -54,6 +54,14 @@ const SPECIAL_NOTES = [
     ],
   },
   {
+    title: 'PaddleOCR PP-OCRv6 ONNX models — Apache-2.0',
+    body: [
+      'The image OCR tool ships the PP-OCRv6 tiny and small ONNX detection/recognition models and dictionaries, redistributed unchanged from https://huggingface.co/snowfluke/ppu-paddle-ocr-models (Apache-2.0).',
+      'The models originate from PaddleOCR (Apache-2.0, https://github.com/PaddlePaddle/PaddleOCR). Exact files and SHA-256 checksums are pinned in src/tools/image-ocr/model-config.ts.',
+      'The ONNX Runtime Web WASM runtime, ppu-paddle-ocr and ppu-ocv are packaged as unmodified MIT npm dependencies; the synced copies live under public/ocr and are excluded from the npm rows above.',
+    ],
+  },
+  {
     title: 'Apache-2.0 components',
     body: [
       "Apache-2.0 requires keeping copyright and license notices and includes a patent grant (section 3). Keep each package's NOTICE file when distributing.",

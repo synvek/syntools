@@ -150,6 +150,11 @@ const es = {
     back: 'Volver al inicio',
   },
   toolsMeta: {
+    'image-ocr': {
+      name: 'OCR de imágenes (lote)',
+      description:
+        'Extrae texto de varias imágenes en el navegador, con resultados editables e inferencia local de PaddleOCR',
+    },
     'ip-location': {
       name: 'Ubicación IP',
       description:

@@ -4,6 +4,75 @@ import type { ToolStringsResources } from '@/core/i18n/types';
 
 const itTools = {
   tools: {
+    'image-ocr': {
+      privacy:
+        'Il riconoscimento avviene interamente in questo browser e le immagini non vengono mai caricate. Al primo uso vengono scaricati un modello e circa 24 MB di runtime; in seguito viene riutilizzata la cache del browser.',
+      dropHint: 'Trascina qui le immagini o fai clic per sceglierne diverse',
+      formats: 'PNG / JPEG / WebP / BMP / AVIF; puoi anche incollare immagini dagli appunti',
+      rejectedTitle: 'Questi file non sono stati aggiunti alla coda',
+      imagesTitle: 'Coda ({{count}} / {{max}})',
+      clearAll: 'Svuota',
+      modelLabel: 'Modello di riconoscimento',
+      models: {
+        tiny: {
+          name: 'Veloce · v6 tiny',
+          description:
+            'Circa 6 MB al primo uso; adatto a schermate, documenti nitidi e lotti rapidi',
+        },
+        small: {
+          name: 'Alta precisione · v6 small',
+          description:
+            'Circa 31 MB al primo uso con dizionario completo; migliore per caratteri rari e immagini di bassa qualità',
+        },
+      },
+      startPending: 'Riconosci immagini in attesa ({{count}})',
+      rerunAll: 'Riconosci di nuovo tutto',
+      stop: 'Ferma',
+      status: {
+        pending: 'In attesa',
+        processing: 'Riconoscimento',
+        success: 'Finito',
+        error: 'Non riuscito',
+      },
+      progress: {
+        downloading: 'Download del modello {{percent}}%',
+        initializing:
+          'Avvio del motore di riconoscimento (il runtime viene caricato al primo uso)…',
+        preparing: 'Preparazione dell’immagine…',
+        recognizing: 'Riconoscimento dell’immagine…',
+      },
+      position: 'Immagine {{current}} di {{total}}',
+      resultTitle: 'Risultato',
+      copyAll: 'Copia tutto',
+      downloadMerged: 'Scarica testo unito',
+      downloadTxt: 'Scarica TXT',
+      selectHint: 'Seleziona un’immagine nella coda per vedere il risultato',
+      selectedPending: 'Questa immagine attende il riconoscimento',
+      selectedProcessing: 'Riconoscimento di questa immagine…',
+      noText: 'Nessun testo riconosciuto. Puoi digitare le correzioni qui.',
+      downscaled:
+        'Questa immagine grande è stata ridotta da {{originalWidth}}×{{originalHeight}} a {{width}}×{{height}} prima del riconoscimento.',
+      summary: 'Completate {{succeeded}} immagini, {{failed}} non riuscite, {{empty}} senza testo.',
+      mainThreadFallback:
+        'I thread in background non sono disponibili qui; il riconoscimento viene eseguito sul thread della pagina e l’interfaccia può bloccarsi brevemente.',
+      errors: {
+        UNSUPPORTED_IMAGE: 'Questo formato immagine non è supportato',
+        FILE_TOO_LARGE: 'Ogni immagine deve essere di 20 MB o meno',
+        TOO_MANY_FILES: 'Un lotto può contenere al massimo 20 immagini',
+        IMAGE_DECODE_FAILED:
+          'Impossibile leggere questa immagine; provane un’altra o convertila prima',
+        MODEL_UNAVAILABLE:
+          'Le risorse del modello OCR mancano; ricostruisci o sincronizza le risorse',
+        MODEL_DOWNLOAD_FAILED: 'Download del modello non riuscito; controlla la rete e riprova',
+        ENGINE_INIT_FAILED:
+          'Impossibile avviare il motore di riconoscimento; questo browser potrebbe non essere supportato. Aggiornalo e riprova',
+        RECOGNITION_FAILED:
+          'Riconoscimento non riuscito per questa immagine; riprova o usa un’altra immagine',
+        OUT_OF_MEMORY:
+          'Memoria insufficiente; riduci il numero di immagini o chiudi altre pagine pesanti',
+        CANCELLED: 'Riconoscimento annullato',
+      },
+    },
     'ip-location': {
       refresh: 'Aggiorna',
       copyAll: 'Copia tutto',

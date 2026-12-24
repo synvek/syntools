@@ -4,6 +4,67 @@ import type { ToolStringsResources } from '@/core/i18n/types';
 
 const zhTWTools = {
   tools: {
+    'image-ocr': {
+      privacy:
+        '所有辨識都在目前瀏覽器內完成，圖片不會上傳。首次使用需要下載模型和約 24 MB 的推論執行環境，之後由瀏覽器快取重複使用。',
+      dropHint: '拖入圖片，或點擊選擇多張圖片',
+      formats: '支援 PNG / JPEG / WebP / BMP / AVIF；也可以直接貼上剪貼簿中的圖片',
+      rejectedTitle: '以下檔案未加入佇列',
+      imagesTitle: '辨識佇列（{{count}} / {{max}}）',
+      clearAll: '清除',
+      modelLabel: '辨識模型',
+      models: {
+        tiny: {
+          name: '快速 · v6 tiny',
+          description: '首次下載約 6 MB，適合截圖、清晰文件與較快的批次處理',
+        },
+        small: {
+          name: '高精度 · v6 small',
+          description: '首次下載約 31 MB，完整字典，適合生僻字較多或品質較差的圖片',
+        },
+      },
+      startPending: '辨識待處理圖片（{{count}} 張）',
+      rerunAll: '重新辨識全部',
+      stop: '停止',
+      status: {
+        pending: '等待',
+        processing: '辨識中',
+        success: '已完成',
+        error: '失敗',
+      },
+      progress: {
+        downloading: '正在下載模型 {{percent}}%',
+        initializing: '正在初始化辨識引擎，首次使用需載入執行環境…',
+        preparing: '正在準備目前圖片…',
+        recognizing: '正在辨識目前圖片…',
+      },
+      position: '目前第 {{current}} / {{total}} 張',
+      resultTitle: '辨識結果',
+      copyAll: '複製全部',
+      downloadMerged: '下載合併文字',
+      downloadTxt: '下載 TXT',
+      selectHint: '選擇佇列中的圖片查看結果',
+      selectedPending: '這張圖片正在等待辨識',
+      selectedProcessing: '正在辨識這張圖片…',
+      noText: '未辨識到文字。可以直接在這裡輸入修改。',
+      downscaled:
+        '圖片較大，已從 {{originalWidth}}×{{originalHeight}} 縮小到 {{width}}×{{height}} 後辨識。',
+      summary: '本次完成 {{succeeded}} 張，失敗 {{failed}} 張，其中 {{empty}} 張未辨識到文字。',
+      mainThreadFallback:
+        '目前環境無法使用背景執行緒，辨識會在頁面執行緒執行，期間介面可能短暫無回應。',
+      errors: {
+        UNSUPPORTED_IMAGE: '不是受支援的圖片格式',
+        FILE_TOO_LARGE: '單張圖片不能超過 20 MB',
+        TOO_MANY_FILES: '一次最多處理 20 張圖片',
+        IMAGE_DECODE_FAILED: '無法讀取這張圖片，請換一張或先轉換格式',
+        MODEL_UNAVAILABLE: 'OCR 模型資源不存在，請重新建置或同步資源',
+        MODEL_DOWNLOAD_FAILED: '模型下載失敗，請檢查網路後重試',
+        ENGINE_INIT_FAILED: '辨識引擎初始化失敗，目前裝置可能不支援；請更新瀏覽器後重試',
+        RECOGNITION_FAILED: '這張圖片辨識失敗，可以重試或換一張圖片',
+        OUT_OF_MEMORY: '記憶體不足，無法繼續辨識；請減少圖片數量或關閉其他佔用記憶體的頁面',
+        CANCELLED: '辨識已取消',
+      },
+    },
     'ip-location': {
       refresh: '重新整理',
       copyAll: '複製全部',

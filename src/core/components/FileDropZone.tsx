@@ -5,7 +5,7 @@ import { Icon } from '@/core/components/Icon';
 const DEFAULT_MAX_BYTES = 10 * 1024 * 1024; // 10MB
 
 interface FileDropZoneProps {
-  onFile: (file: File) => void;
+  onFile?: (file: File) => void;
   /** Multi-file callback (takes precedence when multiple is enabled) */
   onFiles?: (files: File[]) => void;
   multiple?: boolean;
@@ -53,7 +53,7 @@ export function FileDropZone({
       onFiles(files);
       return;
     }
-    onFile(files[0]);
+    onFile?.(files[0]);
   };
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {

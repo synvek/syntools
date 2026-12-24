@@ -55,9 +55,16 @@ export default defineConfig({
   },
   plugins: [react(), prerenderPlugin()],
   resolve: {
-    alias: {
-      '@': path.resolve(__dirname, 'src'),
-    },
+    alias: [
+      { find: '@', replacement: path.resolve(__dirname, 'src') },
+      // onnxruntime-web's default "bundle" build contains a new URL(...wasm) reference that Vite
+      // emits as a second 24 MB asset. Use the package's external-WASM build instead; the loader
+      // and WASM are served from our versioned same-origin /ocr/ directory via wasmPaths.
+      {
+        find: /^onnxruntime-web$/,
+        replacement: path.resolve(__dirname, 'node_modules/onnxruntime-web/dist/ort.min.mjs'),
+      },
+    ],
   },
   server: {
     // 9999: avoids 5173 (the Vite default, which often collides with other local projects)

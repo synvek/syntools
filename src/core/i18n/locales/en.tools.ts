@@ -3179,6 +3179,71 @@ const enTools = {
         TRANSFORM: 'Transform failed',
       },
     },
+    'image-ocr': {
+      privacy:
+        'Recognition runs entirely in this browser and images are never uploaded. The first use downloads a model plus about 24 MB of inference runtime; later runs reuse the browser cache.',
+      dropHint: 'Drop images here, or click to choose several',
+      formats: 'PNG / JPEG / WebP / BMP / AVIF; you can also paste images from the clipboard',
+      rejectedTitle: 'These files were not added to the queue',
+      imagesTitle: 'Queue ({{count}} / {{max}})',
+      clearAll: 'Clear',
+      modelLabel: 'Recognition model',
+      models: {
+        tiny: {
+          name: 'Fast · v6 tiny',
+          description:
+            'About 6 MB on first use; good for screenshots, clean documents and quick batches',
+        },
+        small: {
+          name: 'High accuracy · v6 small',
+          description:
+            'About 31 MB on first use with the full dictionary; better for rare characters and lower-quality images',
+        },
+      },
+      startPending: 'Recognize pending images ({{count}})',
+      rerunAll: 'Recognize all again',
+      stop: 'Stop',
+      status: {
+        pending: 'Pending',
+        processing: 'Recognizing',
+        success: 'Done',
+        error: 'Failed',
+      },
+      progress: {
+        downloading: 'Downloading model {{percent}}%',
+        initializing: 'Starting the recognition engine (the runtime loads on first use)…',
+        preparing: 'Preparing this image…',
+        recognizing: 'Recognizing this image…',
+      },
+      position: 'Image {{current}} of {{total}}',
+      resultTitle: 'Result',
+      copyAll: 'Copy all',
+      downloadMerged: 'Download merged text',
+      downloadTxt: 'Download TXT',
+      selectHint: 'Select an image in the queue to see its result',
+      selectedPending: 'This image is waiting to be recognized',
+      selectedProcessing: 'Recognizing this image…',
+      noText: 'No text was recognized. You can type corrections here.',
+      downscaled:
+        'This large image was reduced from {{originalWidth}}×{{originalHeight}} to {{width}}×{{height}} before recognition.',
+      summary: 'Finished {{succeeded}} images, {{failed}} failed, and {{empty}} produced no text.',
+      mainThreadFallback:
+        'Background threads are unavailable here, so recognition runs on the page thread and the interface may pause briefly.',
+      errors: {
+        UNSUPPORTED_IMAGE: 'This is not a supported image format',
+        FILE_TOO_LARGE: 'Each image must be 20 MB or smaller',
+        TOO_MANY_FILES: 'A batch can contain at most 20 images',
+        IMAGE_DECODE_FAILED: 'This image could not be read; try another image or convert it first',
+        MODEL_UNAVAILABLE: 'The OCR model assets are missing; rebuild or sync the assets',
+        MODEL_DOWNLOAD_FAILED: 'The model download failed; check the network and try again',
+        ENGINE_INIT_FAILED:
+          'The recognition engine could not start; this browser may be unsupported. Update it and try again',
+        RECOGNITION_FAILED: 'Recognition failed for this image; retry or use another image',
+        OUT_OF_MEMORY:
+          'Not enough memory to continue; reduce the number of images or close other memory-heavy pages',
+        CANCELLED: 'Recognition was cancelled',
+      },
+    },
   },
 } satisfies ToolStringsResources;
 

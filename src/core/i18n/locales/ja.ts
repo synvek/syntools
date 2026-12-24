@@ -150,6 +150,11 @@ const ja = {
     },
   },
   toolsMeta: {
+    'image-ocr': {
+      name: '画像 OCR（一括）',
+      description:
+        '複数の画像から文字を一括認識し、編集・コピー・ダウンロードに対応（PaddleOCR をローカル実行）',
+    },
     'ip-location': {
       name: 'IP ロケーション',
       description: '訪問者の IP、国・地域・省市、通信事業者（Unicom / Telecom / Mobile）を表示',

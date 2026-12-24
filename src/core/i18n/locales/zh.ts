@@ -712,5 +712,9 @@ export default {
       description:
         '在浏览器里编辑 PDF：改原文、加批注形状与签名、整理页面，可保存为继续编辑的工程文件，或导出扁平 PDF、Word，不上传文件',
     },
+    'image-ocr': {
+      name: '图片 OCR（批量）',
+      description: '批量识别多张图片中的文字，支持编辑、复制与下载（PaddleOCR 本地推理）',
+    },
   },
 };

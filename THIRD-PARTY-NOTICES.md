@@ -13,7 +13,7 @@ these notices still apply: they govern third-party components and do not change 
 
 | Scope | Components | Notes |
 | --- | --- | --- |
-| Runtime npm dependencies | 537 | packages shipped in the build (deduplicated by name) |
+| Runtime npm dependencies | 546 | packages shipped in the build (deduplicated by name) |
 | Rust crates (desktop) | 438 + 1 not cached locally | crates inside the Tauri app binary |
 
 Every component is under a permissive license, file-level copyleft, or a font license; **none are GPL / AGPL / SSPL / non-commercial**.
@@ -23,9 +23,10 @@ CI enforces this with `pnpm license:check` (npm) and `cargo deny check licenses`
 
 | License | Packages |
 | --- | --- |
-| MIT | 377 |
-| ISC | 64 |
-| Apache-2.0 | 45 |
+| MIT | 382 |
+| ISC | 65 |
+| Apache-2.0 OR MIT | 1 |
+| Apache-2.0 | 47 |
 | BSD-3-Clause | 25 |
 | BlueOak-1.0.0 | 6 |
 | BSD-2-Clause | 4 |
@@ -55,6 +56,12 @@ The math formula tool ships 59 KaTeX font files (woff/woff2/ttf) under the SIL O
 OFL permits commercial use, embedding and redistribution, but the fonts **may not be sold on their own**, and a Reserved Font Name must not be kept after modification.
 This project redistributes them unchanged, with no glyph modifications and unchanged font names.
 Full license text: https://openfontlicense.org/open-font-license-official-text/
+
+### PaddleOCR PP-OCRv6 ONNX models — Apache-2.0
+
+The image OCR tool ships the PP-OCRv6 tiny and small ONNX detection/recognition models and dictionaries, redistributed unchanged from https://huggingface.co/snowfluke/ppu-paddle-ocr-models (Apache-2.0).
+The models originate from PaddleOCR (Apache-2.0, https://github.com/PaddlePaddle/PaddleOCR). Exact files and SHA-256 checksums are pinned in src/tools/image-ocr/model-config.ts.
+The ONNX Runtime Web WASM runtime, ppu-paddle-ocr and ppu-ocv are packaged as unmodified MIT npm dependencies; the synced copies live under public/ocr and are excluded from the npm rows above.
 
 ### Apache-2.0 components
 
@@ -90,7 +97,7 @@ The current dependency tree contains **no GPL / AGPL / SSPL / Commons Clause / n
 ## 4. Runtime npm dependency list
 
 <details>
-<summary>Expand all 537 packages</summary>
+<summary>Expand all 546 packages</summary>
 
 | Package | Version | License | Declared choice |
 | --- | --- | --- | --- |
@@ -159,6 +166,8 @@ The current dependency tree contains **no GPL / AGPL / SSPL / Commons Clause / n
 | @radix-ui/react-use-rect | 1.1.4 | MIT |  |
 | @radix-ui/react-use-size | 1.1.4 | MIT |  |
 | @radix-ui/rect | 1.1.3 | MIT |  |
+| @tauri-apps/api | 2.11.1 | Apache-2.0 OR MIT |  |
+| @techstark/opencv-js | 5.0.0-release.1 | Apache-2.0 |  |
 | @tiptap/core | 3.31.3 | MIT |  |
 | @tiptap/extension-blockquote | 3.31.3 | MIT |  |
 | @tiptap/extension-bold | 3.31.3 | MIT |  |
@@ -401,6 +410,7 @@ The current dependency tree contains **no GPL / AGPL / SSPL / Commons Clause / n
 | fastdom | 1.0.12 | MIT |  |
 | fflate | 0.8.3 | MIT |  |
 | find-up | 4.1.0 | MIT |  |
+| flatbuffers | 25.9.23 | Apache-2.0 |  |
 | franc-min | 6.2.0 | MIT |  |
 | fs-constants | 1.0.0 | MIT |  |
 | fs.realpath | 1.0.0 | ISC |  |
@@ -411,6 +421,7 @@ The current dependency tree contains **no GPL / AGPL / SSPL / Commons Clause / n
 | glob | 7.2.3 | ISC |  |
 | glob | 13.0.6 | BlueOak-1.0.0 |  |
 | graceful-fs | 4.2.11 | ISC |  |
+| guid-typescript | 1.0.9 | ISC |  |
 | hachure-fill | 0.5.2 | MIT |  |
 | hash.js | 1.1.7 | MIT |  |
 | html-entities | 2.6.0 | MIT |  |
@@ -494,6 +505,8 @@ The current dependency tree contains **no GPL / AGPL / SSPL / Commons Clause / n
 | numfmt | 3.2.6 | MIT |  |
 | object-assign | 4.1.1 | MIT |  |
 | once | 1.4.0 | ISC |  |
+| onnxruntime-common | 1.24.2 | MIT |  |
+| onnxruntime-web | 1.24.2 | MIT |  |
 | opentype.js | 2.0.0 | MIT |  |
 | option | 0.2.4 | BSD-2-Clause |  |
 | orderedmap | 2.1.1 | MIT |  |
@@ -512,11 +525,14 @@ The current dependency tree contains **no GPL / AGPL / SSPL / Commons Clause / n
 | pdfjs-dist | 6.3.289 | Apache-2.0 |  |
 | performance-now | 2.1.0 | MIT |  |
 | pinyin-pro | 3.29.3 | MIT |  |
+| platform | 1.3.6 | MIT |  |
 | pngjs | 5.0.0 | MIT |  |
 | points-on-curve | 0.2.0 | MIT |  |
 | points-on-path | 0.2.1 | MIT |  |
 | polygon-clipping | 0.15.7 | MIT |  |
 | pptxgenjs | 3.12.0 | MIT |  |
+| ppu-ocv | 4.0.1 | MIT |  |
+| ppu-paddle-ocr | 6.12.0 | MIT |  |
 | prettier | 3.9.6 | MIT |  |
 | prettier-plugin-java | 2.10.4 | Apache-2.0 |  |
 | prismjs | 1.30.0 | MIT |  |
@@ -586,8 +602,8 @@ The current dependency tree contains **no GPL / AGPL / SSPL / Commons Clause / n
 | sql-formatter | 15.8.2 | MIT |  |
 | stackblur-canvas | 2.7.0 | MIT |  |
 | strictdom | 1.0.1 | MIT |  |
-| string_decoder | 1.1.1 | MIT |  |
 | string-width | 4.2.3 | MIT |  |
+| string_decoder | 1.1.1 | MIT |  |
 | strip-ansi | 6.0.1 | MIT |  |
 | strnum | 2.4.2 | MIT |  |
 | stylis | 4.4.0 | MIT |  |

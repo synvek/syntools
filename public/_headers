@@ -17,3 +17,7 @@
 # 带哈希的静态资源可长期强缓存
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+
+# OCR 模型与运行时：目录带版本号，文件内容不会再变
+/ocr/*
+  Cache-Control: public, max-age=31536000, immutable

@@ -758,6 +758,11 @@ const en = {
       description:
         'Edit PDFs in the browser: fix text, add annotations, shapes and signatures, manage pages, then save an editable project or export a flat PDF or Word file — no upload',
     },
+    'image-ocr': {
+      name: 'Image OCR',
+      description:
+        'Extract text from multiple images in the browser, with editable results and local PaddleOCR inference',
+    },
   },
 } satisfies ShellResources;
 

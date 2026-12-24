@@ -152,6 +152,11 @@ const it = {
     back: 'Indietro alla home page',
   },
   toolsMeta: {
+    'image-ocr': {
+      name: 'OCR di immagini (lotti)',
+      description:
+        'Estrai testo da più immagini nel browser, con risultati modificabili e inferenza PaddleOCR locale',
+    },
     'ip-location': {
       name: 'Posizione IP',
       description:
