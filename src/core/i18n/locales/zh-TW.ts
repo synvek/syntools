@@ -148,6 +148,11 @@ const zhTW = {
     back: '返回首頁',
   },
   toolsMeta: {
+    'photo-restore': {
+      name: '照片修復',
+      description:
+        '瀏覽器本地修復老照片：刮痕折痕修補、去黃校色、黑白上色、超解析放大與人臉增強，不上傳照片',
+    },
     'image-ocr': {
       name: '圖片 OCR（批次）',
       description: '批次辨識多張圖片中的文字，支援編輯、複製與下載（PaddleOCR 本機推論）',

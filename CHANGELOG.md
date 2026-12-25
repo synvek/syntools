@@ -1,3 +1,9 @@
+## 0.18.0
+
+- feat(image-ocr): add local batch OCR tool with PaddleOCR
+- feat(photo-restore): add local old-photo restoration tool (scratch repair, color correction, colorization, upscaling, face enhancement)
+- feat(ml): share ONNX Runtime Web 1.31.1 runtime with chunked WASM and cached model assets
+
 ## 0.17.3
 
 - feat(flowchart-editor): support independent connectors with free endpoints

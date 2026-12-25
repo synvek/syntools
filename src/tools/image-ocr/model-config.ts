@@ -9,12 +9,6 @@ export const OCR_MODEL_SOURCE_BASE =
   'https://huggingface.co/snowfluke/ppu-paddle-ocr-models/resolve/main';
 
 /** Must match the exact onnxruntime-web dependency; its loader and WASM are shipped together. */
-export const OCR_RUNTIME_VERSION = '1.24.2';
-export const OCR_RUNTIME_FILES = [
-  'ort-wasm-simd-threaded.jsep.mjs',
-  'ort-wasm-simd-threaded.jsep.wasm',
-] as const;
-
 /** Cloudflare Pages rejects a single static asset above 25 MiB. */
 export const OCR_MAX_ASSET_BYTES = 25 * 1024 * 1024;
 

@@ -4,6 +4,186 @@ import type { ToolStringsResources } from '@/core/i18n/types';
 
 const enTools = {
   tools: {
+    'photo-restore': {
+      privacy:
+        'All restoration runs locally in this browser; photos are never uploaded. Models are downloaded on demand the first time you use a feature and then cached by the browser.',
+      aiNotice:
+        'Scratch inpainting, colorization and face enhancement are AI guesses and may differ from the original; keep your source photo and judge the result yourself.',
+      limits:
+        'One photo up to 50 MB; working long side capped at 2048 px and output at 16 megapixels. The first release does not include automatic scratch detection, batch processing or video.',
+      limitedDevice:
+        'This device looks low-powered, so the heavy colorization and face-enhancement modules are hidden.',
+      dropHint: 'Drop an old photo here, or click to choose one',
+      formats: 'JPEG / PNG / WebP; EXIF orientation is applied automatically',
+      downscaled:
+        'The source ({{originalWidth}}×{{originalHeight}}) is large, so it was scaled to the working size {{width}}×{{height}}.',
+      changePhoto: 'Change photo',
+      dims: '{{width}}×{{height}}',
+      cancel: 'Cancel',
+      cancelled: 'Operation cancelled.',
+      toolbar: {
+        modeView: 'View / pan',
+        modeMask: 'Paint mask',
+        brushSize: 'Brush size',
+        undoStroke: 'Undo stroke',
+        clearMask: 'Clear mask',
+        maskHint:
+          'Paint over scratches, stains or creases. Best results come from fixing one area at a time; only the painted area is replaced.',
+        zoomIn: 'Zoom in',
+        zoomOut: 'Zoom out',
+        zoomFit: 'Fit',
+        zoom100: '100%',
+        compare: 'Compare',
+        split: 'Split position',
+        canvasLabel: 'Photo restoration canvas',
+        undo: 'Undo',
+        redo: 'Redo',
+      },
+      compare: {
+        original: 'Original',
+        result: 'Restored',
+      },
+      inpaint: {
+        title: 'Scratch / crease repair',
+        description:
+          'Paint the area to repair and a local model fills it in. Use MI-GAN for small scratches and LaMa for large creases.',
+        modelLabel: 'Inpainting model',
+        modelAuto: 'Auto (by selection size)',
+        modelMigan: 'MI-GAN · fast (~28 MB)',
+        modelLama: 'LaMa · large areas (~35 MB, faster with WebGPU)',
+        maskRequired: 'Switch to "Paint mask" and paint the area you want to repair.',
+        run: 'Repair selection',
+      },
+      color: {
+        title: 'Auto color & cast correction',
+        description:
+          'Stretches per-channel levels and neutralizes color casts without downloading any model.',
+        strength: 'Correction strength',
+        run: 'Apply auto correction',
+        noChange: 'Colors are already balanced; nothing was changed.',
+      },
+      colorize: {
+        title: 'Black & white colorization',
+        description:
+          'Predicts Lab chroma (a/b) only, keeping the original luminance and detail: 512×512 chroma is composited back at full resolution.',
+        notGrayscale:
+          'This photo looks colorful; colorization is skipped by default. Tick the option below to run it anyway.',
+        force: 'Colorize this color photo anyway',
+        strength: 'Colorization strength',
+        run: 'Apply colorization',
+      },
+      upscale: {
+        title: 'Super-resolution upscale',
+        description:
+          'Tiled Swin2SR upscaling that keeps the alpha channel. Upscale before face enhancement so small faces are detected more reliably.',
+        x2: '2× (fast model, ~7 MB)',
+        x4: '4× (real-world model, ~19 MB)',
+        output: 'Output size: {{width}}×{{height}}',
+        tooLarge: 'Output exceeds the 16 MP limit; choose a lower scale or a smaller photo.',
+      },
+      face: {
+        title: 'Face enhancement',
+        description:
+          'Detects faces, aligns each to FFHQ 512 and restores it with GFPGAN; choose which faces to enhance. Results are AI guesses.',
+        detect: 'Detect faces',
+        clearSelection: 'Clear selection',
+        selectAll: 'Select all',
+        notDetected: 'No usable faces detected.',
+        detected: 'Detected {{count}} face(s); tick the ones to enhance:',
+        strength: 'Resemblance / blend strength',
+        run: 'Enhance selected faces ({{count}})',
+        restored: 'Enhanced {{count}} face(s).',
+        noneRestored:
+          'None of the selected faces could be enhanced; try a lower strength or a sharper photo.',
+      },
+      export: {
+        title: 'Export',
+        note: 'Re-encoded through Canvas on export, which strips EXIF and other metadata.',
+        png: 'Export PNG (lossless)',
+        jpeg: 'Export JPEG (92%)',
+      },
+      history: {
+        title: 'History',
+        hint: 'Click an entry to step back or forward; a new edit replaces later entries (up to 4 edit checkpoints are kept).',
+        original: 'Original',
+        inpaint: 'Scratch repair',
+        colorCorrect: 'Auto color',
+        colorize: 'Colorization',
+        upscale2: 'Upscale 2×',
+        upscale4: 'Upscale 4×',
+        face: 'Face enhancement',
+      },
+      cache: {
+        title: 'Local model cache',
+        note: 'Models are downloaded on demand, verified chunk by chunk and cached in browser Cache Storage.',
+        runtime: 'ONNX runtime',
+        cached: 'Cached',
+        notCached: 'Not cached',
+        clear: 'Clear model cache',
+        cleared: 'Local model cache cleared.',
+      },
+      preflight: {
+        title: 'Local models need to be downloaded',
+        description:
+          'These models are not cached yet. Downloads come from this site only; your photo is never uploaded. Review the size and continue:',
+        runtimeName: 'ONNX inference runtime',
+        total: 'Total to download: {{size}}',
+        cacheNote:
+          'After downloading you can work offline; clear the cache anytime in "Local model cache".',
+        cancel: 'Not now',
+        confirm: 'Download and continue',
+      },
+      progress: {
+        starting: 'Preparing…',
+        downloading: 'Downloading {{model}}… {{percent}}%',
+        initializing: 'Initializing {{model}}…',
+        processing: 'Processing ({{current}} / {{total}})…',
+        processingSingle: 'Processing…',
+        finalizing: 'Finishing…',
+      },
+      models: {
+        'swin2sr-realworld-x4': {
+          name: 'Swin2SR real-world 4× upscale',
+        },
+        'swin2sr-lightweight-x2': {
+          name: 'Swin2SR fast 2× upscale',
+        },
+        migan: {
+          name: 'MI-GAN fast inpainting',
+        },
+        lama: {
+          name: 'LaMa large-area inpainting',
+        },
+        yunet: {
+          name: 'YuNet face detection',
+        },
+        gfpgan: {
+          name: 'GFPGAN face enhancement',
+        },
+        'ddcolor-tiny': {
+          name: 'DDColor colorization',
+        },
+      },
+      errors: {
+        INVALID_FILE: 'Only JPEG, PNG and WebP images are supported',
+        FILE_TOO_LARGE: 'The file exceeds the 50 MB limit',
+        IMAGE_TOO_LARGE: 'Image dimensions are too large (over 80 MP or 16000 px per side)',
+        DECODE_FAILED: 'Could not decode this image; try another one or convert it first',
+        OUTPUT_TOO_LARGE: 'Output exceeds 16 megapixels; use a smaller photo or lower scale',
+        NO_MASK: 'Paint the area to repair first',
+        MODEL_UNAVAILABLE: 'Model chunks are missing; re-sync or rebuild the model assets',
+        MODEL_DOWNLOAD_FAILED:
+          'Model download or verification failed; check your network and retry',
+        ENGINE_INIT_FAILED:
+          'Inference engine failed to initialize; this browser/device may be unsupported',
+        INFERENCE_FAILED: 'Model inference failed; retry or change model/parameters',
+        OUT_OF_MEMORY: 'Out of memory; close other tabs and retry or use a smaller photo',
+        CANCELLED: 'Operation cancelled',
+        ENCODE_FAILED: 'Export encoding failed; try a smaller output size',
+        WORKER_UNAVAILABLE:
+          'Background worker unavailable; restoration models cannot run on this device',
+      },
+    },
     'ip-location': {
       refresh: 'Refresh',
       copyAll: 'Copy all',

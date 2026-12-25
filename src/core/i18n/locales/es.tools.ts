@@ -4,6 +4,190 @@ import type { ToolStringsResources } from '@/core/i18n/types';
 
 const esTools = {
   tools: {
+    'photo-restore': {
+      privacy:
+        'Todo el retoque se realiza localmente en este navegador; las fotos nunca se suben. Los modelos se descargan bajo demanda la primera vez que usas una función y luego quedan en la caché del navegador.',
+      aiNotice:
+        'La reparación de rasguños, la colorización y el realce de rostros son estimaciones de IA y pueden diferir del original; conserva la foto original y juzga tú mismo.',
+      limits:
+        'Una foto de hasta 50 MB; lado largo de trabajo máx. 2048 px y salida máx. 16 megapíxeles. La primera versión no incluye detección automática de rasguños, procesamiento por lotes ni vídeo.',
+      limitedDevice:
+        'Este dispositivo parece de gama baja, así que se ocultaron los módulos pesados de colorización y realce de rostros.',
+      dropHint: 'Arrastra una foto antigua aquí o haz clic para elegirla',
+      formats: 'JPEG / PNG / WebP; la orientación EXIF se aplica automáticamente',
+      downscaled:
+        'El original ({{originalWidth}}×{{originalHeight}}) es grande y se redujo al tamaño de trabajo {{width}}×{{height}}.',
+      changePhoto: 'Cambiar foto',
+      dims: '{{width}}×{{height}}',
+      cancel: 'Cancelar',
+      cancelled: 'Operación cancelada.',
+      toolbar: {
+        modeView: 'Ver / desplazar',
+        modeMask: 'Pintar máscara',
+        brushSize: 'Tamaño del pincel',
+        undoStroke: 'Deshacer trazo',
+        clearMask: 'Borrar máscara',
+        maskHint:
+          'Pinta sobre rasguños, manchas o pliegues. Conviene reparar una zona cada vez; solo se reemplaza el área pintada.',
+        zoomIn: 'Acercar',
+        zoomOut: 'Alejar',
+        zoomFit: 'Ajustar',
+        zoom100: '100%',
+        compare: 'Comparar',
+        split: 'Posición de división',
+        canvasLabel: 'Lienzo de restauración',
+        undo: 'Deshacer',
+        redo: 'Rehacer',
+      },
+      compare: {
+        original: 'Original',
+        result: 'Restaurada',
+      },
+      inpaint: {
+        title: 'Reparación de rasguños / pliegues',
+        description:
+          'Pinta la zona a reparar y un modelo local la rellena. MI-GAN para rasguños pequeños, LaMa para pliegues grandes.',
+        modelLabel: 'Modelo de reparación',
+        modelAuto: 'Automático (según el tamaño de la selección)',
+        modelMigan: 'MI-GAN · rápido (~28 MB)',
+        modelLama: 'LaMa · zonas grandes (~35 MB, más rápido con WebGPU)',
+        maskRequired: 'Cambia primero a «Pintar máscara» y pinta la zona a reparar.',
+        run: 'Reparar selección',
+      },
+      color: {
+        title: 'Corrección automática de color y amarilleo',
+        description:
+          'Estira los niveles por canal y neutraliza dominantes de color sin descargar modelos.',
+        strength: 'Intensidad de corrección',
+        run: 'Aplicar corrección automática',
+        noChange: 'Los colores ya están equilibrados; no se hizo ningún cambio.',
+      },
+      colorize: {
+        title: 'Colorización de fotos en blanco y negro',
+        description:
+          'Solo predice la crominancia Lab (a/b) y conserva la luminancia y el detalle originales: la crominancia 512×512 se recompone a resolución completa.',
+        notGrayscale:
+          'La foto parece estar a color; la colorización se omite por defecto. Marca la opción de abajo para continuar igualmente.',
+        force: 'Colorizar esta foto a color de todos modos',
+        strength: 'Intensidad de colorización',
+        run: 'Aplicar colorización',
+      },
+      upscale: {
+        title: 'Ampliación con superresolución',
+        description:
+          'Superresolución Swin2SR por bloques que conserva el canal alfa. Amplía antes del realce de rostros para detectar mejor las caras pequeñas.',
+        x2: '2× (modelo rápido, ~7 MB)',
+        x4: '4× (modelo realista, ~19 MB)',
+        output: 'Tamaño de salida: {{width}}×{{height}}',
+        tooLarge:
+          'La salida supera el límite de 16 MP; elige un factor menor o una foto más pequeña.',
+      },
+      face: {
+        title: 'Realce de rostros',
+        description:
+          'Detecta rostros, los alinea a FFHQ 512 y los restaura con GFPGAN; marca los que quieras realzar. Resultados estimados por IA.',
+        detect: 'Detectar rostros',
+        clearSelection: 'Quitar selección',
+        selectAll: 'Seleccionar todo',
+        notDetected: 'No se detectaron rostros utilizables.',
+        detected: 'Se detectaron {{count}} rostros; marca los que quieras realzar:',
+        strength: 'Parecido / intensidad de mezcla',
+        run: 'Realzar rostros seleccionados ({{count}})',
+        restored: 'Se realzaron {{count}} rostros.',
+        noneRestored:
+          'No se pudo realzar ninguno de los rostros seleccionados; prueba menor intensidad o una foto más nítida.',
+      },
+      export: {
+        title: 'Exportar',
+        note: 'Al exportar se recodifica mediante Canvas, lo que elimina EXIF y otros metadatos.',
+        png: 'Exportar PNG (sin pérdida)',
+        jpeg: 'Exportar JPEG (92%)',
+      },
+      history: {
+        title: 'Historial',
+        hint: 'Haz clic en una entrada para retroceder o avanzar; una nueva edición reemplaza las entradas posteriores (se guardan hasta 4 puntos de control).',
+        original: 'Original',
+        inpaint: 'Reparación',
+        colorCorrect: 'Corrección auto',
+        colorize: 'Colorización',
+        upscale2: 'Superresolución 2×',
+        upscale4: 'Superresolución 4×',
+        face: 'Rostros',
+      },
+      cache: {
+        title: 'Caché local de modelos',
+        note: 'Los modelos se descargan bajo demanda, se verifican fragmento a fragmento y se guardan en Cache Storage del navegador.',
+        runtime: 'Runtime ONNX',
+        cached: 'En caché',
+        notCached: 'Sin caché',
+        clear: 'Vaciar caché de modelos',
+        cleared: 'Caché local de modelos vaciada.',
+      },
+      preflight: {
+        title: 'Hay que descargar modelos locales',
+        description:
+          'Estos modelos aún no están en caché. Las descargas solo provienen de este sitio; tu foto nunca se sube. Revisa el tamaño y continúa:',
+        runtimeName: 'Runtime de inferencia ONNX',
+        total: 'Total a descargar: {{size}}',
+        cacheNote:
+          'Tras la descarga puedes trabajar sin conexión; vacía la caché cuando quieras en «Caché local de modelos».',
+        cancel: 'Ahora no',
+        confirm: 'Descargar y continuar',
+      },
+      progress: {
+        starting: 'Preparando…',
+        downloading: 'Descargando {{model}}… {{percent}}%',
+        initializing: 'Inicializando {{model}}…',
+        processing: 'Procesando ({{current}} / {{total}})…',
+        processingSingle: 'Procesando…',
+        finalizing: 'Finalizando…',
+      },
+      models: {
+        'swin2sr-realworld-x4': {
+          name: 'Swin2SR realista 4×',
+        },
+        'swin2sr-lightweight-x2': {
+          name: 'Swin2SR rápido 2×',
+        },
+        migan: {
+          name: 'MI-GAN reparación rápida',
+        },
+        lama: {
+          name: 'LaMa reparación de zonas grandes',
+        },
+        yunet: {
+          name: 'YuNet detección de rostros',
+        },
+        gfpgan: {
+          name: 'GFPGAN realce de rostros',
+        },
+        'ddcolor-tiny': {
+          name: 'DDColor colorización',
+        },
+      },
+      errors: {
+        INVALID_FILE: 'Solo se admiten imágenes JPEG, PNG y WebP',
+        FILE_TOO_LARGE: 'El archivo supera el límite de 50 MB',
+        IMAGE_TOO_LARGE:
+          'Dimensiones de imagen demasiado grandes (más de 80 MP o 16000 px por lado)',
+        DECODE_FAILED: 'No se pudo decodificar la imagen; prueba otra o conviértela antes',
+        OUTPUT_TOO_LARGE:
+          'La salida supera 16 megapíxeles; usa una foto más pequeña o un factor menor',
+        NO_MASK: 'Pinta primero la zona a reparar',
+        MODEL_UNAVAILABLE: 'Faltan fragmentos del modelo; resincroniza o reconstruye los recursos',
+        MODEL_DOWNLOAD_FAILED:
+          'Falló la descarga o verificación del modelo; revisa la red y reintenta',
+        ENGINE_INIT_FAILED:
+          'Falló la inicialización del motor de inferencia; quizá el navegador/dispositivo no sea compatible',
+        INFERENCE_FAILED: 'Falló la inferencia; reintenta o cambia de modelo/parámetros',
+        OUT_OF_MEMORY:
+          'Memoria insuficiente; cierra otras pestañas y reintenta o usa una foto más pequeña',
+        CANCELLED: 'Operación cancelada',
+        ENCODE_FAILED: 'Falló la codificación de exportación; reduce el tamaño de salida',
+        WORKER_UNAVAILABLE:
+          'Hilo en segundo plano no disponible; los modelos no pueden ejecutarse en este dispositivo',
+      },
+    },
     'image-ocr': {
       privacy:
         'El reconocimiento se realiza por completo en este navegador y las imágenes nunca se suben. En el primer uso se descargan un modelo y unos 24 MB de entorno de inferencia; después se reutiliza la caché del navegador.',

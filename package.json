@@ -18,9 +18,9 @@
     "node": ">=20"
   },
   "scripts": {
-    "predev": "tsx scripts/sync-ocr-assets.ts --optional",
+    "predev": "tsx scripts/sync-ort-runtime.ts --optional && tsx scripts/sync-ocr-assets.ts --optional && tsx scripts/sync-photo-restore-assets.ts --optional",
     "dev": "vite",
-    "prebuild": "tsx scripts/sync-ocr-assets.ts",
+    "prebuild": "tsx scripts/sync-ort-runtime.ts && tsx scripts/sync-ocr-assets.ts && tsx scripts/sync-photo-restore-assets.ts",
     "build": "tsc -b && vite build",
     "build:pages": "BASE_PATH=/syntools/ SITE_URL=https://synvek.github.io/syntools pnpm build",
     "build:cf": "PLUS_MODE=true VITE_ANALYTICS_ENDPOINT=/api/event pnpm build",
@@ -52,7 +52,9 @@
     "license:check:rust": "cd src-tauri && cargo deny check licenses",
     "notices": "node scripts/gen-third-party-notices.mjs",
     "pptx:render-ref": "node scripts/pptx-render-ref.mjs",
-    "ocr:sync": "tsx scripts/sync-ocr-assets.ts"
+    "ocr:sync": "tsx scripts/sync-ocr-assets.ts",
+    "photo-restore:sync": "tsx scripts/sync-photo-restore-assets.ts",
+    "ort:sync": "tsx scripts/sync-ort-runtime.ts"
   },
   "lint-staged": {
     "*.{ts,tsx}": [
@@ -139,7 +141,7 @@
     "marked": "^18.0.11",
     "mediabunny": "1.59.1",
     "mermaid": "^11.17.2",
-    "onnxruntime-web": "1.24.2",
+    "onnxruntime-web": "1.31.1",
     "pako": "^3.0.1",
     "pdfjs-dist": "^6.3.289",
     "pinyin-pro": "^3.29.3",

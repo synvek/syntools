@@ -24,7 +24,10 @@ const DIST = path.resolve(process.cwd(), 'dist');
 //     instead of the limit being raised again. Measured ~158KB, ~17KB of headroom.
 //   175KB → 195KB: in 2026-10 the entry measured 183KB as tools/features grew (React shell + app shell + i18n shell + CSS
 //     account for ~180KB and are hard to shrink further), so the limit was raised to 195KB, leaving ~12KB of headroom.
-const ENTRY_BUDGET = 195 * 1024;
+//   195KB → 196KB: in 2026-12 the photo-restore tool added its eagerly bundled tool metadata (zh + en toolsMeta and the
+//     registry entry, ~0.25KB gzip) on top of an entry that was already at the 195KB ceiling; the limit tracks tool
+//     metadata growth rather than cutting user-facing copy.
+const ENTRY_BUDGET = 196 * 1024;
 const CHUNK_BUDGET = 500 * 1024;
 // Univer / exceljs, used by the spreadsheet tool, are inherently heavy chunks:
 // a single bundle far exceeds the normal budget and cannot be split further, so they get their own

@@ -62,6 +62,19 @@ const SPECIAL_NOTES = [
     ],
   },
   {
+    title: 'Photo restoration ONNX models — Apache-2.0 / MIT',
+    body: [
+      'The photo restore tool ships seven ONNX models, redistributed unchanged and pinned by size + SHA-256 in src/tools/photo-restore/model-config.ts:',
+      '- Swin2SR real-world x4 (`Xenova/swin2SR-realworld-sr-x4-64-bsrgan-psnr`, Apache-2.0) and Swin2SR lightweight x2 (`Xenova/swin2SR-lightweight-x2-64`, Apache-2.0) for super-resolution.',
+      '- MI-GAN 512 (`imagingforgood/mi-gan-512-onnx`, MIT) and LaMa int4/int8 (`othytenk/lama-int4-int8`, Apache-2.0, derived from https://github.com/advimman/lama) for scratch/crease inpainting.',
+      '- YuNet (`opencv/face_detection_yunet`, MIT) for face detection and GFPGAN v1.4 w16 (`opiumuseless/gfpgan-v1.4-w16`, Apache-2.0, from https://github.com/TencentARC/GFPGAN) for face restoration.',
+      '- DDColor tiny (`toolsmonk/ddcolor-tiny`, Apache-2.0, from https://github.com/piddnad/DDColor) for black-and-white colorisation.',
+      'GFPGAN and DDColor were trained on FFHQ (CC BY-NC-SA 4.0) and Places2-derived data respectively; check upstream dataset terms before commercial use of model outputs.',
+      'CodeFormer is deliberately not shipped because its S-Lab License 1.0 restricts commercial use.',
+      'The ONNX Runtime Web WASM runtime (MIT) is shared by the OCR and photo restore tools; synced copies live under public/ort and public/photo-restore and are excluded from the npm rows above.',
+    ],
+  },
+  {
     title: 'Apache-2.0 components',
     body: [
       "Apache-2.0 requires keeping copyright and license notices and includes a patent grant (section 3). Keep each package's NOTICE file when distributing.",

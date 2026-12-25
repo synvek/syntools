@@ -150,6 +150,11 @@ const de = {
     },
   },
   toolsMeta: {
+    'photo-restore': {
+      name: 'Fotorestaurierung',
+      description:
+        'Alte Fotos lokal im Browser restaurieren: Kratzer, Farbstich, Kolorierung, Hochskalierung und Gesichter – ohne Upload',
+    },
     'image-ocr': {
       name: 'Bild-OCR (Stapel)',
       description:

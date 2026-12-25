@@ -36,7 +36,7 @@ SynTools 从开发者工具箱起步，但早已不再只面向开发者：
 
 - **开发者** — 编解码、格式化、正则、哈希、JWT、UUID、Cron …
 - **文档与创作** — Word / Excel / PowerPoint 编辑器、**PDF 编辑器**（改原文、加批注、整理页面、存可续编工程）、流程图、脑图、Markdown 编辑器、LaTeX 公式编辑器、在线涂鸦画板，以及完整 PDF 工具集
-- **设计与图像** — 带图层与 PSD 导出的照片编辑器，图片压缩 / 裁剪 / 水印、GIF 拆帧
+- **设计与图像** — 带图层与 PSD 导出的照片编辑器，图片压缩 / 裁剪 / 水印、GIF 拆帧、批量图片 OCR（PaddleOCR），以及老照片修复（划痕折痕修补、去黄校色、黑白上色、超分放大、人脸增强）
 - **日常使用** — 计算器、单位换算、BMI、二维码、倒计时、图表生成
 
 ---
@@ -48,6 +48,7 @@ SynTools 从开发者工具箱起步，但早已不再只面向开发者：
 - **最近使用与收藏**：保存在本机 `localStorage`
 - **亮色 / 暗色主题**：默认跟随系统，刷新无闪烁
 - **国际化就绪**：9 种语言 —— 简体中文 / English / 繁體中文 / 日本語 / Français / Deutsch / Italiano / Español / Português
+- **端侧 AI**：批量图片 OCR（PaddleOCR PP-OCRv6）与老照片修复（划痕/折痕修补、去黄校色、黑白上色、2×/4× 超分、人脸增强）基于 ONNX Runtime Web 在浏览器内运行；模型自托管、SHA-256 校验、按需下载并缓存到本机 —— 照片不会上传
 - **工具懒加载**：应用外壳保持轻量，各工具按需加载
 - **静态部署**：支持 GitHub Pages、Vercel、Cloudflare Pages 等任意静态托管
 - **桌面应用**：可选 Tauri 打包（macOS / Windows / Linux）
@@ -66,7 +67,7 @@ SynTools 从开发者工具箱起步，但早已不再只面向开发者：
 | 加密哈希   | 哈希、HMAC、JWT 解析、密码生成/强度检测、AES、RSA 加解密与签名、密钥格式转换（PEM/DER/JWK/OpenSSH）、PBKDF2、CRC-32/Adler-32/FNV                                                                                                                                 |
 | 时间日期   | 时间戳、日历、倒计时、秒表、Cron 解析/生成、时区转换                                                                                                                                                                                                             |
 | 生成器     | UUID、二维码、条形码（Code 39/128/EAN-13）、ID 生成（ULID/NanoID/Snowflake/ObjectId）、随机字符串/数字、占位图、CSS 渐变                                                                                                                                         |
-| 图片处理   | 压缩、裁剪、合并、水印、GIF 帧、SVG→PNG、Base64、ICO、九宫格切图、证件照、图片转 ASCII                                                                                                                                                                           |
+| 图片处理   | 压缩、裁剪、合并、水印、GIF 帧、SVG→PNG、Base64、ICO、九宫格切图、证件照、图片转 ASCII、**批量 OCR（PaddleOCR）**、**老照片修复（划痕修补、校色、上色、超分、人脸增强）**                                                                                        |
 | PDF 工具   | **编辑器（改原文、批注、形状、页面整理）**、合并、拆分、旋转、加密/解密、压缩、文本提取、水印、批注、图文互转、页码、签名                                                                                                                                        |
 | 网络       | IP 计算（VLSM）、CIDR、MAC、URL 解析、UA 解析/生成、HTTP 标头/请求、WebSocket 测试、随机端口                                                                                                                                                                     |
 | 文件       | ZIP 打包/解压、文件切分/合并、批量重命名                                                                                                                                                                                                                         |
@@ -147,22 +148,27 @@ pnpm dev
 
 ### 常用脚本
 
-| 命令                 | 说明                                          |
-| -------------------- | --------------------------------------------- |
-| `pnpm dev`           | 启动 Vite 开发服务器                          |
-| `pnpm build`         | 类型检查（`tsc -b`）+ 生产构建                |
-| `pnpm preview`       | 本地预览生产构建产物                          |
-| `pnpm test`          | 运行单元测试（Vitest）                        |
-| `pnpm test:watch`    | Vitest 监听模式                               |
-| `pnpm e2e`           | 运行 Playwright 端到端测试                    |
-| `pnpm lint`          | ESLint 检查（零警告策略）                     |
-| `pnpm lint:fix`      | ESLint 自动修复                               |
-| `pnpm format`        | Prettier 格式化写入                           |
-| `pnpm format:check`  | Prettier 检查                                 |
-| `pnpm typecheck`     | 仅 TypeScript 类型检查                        |
-| `pnpm size`          | 包体积预算检查                                |
-| `pnpm version:sync`  | 以 `package.json` 为准同步 Cargo / Tauri 版本 |
-| `pnpm version:check` | 校验各处版本是否一致（CI 守卫）               |
+| 命令                      | 说明                                                     |
+| ------------------------- | -------------------------------------------------------- |
+| `pnpm dev`                | 启动 Vite 开发服务器                                     |
+| `pnpm build`              | 类型检查（`tsc -b`）+ 生产构建                           |
+| `pnpm preview`            | 本地预览生产构建产物                                     |
+| `pnpm test`               | 运行单元测试（Vitest）                                   |
+| `pnpm test:watch`         | Vitest 监听模式                                          |
+| `pnpm e2e`                | 运行 Playwright 端到端测试                               |
+| `pnpm lint`               | ESLint 检查（零警告策略）                                |
+| `pnpm lint:fix`           | ESLint 自动修复                                          |
+| `pnpm format`             | Prettier 格式化写入                                      |
+| `pnpm format:check`       | Prettier 检查                                            |
+| `pnpm typecheck`          | 仅 TypeScript 类型检查                                   |
+| `pnpm size`               | 包体积预算检查                                           |
+| `pnpm version:sync`       | 以 `package.json` 为准同步 Cargo / Tauri 版本            |
+| `pnpm version:check`      | 校验各处版本是否一致（CI 守卫）                          |
+| `pnpm ort:sync`           | 同步 ONNX Runtime Web 加载器与分片 WASM 到 `public/ort/` |
+| `pnpm ocr:sync`           | 下载并校验 PaddleOCR 模型到 `public/ocr/`                |
+| `pnpm photo-restore:sync` | 下载、校验并分片照片修复模型到 `public/photo-restore/`   |
+
+`pnpm dev` 与 `pnpm build` 会自动执行这三个资产同步脚本（`predev` 为可选模式，`prebuild` 为严格模式）。下载源缓存在 `.cache/`；`public/ort`、`public/ocr` 与 `public/photo-restore` 为生成物且已加入 `.gitignore`，因此首次构建需要能访问 Hugging Face（照片修复模型可用 `PHOTO_RESTORE_SOURCE_BASE` 指定镜像；`--only=<model-id>` 只同步单个模型）。
 
 提交前钩子（Husky + lint-staged）会对暂存文件执行 `eslint --fix` 与 `prettier --write`。
 
@@ -181,13 +187,17 @@ syntools/
 ├── docker-compose.yml         # 自托管容器部署
 ├── docker/nginx.conf          # SPA 回退、安全响应头、缓存策略
 ├── .dockerignore              # 隔离宿主机构建产物
+├── public/
+│   ├── ocr/                   # 同步的 PaddleOCR 模型（生成物，已 gitignore）
+│   ├── ort/                   # 同步的 ONNX Runtime Web 加载器 + 分片 WASM（生成物）
+│   └── photo-restore/         # 同步的照片修复模型，16 MiB 分片（生成物）
 ├── e2e/                       # Playwright 端到端用例
-├── scripts/                   # 体积预算、预渲染（页面 / sitemap / llms.txt）、文案注入
+├── scripts/                   # 体积预算、预渲染（页面 / sitemap / llms.txt）、文案注入、模型同步
 ├── src-tauri/                 # 可选的 Tauri 桌面外壳
 └── src/
     ├── main.tsx
     ├── app/                   # 应用外壳：布局、首页、搜索、路由
-    ├── core/                  # 类型、注册表、通用 UI、hooks、PDF 辅助
+    ├── core/                  # 类型、注册表、通用 UI、hooks、PDF 辅助、ONNX 运行时/模型加载（core/ml）
     ├── stores/                # 主题与语言、最近使用、收藏
     └── tools/                 # 每个工具一个目录
         ├── _template/         # 可复制的起步模板
@@ -195,6 +205,7 @@ syntools/
             ├── index.ts       # ToolMeta
             ├── *Tool.tsx      # 懒加载 UI
             ├── core.ts        # 纯函数逻辑（ToolResult）
+            ├── worker.ts      # 可选：端侧 ML 的模块 Worker
             ├── draft.ts       # 可选：localStorage 草稿（编辑器类）
             └── core.test.ts
 ```
@@ -225,6 +236,7 @@ syntools/
 ## 隐私与安全
 
 - 客户端工具仅在浏览器内处理输入 —— 文本、办公文档、PDF 与图像皆然，不得将用户内容发送到远端。
+- 端侧 AI 工具（OCR 与照片修复）不会上传用户图片：ONNX 模型与运行时全部自托管在 `/ocr/`、`/ort/` 与 `/photo-restore/` 下，仅在首次使用时下载、经 SHA-256 校验后缓存在 Cache Storage。模型下载是它们唯一的网络请求。
 - 收藏、最近使用与主题偏好保存在 `localStorage`（`syntools:*` 键），编辑器草稿同样只存本机。
 - 生产环境安全响应头（CSP、COOP、Referrer-Policy 等）配置于 `vercel.json`。
 - 服务端工具会在数据离开浏览器前明确标注：`ToolMeta.mode = 'server'` 会让页面带上「需服务端」徽章、把 SEO 描述换成明确写出同源接口的那一句，并要求工具必须挂在 `PLUS_MODE` 之后（见下文「服务端工具（PLUS 模式）」）。目前只有「IP 归属地」，它不发送任何文件内容，只请求访客自己的归属地。
@@ -235,12 +247,12 @@ syntools/
 
 | 指标                     | 预算                                                |
 | ------------------------ | --------------------------------------------------- |
-| 首屏入口资源（gzip）     | ≤ 195 KB（仅外壳 + 工具元数据，各工具文案按需加载） |
+| 首屏入口资源（gzip）     | ≤ 196 KB（仅外壳 + 工具元数据，各工具文案按需加载） |
 | 单个懒加载 chunk（gzip） | ≤ 500 KB（Univer / exceljs 等重依赖 ≤ 2 MB）        |
 
 由 `pnpm size`（`scripts/check-bundle-size.mjs`）强制校验。工具必须通过 `component: () => import(...)` 懒加载，避免进入首屏包；重量级第三方依赖应落在工具自己的异步 chunk 里（例如照片编辑器只在导出 PSD 时才载入 `ag-psd`）。图标优先使用内置 `Icon` 组件，勿引入大型图标库。
 
-**语言资源分两段加载。** 每种语言拆成外壳（`locales/<lang>.ts`：导航、首页、搜索 + `toolsMeta.*`）与工具文案包（`locales/<lang>.tools.ts`：`tools.*` 命名空间，占语言包约 82%）。`zh`/`en` 外壳随首屏发出，其余语言的 `tools.*` 在进入工具页时与工具自身的 chunk 并行拉取。因此首页与无工具的页面不必为 152 个工具的 UI 文案买单，而工具页首帧仍然是完整译文。
+**语言资源分两段加载。** 每种语言拆成外壳（`locales/<lang>.ts`：导航、首页、搜索 + `toolsMeta.*`）与工具文案包（`locales/<lang>.tools.ts`：`tools.*` 命名空间，占语言包约 82%）。`zh`/`en` 外壳随首屏发出，其余语言的 `tools.*` 在进入工具页时与工具自身的 chunk 并行拉取。因此首页与无工具的页面不必为 156 个工具的 UI 文案买单，而工具页首帧仍然是完整译文。
 
 ### 媒体引擎（WebCodecs + Mediabunny）
 
@@ -249,6 +261,40 @@ syntools/
 **为什么不再有 ffmpeg.wasm。** 公开发布的 `@ffmpeg/core-mt` 是 GPL 构建（`--enable-gpl --enable-libx264 --enable-libx265`），随包分发就等于给每一个商业构建套上 GPL 的源码开放义务。因此它被移除，而不是留作兜底。代价说清楚：少数老旧编码与容器不再支持，这类文件会明确报错，而不是静默降级。输出格式完全取决于浏览器提供的编码器 —— Chrome 只带 AAC 与 Opus，因此 MP3、FLAC 两个目标会在下拉框里标为不可用，而不是让用户点完才失败。详见 `plan/license-audit.md`。
 
 由于不再需要 `SharedArrayBuffer`，站点**不再做跨域隔离** —— `vercel.json`、`public/_headers` 与 Vite dev/preview 里的 `COOP`/`COEP` 已删除。CSP 仍保留 `'wasm-unsafe-eval'`（站内 wasm 模块，如代码高亮）以及 `worker-src`、`img-src`、`media-src`、`connect-src` 的 `blob:`/`data:`（画布与 object URL 预览）。所有资源仍保持同源。
+
+---
+
+## 端侧 AI（OCR 与照片修复）
+
+两个 AI 工具都通过 **ONNX Runtime Web 1.31.1**（支持 WebGPU 的 `jsep` 构建，可回退 WASM）在独立的模块 Worker 内运行 ONNX 模型，界面保持流畅，图片不离开浏览器。运行时与模型文件自托管并在构建期生成：
+
+- `public/ort/1.31.1/` —— ORT 的 `.mjs` 加载器以及 29.5 MB 的 WASM 二进制，切成两个 16 MiB 分片（Cloudflare Pages 拒绝超过 25 MiB 的单文件），经 SHA-256 校验并缓存于 `syntools-ort-runtime-v1.31.1`。
+- `public/ocr/v1/models/` —— PaddleOCR PP-OCRv6 检测、识别与字典文件，提供 `tiny`（约 6 MB）与 `small`（约 31 MB）两档，缓存于 `syntools-ocr-assets-v1`。
+- `public/photo-restore/v1/models/` —— 7 个 ONNX 模型（合计约 358 MiB，16 MiB 分片），按分片缓存于 `syntools-photo-restore-assets-v1`。
+
+分片只在功能需要对应模型（或共享运行时）时才下载；照片修复会在首次下载前弹出预检弹窗列出缺失模型与体积，OCR 则在进度区域显示下载进度。运行时不会向 Hugging Face 或 CDN 发起任何请求。
+
+### 图片 OCR（批量）— `/tools/image-ocr`
+
+拖入或粘贴最多 20 张图片（PNG / JPEG / WebP / BMP / AVIF，单张 ≤ 20 MB）。长边超过 4096 px 的图片会先缩小再识别，界面会提示缩小后的尺寸。可选快速的 **v6 tiny**（约 6 MB）或高精度的 **v6 small**（约 31 MB，完整字典）模型；每张图片的结果可继续编辑、复制，并可下载合并文本或单张 TXT。识别在 Web Worker 中运行，Worker 不可用时回退到页面主线程。
+
+### 照片修复 — `/tools/photo-restore`
+
+每次处理一张照片（JPEG / PNG / WebP，≤ 50 MB；导入时自动应用 EXIF 方向；工作长边上限 2048 px；输出上限 16 百万像素）。模型按需下载，首次下载前会显示预检弹窗：
+
+| 模块            | 模型 / 方案                                                  | 首次下载        | 说明                                                                          |
+| --------------- | ------------------------------------------------------------ | --------------- | ----------------------------------------------------------------------------- |
+| 超分            | Swin2SR lightweight 2× / real-world 4×                       | 6.8 MB / 18 MB  | 192 px 分块 + 16 px 重叠，控制峰值内存                                        |
+| 划痕 / 折痕修补 | MI-GAN（小区域）/ LaMa（大区域，优先 WebGPU，失败回退 WASM） | 28 MB / 35 MB   | 先用画笔涂抹蒙版（6–96 px，可撤销单笔或清除）再修补；自动模式按选区大小选模型 |
+| 自动校色去黄    | 纯 TypeScript 色阶拉伸 + 色偏中和                            | 无              | 即时完成，无需下载                                                            |
+| 黑白上色        | DDColor tiny（只预测 Lab 色度，保留原亮度与细节）            | 108 MB          | 接近灰度的照片才默认启用；彩色照片可勾选强制运行；低配设备隐藏                |
+| 人脸增强        | YuNet 检测 + GFPGAN v1.4 w16（优先 WebGPU）                  | 227 KB + 162 MB | 检测人脸后可逐脸勾选并调整融合强度；低配设备隐藏                              |
+
+画布支持缩放/平移、100% 检查、分屏对比与蒙版涂抹模式；历史记录保留原图外加最多 4 个检查点，支持撤销/重做。导出经 Canvas 重新编码为无损 PNG 或 JPEG（92%），会剥离 EXIF 等元数据。缓存面板会显示各模型是否已缓存，并可清空照片修复与运行时缓存。
+
+**首版已知限制**：一次只处理一张照片，不含自动划痕检测、批量处理与视频；划痕修补、上色与人脸增强属于 AI 推测补全，结果可能与原貌不同，请保留原图自行判断。GFPGAN（FFHQ）与 DDColor（Places2 衍生数据）权重涉及训练集条款，商业使用模型输出前请自行核对；CodeFormer 因 S-Lab 非商用许可而刻意未内置。详见 `THIRD-PARTY-NOTICES.md`。
+
+默认 E2E 会用真实模型覆盖 Swin2SR、MI-GAN、取消、损坏分片重试与 YuNet；`PHOTO_RESTORE_HEAVY=1 pnpm e2e e2e/photo-restore.spec.ts` 还会运行真实的 GFPGAN、DDColor 与 LaMa 检查。
 
 ---
 
@@ -261,7 +307,7 @@ syntools/
 | `/`、`/tools/<id>/`、`/pricing/` …          | 英文     | `en`          |
 | `/zh/`、`/zh/tools/<id>/`、`/zh/pricing/` … | 简体中文 | `zh-CN`       |
 
-**为什么必须这么做。** 整站原先只有一条 URL 前缀，`<html lang>`、`title` 与 `description` 全部写死成简体中文 —— 于是 Bing / Google 抓到的唯一结论是「这是一个中文站」，9 种界面语言对搜索引擎等于不存在。给 9 种语言各建 159 条路径（1400 多个页面）换不来同等收益，因此只给两个主要语言建路径，其余 7 种继续靠客户端切换。
+**为什么必须这么做。** 整站原先只有一条 URL 前缀，`<html lang>`、`title` 与 `description` 全部写死成简体中文 —— 于是 Bing / Google 抓到的唯一结论是「这是一个中文站」，9 种界面语言对搜索引擎等于不存在。给 9 种语言各建 162 条路径（1400 多个页面）换不来同等收益，因此只给两个主要语言建路径，其余 7 种继续靠客户端切换。
 
 - 预渲染（`scripts/prerender.ts`）把两棵树都写入 `dist/`，每条页面带自己的 `title` / `description` / `og:locale` / JSON-LD `inLanguage`
 - 每条页面有 `hreflang` 三向互指（`en` / `zh-CN` / `x-default`），`sitemap.xml` 里每条 URL 也带 `xhtml:link` alternates
@@ -277,11 +323,13 @@ syntools/
 
 ## 部署
 
-构建产物为 `dist/` 下的静态 SPA。`pnpm build` 还会把首页、全部工具页与静态页按 **en / zh 两种语言**预渲染为静态 HTML（共 318 个页面，`scripts/prerender.ts`），并生成带 `hreflang` alternates 的 `sitemap.xml`、`llms.txt`、`robots.txt` 与 `404.html`，让搜索引擎首次抓取即拿到真实内容。
+构建产物为 `dist/` 下的静态 SPA。`pnpm build` 还会把首页、全部工具页与静态页按 **en / zh 两种语言**预渲染为静态 HTML（共 324 个页面，`scripts/prerender.ts`），并生成带 `hreflang` alternates 的 `sitemap.xml`、`llms.txt`、`robots.txt` 与 `404.html`，让搜索引擎首次抓取即拿到真实内容。
+
+**模型资产** —— OCR 模型、ONNX Runtime Web 文件与照片修复模型会在构建前同步进 `public/`，因此 `dist/` 在 JS 之外还包含约 420 MB 的静态资产。首屏不会加载它们；浏览器只在某个功能需要时按分片拉取并缓存到 Cache Storage。每个文件都切在 16 MiB 以下（静态托管单文件上限为 25 MiB）。自托管与 Docker 构建同源提供这些文件，AI 工具运行时无需任何外部请求。
 
 **Vercel** — `vercel.json` 已配置 `buildCommand`、`outputDirectory`、SPA 重写与安全响应头（`BASE_PATH` 默认为 `/`）。
 
-**Cloudflare Pages** — 用 `pnpm build:cf` 构建：除了构建期注入埋点端点，还会设置 `PLUS_MODE=true`，注册依赖服务端的工具（目前是「IP 归属地」，由 `functions/api/ip-info.ts` 提供），并把 `functions/` 一起部署。普通构建、GitHub Pages 与桌面版保持纯前端，不带这个工具也不带接口。移除 ffmpeg 核心后，产物里已没有任何文件接近 Pages 单文件 25 MiB 的上限。
+**Cloudflare Pages** — 用 `pnpm build:cf` 构建：除了构建期注入埋点端点，还会设置 `PLUS_MODE=true`，注册依赖服务端的工具（目前是「IP 归属地」，由 `functions/api/ip-info.ts` 提供），并把 `functions/` 一起部署。普通构建、GitHub Pages 与桌面版保持纯前端，不带这个工具也不带接口。同步的 OCR、运行时与照片修复资产都切成 16 MiB 分片，没有任何文件接近 Pages 单文件 25 MiB 的上限；构建机需要能访问 Hugging Face 来获取这些资产（照片修复模型可用 `PHOTO_RESTORE_SOURCE_BASE` 指定镜像）。
 
 **其他托管** — 托管 `dist/`，将未知路径重写到 `index.html`，并对带 hash 的 `/assets/*` 做长缓存。若部署到 GitHub 项目站子路径，可用 `pnpm build:pages`（设置 `BASE_PATH=/syntools/`）。
 
@@ -310,7 +358,7 @@ SEO / GEO 与其它页面一样自动生成：`/tools/ip-location/` 与 `/zh/too
 
 ### Docker（自托管）
 
-`Dockerfile` 采用两阶段构建：`node:22-alpine` 通过 Corepack 锁定的 pnpm 安装依赖并执行 `pnpm build`，随后把静态产物 `dist/` 复制进 `nginx:alpine`。最终镜像不含 Node.js 与源码。`docker/nginx.conf` 直接托管 318 个预渲染页面，施加与 `vercel.json` 一致的 CSP 与安全响应头，并把未知路径回退到 `index.html` 交给前端路由。
+`Dockerfile` 采用两阶段构建：`node:22-alpine` 通过 Corepack 锁定的 pnpm 安装依赖并执行 `pnpm build`，随后把静态产物 `dist/` 复制进 `nginx:alpine`。最终镜像不含 Node.js 与源码。`docker/nginx.conf` 直接托管 324 个预渲染页面，施加与 `vercel.json` 一致的 CSP 与安全响应头，并把未知路径回退到 `index.html` 交给前端路由。由于模型资产在构建时会同步进 `public/`，镜像构建需要能访问 Hugging Face（照片修复模型可在构建环境设置 `PHOTO_RESTORE_SOURCE_BASE`），最终镜像也会随模型体积增大；构建完成后 OCR 与照片修复功能无需任何外发请求即可使用。
 
 ```bash
 docker compose up -d --build
@@ -340,6 +388,8 @@ docker run -d --name syntools -p 8080:80 syntools:local
 pnpm tauri:dev     # 开发：Vite + 桌面窗口热更新
 pnpm tauri:build   # 产物在 src-tauri/target/release/bundle/
 ```
+
+桌面外壳会打包 `dist/`（包含同步好的 OCR、运行时与照片修复资产），因此安装后的桌面应用可以完全离线使用 OCR 与照片修复；安装包体积也会相应增加模型大小。
 
 CI 会在 **Linux / Windows / macOS** × **x64 / arm64**（共 6 个 runner）上执行 `pnpm tauri:build`，并上传各平台安装包产物。
 

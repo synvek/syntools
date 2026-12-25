@@ -152,6 +152,11 @@ const it = {
     back: 'Indietro alla home page',
   },
   toolsMeta: {
+    'photo-restore': {
+      name: 'Restauro foto',
+      description:
+        'Ripristina vecchie foto localmente nel browser: graffi, dominanti di colore, colorazione, super-risoluzione e volti, senza caricamenti',
+    },
     'image-ocr': {
       name: 'OCR di immagini (lotti)',
       description:

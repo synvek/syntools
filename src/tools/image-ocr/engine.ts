@@ -1,36 +1,23 @@
 import * as ort from 'onnxruntime-web';
 import type { PaddleOcrService as PaddleOcrServiceInstance } from 'ppu-paddle-ocr/web';
+import { configureOrtRuntime, ensureOrtRuntime, assetUrl } from '@/core/ml/ort-runtime';
+import { ModelAssetError } from '@/core/ml/model-assets';
 import {
   classifyOcrFailure,
   fitImageWithin,
   OcrError,
   OCR_MAX_IMAGE_SIDE,
+  type OcrErrorCode,
   type OcrImageInfo,
 } from './core';
-import {
-  OCR_ASSET_ROOT,
-  OCR_ASSET_VERSION,
-  OCR_MODEL_SPECS,
-  OCR_RUNTIME_VERSION,
-  type OcrModelTier,
-} from './model-config';
+import { OCR_ASSET_VERSION, OCR_MODEL_SPECS, type OcrModelTier } from './model-config';
 import type { OcrProgress, OcrRecognitionResult } from './protocol';
 
 const CACHE_NAME = `syntools-ocr-assets-v${OCR_ASSET_VERSION}`;
-const RUNTIME_DIR = `${OCR_ASSET_ROOT}/ort/${OCR_RUNTIME_VERSION}/`;
-
-function assetUrl(path: string): string {
-  const root = import.meta.env.BASE_URL || '/';
-  const joined = `${root.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
-  return new URL(joined, globalThis.location.origin).href;
-}
 
 // Must run before `ppu-paddle-ocr/web` is evaluated: its platform module otherwise
 // installs a jsDelivr wasmPaths default at import time.
-ort.env.wasm.wasmPaths = assetUrl(RUNTIME_DIR);
-ort.env.wasm.numThreads = 1;
-ort.env.wasm.proxy = false;
-ort.env.logLevel = 'error';
+configureOrtRuntime(ort.env);
 
 async function openAssetCache(): Promise<Cache | null> {
   try {
@@ -246,6 +233,21 @@ export class OcrEngine {
     let service: PaddleOcrServiceInstance;
     try {
       const assets = await loadModelAssets(tier, onProgress);
+      if (this.disposed) throw new OcrError('CANCELLED');
+      try {
+        await ensureOrtRuntime(ort.env);
+      } catch (error) {
+        if (error instanceof ModelAssetError) {
+          const code: OcrErrorCode =
+            error.code === 'UNAVAILABLE'
+              ? 'MODEL_UNAVAILABLE'
+              : error.code === 'CANCELLED'
+                ? 'CANCELLED'
+                : 'MODEL_DOWNLOAD_FAILED';
+          throw new OcrError(code);
+        }
+        throw error;
+      }
       if (this.disposed) throw new OcrError('CANCELLED');
       onProgress({ stage: 'initializing' });
       // Dynamic import happens after the onnxruntime-web configuration above.

@@ -151,6 +151,11 @@ const fr = {
     },
   },
   toolsMeta: {
+    'photo-restore': {
+      name: 'Restauration de photos',
+      description:
+        'Restaurez de vieilles photos localement dans votre navigateur : rayures, dominantes de couleur, colorisation, super-résolution et visages, sans envoi',
+    },
     'image-ocr': {
       name: 'OCR d’images (lot)',
       description:

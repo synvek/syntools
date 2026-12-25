@@ -146,6 +146,11 @@ export default {
     back: '返回首页',
   },
   toolsMeta: {
+    'photo-restore': {
+      name: '照片修复',
+      description:
+        '浏览器本地修复老照片：划痕折痕修补、去黄校色、黑白上色、超分放大与人脸增强，不上传照片',
+    },
     'ip-location': {
       name: 'IP 归属地',
       description: '查看当前访客的 IP、国家/省份/城市与运营商（联通 / 电信 / 移动）',

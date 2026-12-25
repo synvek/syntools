@@ -18,6 +18,12 @@
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 
-# OCR 模型与运行时：目录带版本号，文件内容不会再变
+# OCR / 照片修复模型与 ONNX 运行时：目录带版本号，文件内容不会再变
 /ocr/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/photo-restore/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/ort/*
   Cache-Control: public, max-age=31536000, immutable

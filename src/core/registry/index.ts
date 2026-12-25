@@ -38,6 +38,7 @@ import { radixConverterTool } from '@/tools/radix-converter';
 import { markdownPreviewTool } from '@/tools/markdown-preview';
 import { imageCompressTool } from '@/tools/image-compress';
 import { imageOcrTool } from '@/tools/image-ocr';
+import { photoRestoreTool } from '@/tools/photo-restore';
 import { htmlFormatTool } from '@/tools/html-format';
 import { jsFormatTool } from '@/tools/js-format';
 import { cssFormatTool } from '@/tools/css-format';
@@ -218,6 +219,7 @@ export const tools: ToolMeta[] = [
   imageAdjustTool,
   imageCropTool,
   imageOcrTool,
+  photoRestoreTool,
   gifFramesTool,
   placeholderImageTool,
   svgToPngTool,

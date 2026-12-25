@@ -4,6 +4,175 @@ import type { ToolStringsResources } from '@/core/i18n/types';
 
 const zhTWTools = {
   tools: {
+    'photo-restore': {
+      privacy:
+        '所有修復都在目前瀏覽器本地完成，照片不會上傳。只有使用對應功能時才按需下載所需模型，下載後由瀏覽器快取重複使用。',
+      aiNotice:
+        '刮痕修補、黑白上色與人臉增強屬於 AI 推測補全，結果可能與原貌不同，請保留原圖並自行判斷。',
+      limits:
+        '單張上限 50 MB；工作長邊最多 2048 px，輸出最多 1600 萬像素。首版不做自動刮痕偵測、批次與影片。',
+      limitedDevice: '目前裝置效能較低，已隱藏黑白上色與人臉增強等重模型功能。',
+      dropHint: '拖入一張老照片，或點擊選擇圖片',
+      formats: '支援 JPEG / PNG / WebP，依 EXIF 方向自動擺正',
+      downscaled:
+        '原圖 {{originalWidth}}×{{originalHeight}} 較大，已縮到工作尺寸 {{width}}×{{height}} 後處理。',
+      changePhoto: '更換圖片',
+      dims: '{{width}}×{{height}}',
+      cancel: '取消',
+      cancelled: '操作已取消。',
+      toolbar: {
+        modeView: '檢視 / 平移',
+        modeMask: '塗抹遮罩',
+        brushSize: '筆刷大小',
+        undoStroke: '復原筆畫',
+        clearMask: '清除遮罩',
+        maskHint: '在畫布上塗抹刮痕、污漬或折痕；一次修補一處效果最好，結果只寫回塗抹區域。',
+        zoomIn: '放大',
+        zoomOut: '縮小',
+        zoomFit: '符合畫布',
+        zoom100: '100%',
+        compare: '原圖對比',
+        split: '分屏位置',
+        canvasLabel: '照片修復畫布',
+        undo: '復原上一步',
+        redo: '重做',
+      },
+      compare: {
+        original: '原圖',
+        result: '修復後',
+      },
+      inpaint: {
+        title: '刮痕 / 折痕修補',
+        description: '塗抹需要修補的區域，由本地模型補全。細小刮痕用 MI-GAN，大折痕用 LaMa。',
+        modelLabel: '修補模型',
+        modelAuto: '自動（依選取範圍大小）',
+        modelMigan: 'MI-GAN · 快速（約 28 MB）',
+        modelLama: 'LaMa · 大範圍（約 35 MB，WebGPU 更快）',
+        maskRequired: '先切換到「塗抹遮罩」，在照片上畫出要修補的區域。',
+        run: '修補選取範圍',
+      },
+      color: {
+        title: '自動校色去黃',
+        description: '依通道拉伸色階並中和偏色，不需要下載模型。',
+        strength: '校色強度',
+        run: '套用自動校色',
+        noChange: '畫面色彩已經均衡，未做改動。',
+      },
+      colorize: {
+        title: '黑白上色',
+        description:
+          '只預測 Lab 色度（a/b），保留原圖亮度與細節，產生 512×512 色度後再合成回原解析度。',
+        notGrayscale: '偵測到圖片偏彩色；預設跳過上色，可勾選下方選項強制繼續。',
+        force: '仍然對這張彩色照片上色',
+        strength: '上色強度',
+        run: '套用上色',
+      },
+      upscale: {
+        title: '超解析度放大',
+        description:
+          'Swin2SR 分塊超解析，保留透明通道。建議先超解析再做人臉增強，小臉更容易被偵測。',
+        x2: '2×（快速模型，約 7 MB）',
+        x4: '4×（寫實模型，約 19 MB）',
+        output: '輸出尺寸：{{width}}×{{height}}',
+        tooLarge: '輸出超過 1600 萬像素上限，請改用較低倍率或換較小圖片。',
+      },
+      face: {
+        title: '人臉增強',
+        description:
+          '先偵測人臉，再依 FFHQ 512 對齊後用 GFPGAN 逐臉修復；可逐個勾選要增強的臉。屬於 AI 推測補全。',
+        detect: '偵測人臉',
+        clearSelection: '取消全選',
+        selectAll: '全選',
+        notDetected: '未偵測到可用人臉。',
+        detected: '偵測到 {{count}} 張人臉，勾選需要增強的人臉：',
+        strength: '保留原貌 / 混合強度',
+        run: '增強選取人臉（{{count}}）',
+        restored: '已增強 {{count}} 張人臉。',
+        noneRestored: '未能增強選取的人臉，可嘗試降低強度或換更清晰的照片。',
+      },
+      export: {
+        title: '匯出結果',
+        note: '匯出時由 Canvas 重新編碼，自動去除 EXIF 等中繼資料。',
+        png: '匯出 PNG（無損）',
+        jpeg: '匯出 JPEG（92%）',
+      },
+      history: {
+        title: '歷史紀錄',
+        hint: '點擊紀錄可回退或前進到該步驟；進行新操作會覆蓋其後的紀錄（最多保留 4 個編輯檢查點）。',
+        original: '原圖',
+        inpaint: '刮痕修補',
+        colorCorrect: '自動校色',
+        colorize: '黑白上色',
+        upscale2: '超解析 2×',
+        upscale4: '超解析 4×',
+        face: '人臉增強',
+      },
+      cache: {
+        title: '本地模型快取',
+        note: '模型按需下載，分片校驗後快取在瀏覽器 Cache Storage 中。',
+        runtime: 'ONNX 推論執行環境',
+        cached: '已快取',
+        notCached: '未快取',
+        clear: '清理模型快取',
+        cleared: '已清理本地模型快取。',
+      },
+      preflight: {
+        title: '需要下載本地模型',
+        description: '以下模型尚未快取；下載只從本站載入，不會上傳照片。請確認體積後繼續：',
+        runtimeName: 'ONNX 推論執行環境',
+        total: '本次共需下載約 {{size}}',
+        cacheNote: '下載後可離線使用，並可在「本地模型快取」中隨時清理。',
+        cancel: '暫不下載',
+        confirm: '下載並繼續',
+      },
+      progress: {
+        starting: '正在準備…',
+        downloading: '正在下載 {{model}}… {{percent}}%',
+        initializing: '正在初始化 {{model}}…',
+        processing: '正在處理（{{current}} / {{total}}）…',
+        processingSingle: '正在處理…',
+        finalizing: '正在收尾…',
+      },
+      models: {
+        'swin2sr-realworld-x4': {
+          name: 'Swin2SR 寫實 4× 超解析',
+        },
+        'swin2sr-lightweight-x2': {
+          name: 'Swin2SR 快速 2× 超解析',
+        },
+        migan: {
+          name: 'MI-GAN 快速修補',
+        },
+        lama: {
+          name: 'LaMa 大範圍修補',
+        },
+        yunet: {
+          name: 'YuNet 人臉偵測',
+        },
+        gfpgan: {
+          name: 'GFPGAN 人臉增強',
+        },
+        'ddcolor-tiny': {
+          name: 'DDColor 黑白上色',
+        },
+      },
+      errors: {
+        INVALID_FILE: '僅支援 JPEG、PNG、WebP 圖片',
+        FILE_TOO_LARGE: '檔案超過 50 MB 上限',
+        IMAGE_TOO_LARGE: '圖片尺寸過大（超過 8000 萬像素或 16000 px 邊長）',
+        DECODE_FAILED: '無法解碼這張圖片，請換一張或先轉換格式',
+        OUTPUT_TOO_LARGE: '輸出尺寸超過 1600 萬像素上限，請先用較小圖片或降低放大倍率',
+        NO_MASK: '請先塗抹需要修補的區域',
+        MODEL_UNAVAILABLE: '模型分片資源不存在，請重新同步或建置模型資源',
+        MODEL_DOWNLOAD_FAILED: '模型下載或校驗失敗，請檢查網路後重試',
+        ENGINE_INIT_FAILED: '推論引擎初始化失敗，目前裝置或瀏覽器可能不支援',
+        INFERENCE_FAILED: '模型推論失敗，請重試或更換模型/參數',
+        OUT_OF_MEMORY: '記憶體不足，無法繼續處理；請關閉其他分頁後重試或換較小圖片',
+        CANCELLED: '操作已取消',
+        ENCODE_FAILED: '匯出編碼失敗，請降低輸出尺寸後重試',
+        WORKER_UNAVAILABLE: '背景執行緒不可用，無法在目前裝置執行修復模型',
+      },
+    },
     'image-ocr': {
       privacy:
         '所有辨識都在目前瀏覽器內完成，圖片不會上傳。首次使用需要下載模型和約 24 MB 的推論執行環境，之後由瀏覽器快取重複使用。',

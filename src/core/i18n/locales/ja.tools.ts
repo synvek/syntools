@@ -4,6 +4,191 @@ import type { ToolStringsResources } from '@/core/i18n/types';
 
 const jaTools = {
   tools: {
+    'photo-restore': {
+      privacy:
+        '修復処理はすべて現在のブラウザ内で完結し、写真はアップロードされません。各機能を初めて使うときだけ必要なモデルをダウンロードし、ブラウザにキャッシュします。',
+      aiNotice:
+        '傷の補修・カラー化・顔の強調は AI による推定補完であり、元の姿と異なる場合があります。元の写真を残して自分で判断してください。',
+      limits:
+        '1 枚 50 MB まで。作業用の長辺は最大 2048 px、出力は最大 1600 万画素です。初版では自動傷検出・一括処理・動画には対応しません。',
+      limitedDevice:
+        'この端末は性能が低いため、カラー化や顔の強調などの重いモデル機能を非表示にしています。',
+      dropHint: '古い写真をドロップ、またはクリックして選択',
+      formats: 'JPEG / PNG / WebP に対応。EXIF の向きを自動で反映します',
+      downscaled:
+        '元画像（{{originalWidth}}×{{originalHeight}}）が大きいため、作業サイズ {{width}}×{{height}} に縮小して処理します。',
+      changePhoto: '画像を変更',
+      dims: '{{width}}×{{height}}',
+      cancel: 'キャンセル',
+      cancelled: '処理をキャンセルしました。',
+      toolbar: {
+        modeView: '表示 / 移動',
+        modeMask: 'マスクを塗る',
+        brushSize: 'ブラシサイズ',
+        undoStroke: 'ストロークを戻す',
+        clearMask: 'マスクを消す',
+        maskHint:
+          'キャンバス上で傷・汚れ・折り目を塗ってください。1 か所ずつ直すと最も自然で、塗った範囲だけが置き換わります。',
+        zoomIn: '拡大',
+        zoomOut: '縮小',
+        zoomFit: '画面に合わせる',
+        zoom100: '100%',
+        compare: '元画像と比較',
+        split: '分割位置',
+        canvasLabel: '写真修復キャンバス',
+        undo: '元に戻す',
+        redo: 'やり直す',
+      },
+      compare: {
+        original: '元画像',
+        result: '修復後',
+      },
+      inpaint: {
+        title: '傷・折り目補修',
+        description:
+          '補修したい範囲を塗るとローカルモデルが埋めます。小さな傷は MI-GAN、大きな折り目は LaMa が向いています。',
+        modelLabel: '補修モデル',
+        modelAuto: '自動（選択範囲の大きさで判定）',
+        modelMigan: 'MI-GAN · 高速（約 28 MB）',
+        modelLama: 'LaMa · 広範囲（約 35 MB、WebGPU で高速）',
+        maskRequired: '「マスクを塗る」に切り替え、写真上で補修したい範囲を描いてください。',
+        run: '選択範囲を補修',
+      },
+      color: {
+        title: '自動色補正・黄ばみ除去',
+        description:
+          'チャンネルごとに階調を伸ばし色かぶりを中和します。モデルのダウンロードは不要です。',
+        strength: '補正の強さ',
+        run: '自動補正を適用',
+        noChange: '色はすでに整っているため、変更はありません。',
+      },
+      colorize: {
+        title: '白黒写真のカラー化',
+        description:
+          'Lab の色度（a/b）だけを予測し、元画像の明るさとディテールを保ちます。512×512 の色度を元解像度に合成します。',
+        notGrayscale:
+          'カラー写真の可能性があります。既定ではカラー化をスキップします。続行する場合は下の項目にチェックしてください。',
+        force: 'このカラー写真をそのままカラー化する',
+        strength: 'カラー化の強さ',
+        run: 'カラー化を適用',
+      },
+      upscale: {
+        title: '超解像アップスケール',
+        description:
+          'Swin2SR でタイル分割し超解像します。アルファチャンネルも保持します。小さな顔を検出しやすくするため、顔の強調より先に行うのがおすすめです。',
+        x2: '2×（高速モデル・約 7 MB）',
+        x4: '4×（リアル向けモデル・約 19 MB）',
+        output: '出力サイズ：{{width}}×{{height}}',
+        tooLarge:
+          '出力が 1600 万画素の上限を超えます。倍率を下げるか、小さな写真を使ってください。',
+      },
+      face: {
+        title: '顔の強調',
+        description:
+          '顔を検出し、FFHQ 512 に位置合わせして GFPGAN で 1 人ずつ修復します。強調する顔を個別に選べます。AI による推定補完です。',
+        detect: '顔を検出',
+        clearSelection: '選択を解除',
+        selectAll: 'すべて選択',
+        notDetected: '利用できる顔は検出されませんでした。',
+        detected: '{{count}} 件の顔を検出しました。強調する顔にチェックを入れてください：',
+        strength: '元の顔らしさ / 合成の強さ',
+        run: '選択した顔を強調（{{count}}）',
+        restored: '{{count}} 件の顔を強調しました。',
+        noneRestored:
+          '選択した顔を強調できませんでした。強さを下げるか、より鮮明な写真を試してください。',
+      },
+      export: {
+        title: '結果を書き出す',
+        note: '書き出し時に Canvas で再エンコードするため、EXIF などのメタデータは自動的に除去されます。',
+        png: 'PNG で書き出す（可逆）',
+        jpeg: 'JPEG で書き出す（92%）',
+      },
+      history: {
+        title: '履歴',
+        hint: '履歴をクリックするとその手順へ戻る・進むことができます。新しい操作を行うとそれ以降の記録は上書きされます（編集チェックポイントは最大 4 件）。',
+        original: '元画像',
+        inpaint: '傷の補修',
+        colorCorrect: '自動色補正',
+        colorize: 'カラー化',
+        upscale2: '超解像 2×',
+        upscale4: '超解像 4×',
+        face: '顔の強調',
+      },
+      cache: {
+        title: 'ローカルモデルキャッシュ',
+        note: 'モデルは必要時にダウンロードされ、チャンク単位で検証したうえでブラウザの Cache Storage に保存されます。',
+        runtime: 'ONNX 実行環境',
+        cached: 'キャッシュ済み',
+        notCached: '未キャッシュ',
+        clear: 'モデルキャッシュを消去',
+        cleared: 'ローカルモデルキャッシュを消去しました。',
+      },
+      preflight: {
+        title: 'ローカルモデルのダウンロードが必要です',
+        description:
+          '次のモデルはまだキャッシュされていません。ダウンロードはこのサイトからのみ行い、写真はアップロードされません。容量を確認して続行してください：',
+        runtimeName: 'ONNX 推論実行環境',
+        total: '今回のダウンロード合計：約 {{size}}',
+        cacheNote:
+          'ダウンロード後はオフラインでも使えます。「ローカルモデルキャッシュ」からいつでも消去できます。',
+        cancel: '今はしない',
+        confirm: 'ダウンロードして続行',
+      },
+      progress: {
+        starting: '準備中…',
+        downloading: '{{model}} をダウンロード中… {{percent}}%',
+        initializing: '{{model}} を初期化中…',
+        processing: '処理中（{{current}} / {{total}}）…',
+        processingSingle: '処理中…',
+        finalizing: '仕上げ中…',
+      },
+      models: {
+        'swin2sr-realworld-x4': {
+          name: 'Swin2SR リアル 4× 超解像',
+        },
+        'swin2sr-lightweight-x2': {
+          name: 'Swin2SR 高速 2× 超解像',
+        },
+        migan: {
+          name: 'MI-GAN 高速補修',
+        },
+        lama: {
+          name: 'LaMa 広範囲補修',
+        },
+        yunet: {
+          name: 'YuNet 顔検出',
+        },
+        gfpgan: {
+          name: 'GFPGAN 顔の強調',
+        },
+        'ddcolor-tiny': {
+          name: 'DDColor カラー化',
+        },
+      },
+      errors: {
+        INVALID_FILE: 'JPEG、PNG、WebP 画像のみ対応しています',
+        FILE_TOO_LARGE: 'ファイルが 50 MB の上限を超えています',
+        IMAGE_TOO_LARGE: '画像サイズが大きすぎます（8000 万画素または 1 辺 16000 px 超）',
+        DECODE_FAILED: '画像をデコードできませんでした。別の画像を試すか、先に変換してください',
+        OUTPUT_TOO_LARGE:
+          '出力が 1600 万画素の上限を超えます。小さい画像か低い倍率を選んでください',
+        NO_MASK: '先に補修したい範囲を塗ってください',
+        MODEL_UNAVAILABLE:
+          'モデルのチャンクが見つかりません。モデル資産を再同期または再ビルドしてください',
+        MODEL_DOWNLOAD_FAILED:
+          'モデルのダウンロードまたは検証に失敗しました。ネットワークを確認して再試行してください',
+        ENGINE_INIT_FAILED:
+          '推論エンジンの初期化に失敗しました。この端末またはブラウザには対応していない可能性があります',
+        INFERENCE_FAILED:
+          'モデルの推論に失敗しました。再試行するかモデル・パラメータを変更してください',
+        OUT_OF_MEMORY:
+          'メモリ不足で処理を続けられません。他のタブを閉じて再試行するか、小さい画像を使ってください',
+        CANCELLED: '処理はキャンセルされました',
+        ENCODE_FAILED: '書き出しのエンコードに失敗しました。出力サイズを下げて再試行してください',
+        WORKER_UNAVAILABLE:
+          'バックグラウンドスレッドが使えないため、この端末では修復モデルを実行できません',
+      },
+    },
     'image-ocr': {
       privacy:
         '認識はすべてこのブラウザー内で完結し、画像はアップロードされません。初回はモデルと約 24 MB の推論ランタイムをダウンロードし、以降はブラウザーのキャッシュを再利用します。',

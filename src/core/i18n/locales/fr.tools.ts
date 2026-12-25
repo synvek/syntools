@@ -4,6 +4,191 @@ import type { ToolStringsResources } from '@/core/i18n/types';
 
 const frTools = {
   tools: {
+    'photo-restore': {
+      privacy:
+        'Toute la restauration se fait localement dans ce navigateur ; les photos ne sont jamais envoyées. Les modèles sont téléchargés à la demande au premier usage puis mis en cache par le navigateur.',
+      aiNotice:
+        'La réparation des rayures, la colorisation et l’amélioration des visages sont des complétions estimées par IA et peuvent différer de l’original ; conservez la photo source et jugez vous-même.',
+      limits:
+        'Une photo jusqu’à 50 Mo ; côté long de travail limité à 2048 px et sortie à 16 mégapixels. La première version n’inclut pas la détection automatique des rayures, le traitement par lot ni la vidéo.',
+      limitedDevice:
+        'Cet appareil semble peu puissant : les modules lourds de colorisation et d’amélioration des visages sont masqués.',
+      dropHint: 'Déposez une vieille photo ici ou cliquez pour en choisir une',
+      formats: 'JPEG / PNG / WebP ; l’orientation EXIF est appliquée automatiquement',
+      downscaled:
+        'La source ({{originalWidth}}×{{originalHeight}}) est grande : elle a été réduite à la taille de travail {{width}}×{{height}}.',
+      changePhoto: 'Changer de photo',
+      dims: '{{width}}×{{height}}',
+      cancel: 'Annuler',
+      cancelled: 'Opération annulée.',
+      toolbar: {
+        modeView: 'Voir / déplacer',
+        modeMask: 'Peindre le masque',
+        brushSize: 'Taille du pinceau',
+        undoStroke: 'Annuler le trait',
+        clearMask: 'Effacer le masque',
+        maskHint:
+          'Peignez les rayures, taches ou plis. Mieux vaut réparer une zone à la fois ; seule la zone peinte est remplacée.',
+        zoomIn: 'Zoom avant',
+        zoomOut: 'Zoom arrière',
+        zoomFit: 'Ajuster',
+        zoom100: '100 %',
+        compare: 'Comparer',
+        split: 'Position de séparation',
+        canvasLabel: 'Canevas de restauration',
+        undo: 'Annuler',
+        redo: 'Rétablir',
+      },
+      compare: {
+        original: 'Original',
+        result: 'Restauré',
+      },
+      inpaint: {
+        title: 'Réparation des rayures / plis',
+        description:
+          'Peignez la zone à réparer et un modèle local la complète. MI-GAN pour les petites rayures, LaMa pour les grands plis.',
+        modelLabel: 'Modèle de réparation',
+        modelAuto: 'Auto (selon la taille de la sélection)',
+        modelMigan: 'MI-GAN · rapide (~28 Mo)',
+        modelLama: 'LaMa · grandes zones (~35 Mo, plus rapide avec WebGPU)',
+        maskRequired: 'Passez en « Peindre le masque » et peignez la zone à réparer.',
+        run: 'Réparer la sélection',
+      },
+      color: {
+        title: 'Correction auto des couleurs et du jaunissement',
+        description:
+          'Étire les niveaux par canal et neutralise les dominantes, sans télécharger de modèle.',
+        strength: 'Force de la correction',
+        run: 'Appliquer la correction auto',
+        noChange: 'Les couleurs sont déjà équilibrées ; rien n’a été modifié.',
+      },
+      colorize: {
+        title: 'Colorisation de photos noir et blanc',
+        description:
+          'Prédit uniquement la chrominance Lab (a/b) en conservant la luminance et les détails d’origine : la chrominance 512×512 est recomposée en pleine résolution.',
+        notGrayscale:
+          'Cette photo semble colorée ; la colorisation est ignorée par défaut. Cochez l’option ci-dessous pour continuer quand même.',
+        force: 'Coloriser quand même cette photo en couleur',
+        strength: 'Force de la colorisation',
+        run: 'Appliquer la colorisation',
+      },
+      upscale: {
+        title: 'Mise à l’échelle par super-résolution',
+        description:
+          'Super-résolution Swin2SR par tuiles, en conservant le canal alpha. Mettez à l’échelle avant d’améliorer les visages pour mieux détecter les petits visages.',
+        x2: '2× (modèle rapide, ~7 Mo)',
+        x4: '4× (modèle réaliste, ~19 Mo)',
+        output: 'Taille de sortie : {{width}}×{{height}}',
+        tooLarge:
+          'La sortie dépasse la limite de 16 Mpx ; choisissez un facteur plus bas ou une photo plus petite.',
+      },
+      face: {
+        title: 'Amélioration des visages',
+        description:
+          'Détecte les visages, les aligne sur FFHQ 512 et les restaure avec GFPGAN ; cochez ceux à améliorer. Résultats estimés par IA.',
+        detect: 'Détecter les visages',
+        clearSelection: 'Tout désélectionner',
+        selectAll: 'Tout sélectionner',
+        notDetected: 'Aucun visage exploitable détecté.',
+        detected: '{{count}} visage(s) détecté(s) ; cochez ceux à améliorer :',
+        strength: 'Ressemblance / force du mélange',
+        run: 'Améliorer les visages sélectionnés ({{count}})',
+        restored: '{{count}} visage(s) amélioré(s).',
+        noneRestored:
+          'Aucun visage sélectionné n’a pu être amélioré ; essayez une force plus faible ou une photo plus nette.',
+      },
+      export: {
+        title: 'Exporter',
+        note: 'Réencodage via Canvas à l’export, ce qui supprime les métadonnées EXIF et autres.',
+        png: 'Exporter en PNG (sans perte)',
+        jpeg: 'Exporter en JPEG (92 %)',
+      },
+      history: {
+        title: 'Historique',
+        hint: 'Cliquez une entrée pour revenir en arrière ou avancer ; une nouvelle modification remplace les entrées suivantes (jusqu’à 4 points de contrôle).',
+        original: 'Original',
+        inpaint: 'Réparation',
+        colorCorrect: 'Correction auto',
+        colorize: 'Colorisation',
+        upscale2: 'Super-résolution 2×',
+        upscale4: 'Super-résolution 4×',
+        face: 'Visages',
+      },
+      cache: {
+        title: 'Cache local des modèles',
+        note: 'Les modèles sont téléchargés à la demande, vérifiés fragment par fragment et mis en cache dans le Cache Storage du navigateur.',
+        runtime: 'Runtime ONNX',
+        cached: 'En cache',
+        notCached: 'Non mis en cache',
+        clear: 'Vider le cache des modèles',
+        cleared: 'Cache local des modèles vidé.',
+      },
+      preflight: {
+        title: 'Des modèles locaux doivent être téléchargés',
+        description:
+          'Ces modèles ne sont pas encore en cache. Les téléchargements proviennent uniquement de ce site ; votre photo n’est jamais envoyée. Vérifiez la taille et continuez :',
+        runtimeName: 'Runtime d’inférence ONNX',
+        total: 'Total à télécharger : {{size}}',
+        cacheNote:
+          'Après le téléchargement, vous pouvez travailler hors ligne ; videz le cache à tout moment dans « Cache local des modèles ».',
+        cancel: 'Plus tard',
+        confirm: 'Télécharger et continuer',
+      },
+      progress: {
+        starting: 'Préparation…',
+        downloading: 'Téléchargement de {{model}}… {{percent}} %',
+        initializing: 'Initialisation de {{model}}…',
+        processing: 'Traitement ({{current}} / {{total}})…',
+        processingSingle: 'Traitement…',
+        finalizing: 'Finalisation…',
+      },
+      models: {
+        'swin2sr-realworld-x4': {
+          name: 'Swin2SR réaliste 4×',
+        },
+        'swin2sr-lightweight-x2': {
+          name: 'Swin2SR rapide 2×',
+        },
+        migan: {
+          name: 'MI-GAN réparation rapide',
+        },
+        lama: {
+          name: 'LaMa réparation grandes zones',
+        },
+        yunet: {
+          name: 'YuNet détection de visages',
+        },
+        gfpgan: {
+          name: 'GFPGAN amélioration des visages',
+        },
+        'ddcolor-tiny': {
+          name: 'DDColor colorisation',
+        },
+      },
+      errors: {
+        INVALID_FILE: 'Seules les images JPEG, PNG et WebP sont prises en charge',
+        FILE_TOO_LARGE: 'Le fichier dépasse la limite de 50 Mo',
+        IMAGE_TOO_LARGE: 'Dimensions trop grandes (plus de 80 Mpx ou 16000 px par côté)',
+        DECODE_FAILED:
+          'Impossible de décoder cette image ; essayez-en une autre ou convertissez-la',
+        OUTPUT_TOO_LARGE:
+          'Sortie supérieure à 16 mégapixels ; utilisez une photo plus petite ou un facteur plus bas',
+        NO_MASK: 'Peignez d’abord la zone à réparer',
+        MODEL_UNAVAILABLE:
+          'Fragments de modèle manquants ; resynchronisez ou reconstruisez les ressources',
+        MODEL_DOWNLOAD_FAILED:
+          'Échec du téléchargement ou de la vérification du modèle ; vérifiez le réseau et réessayez',
+        ENGINE_INIT_FAILED:
+          'Échec d’initialisation du moteur d’inférence ; navigateur/appareil peut-être non pris en charge',
+        INFERENCE_FAILED: 'Échec de l’inférence ; réessayez ou changez de modèle/paramètres',
+        OUT_OF_MEMORY:
+          'Mémoire insuffisante ; fermez d’autres onglets et réessayez ou utilisez une photo plus petite',
+        CANCELLED: 'Opération annulée',
+        ENCODE_FAILED: 'Échec de l’encodage à l’export ; réduisez la taille de sortie',
+        WORKER_UNAVAILABLE:
+          'Thread d’arrière-plan indisponible ; les modèles ne peuvent pas s’exécuter sur cet appareil',
+      },
+    },
     'image-ocr': {
       privacy:
         'La reconnaissance s’effectue entièrement dans ce navigateur et les images ne sont jamais envoyées. À la première utilisation, un modèle et environ 24 Mo de moteur sont téléchargés ; le cache du navigateur est ensuite réutilisé.',

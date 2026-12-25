@@ -22,13 +22,12 @@ import {
   type OcrBatchItem,
   type OcrImageInfo,
 } from './core';
+import { ORT_RUNTIME_FILES, ORT_RUNTIME_VERSION } from '@/core/ml/ort-runtime';
 import {
   OCR_ASSET_ROOT,
   OCR_MAX_ASSET_BYTES,
   OCR_MODEL_SPECS,
   OCR_MODEL_TIERS,
-  OCR_RUNTIME_FILES,
-  OCR_RUNTIME_VERSION,
   isOcrModelTier,
 } from './model-config';
 
@@ -260,8 +259,8 @@ describe('self-hosted asset manifest', () => {
   });
 
   it('pins the runtime to the packaged version and keeps each file deployable', () => {
-    expect(OCR_RUNTIME_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(OCR_RUNTIME_FILES).toContain('ort-wasm-simd-threaded.jsep.wasm');
-    expect(OCR_RUNTIME_FILES).not.toContain('coi-serviceworker.js');
+    expect(ORT_RUNTIME_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(ORT_RUNTIME_FILES).toContain('ort-wasm-simd-threaded.jsep.wasm');
+    expect(ORT_RUNTIME_FILES).not.toContain('coi-serviceworker.js');
   });
 });

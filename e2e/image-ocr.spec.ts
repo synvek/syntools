@@ -30,7 +30,9 @@ test('image OCR recognizes a batch in a worker, keeps going after a broken image
     if (!url.startsWith('http')) return;
     const parsed = new URL(url);
     if (parsed.origin !== expectedOrigin) externalRequests.push(url);
-    if (parsed.pathname.startsWith('/ocr/')) assetPaths.push(parsed.pathname);
+    if (parsed.pathname.startsWith('/ocr/') || parsed.pathname.startsWith('/ort/')) {
+      assetPaths.push(parsed.pathname);
+    }
   });
   page.on('worker', (worker) => workerUrls.push(worker.url()));
 
@@ -76,7 +78,14 @@ test('image OCR recognizes a batch in a worker, keeps going after a broken image
   expect(cached.some((path) => path.includes('/ocr/v1/models/tiny/rec.onnx'))).toBe(true);
   expect(cached.some((path) => path.includes('/ocr/v1/models/tiny/dict.txt'))).toBe(true);
 
-  expect(assetPaths.some((path) => path.includes('/ocr/v1/ort/') && path.endsWith('.wasm'))).toBe(
+  const runtimeCached = await page.evaluate(async () => {
+    const cache = await caches.open('syntools-ort-runtime-v1.31.1');
+    return (await cache.keys()).map((request) => new URL(request.url).pathname);
+  });
+  expect(
+    runtimeCached.some((path) => path.includes('/ort/1.31.1/') && path.includes('.wasm.part')),
+  ).toBe(true);
+  expect(assetPaths.some((path) => path.includes('/ort/') && path.includes('.wasm.part'))).toBe(
     true,
   );
   expect(workerUrls.some((url) => url.includes('ocr.worker'))).toBe(true);

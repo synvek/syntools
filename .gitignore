@@ -47,8 +47,11 @@ scripts/locale-chunks/
 public/ffmpeg/*
 !public/ffmpeg/.gitkeep
 
-# Self-hosted OCR models and ONNX Runtime assets (synced by `pnpm ocr:sync`)
+# Self-hosted OCR models, photo-restore models and ONNX Runtime assets
+# (synced by `pnpm ocr:sync`, `pnpm photo-restore:sync`, `pnpm ort:sync`)
 public/ocr/
+public/photo-restore/
+public/ort/
 
 # Tauri
 src-tauri/target

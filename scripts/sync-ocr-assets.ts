@@ -1,25 +1,23 @@
 #!/usr/bin/env tsx
 /**
- * Fetches the pinned OCR models and copies the matching ONNX Runtime Web loader/WASM
- * into public/ocr/v<N>. Everything is served same-origin at runtime; no browser request
- * ever reaches Hugging Face or a CDN.
+ * Fetches the pinned OCR models into public/ocr/v<N>. The shared ONNX Runtime Web
+ * loader/WASM lives under public/ort/<version>/ and is synced by sync-ort-runtime.ts.
+ * Everything is served same-origin at runtime; no browser request reaches Hugging Face
+ * or a CDN.
  *
  * Usage:
  *   tsx scripts/sync-ocr-assets.ts             # strict (prebuild)
  *   tsx scripts/sync-ocr-assets.ts --optional  # keep dev server usable if assets are unavailable
  */
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
-  OCR_ASSET_ROOT,
   OCR_MAX_ASSET_BYTES,
   OCR_MODEL_SOURCE_BASE,
   type OcrModelAsset,
   OCR_MODEL_SPECS,
   OCR_MODEL_TIERS,
-  OCR_RUNTIME_FILES,
-  OCR_RUNTIME_VERSION,
 } from '../src/tools/image-ocr/model-config.ts';
 
 const ROOT = process.cwd();
@@ -81,35 +79,7 @@ async function syncModel(asset: OcrModelAsset, label: string) {
   }
 }
 
-async function syncRuntime(file: string) {
-  const source = path.join(ROOT, 'node_modules/onnxruntime-web/dist', file);
-  const destination = path.join(PUBLIC_DIR, OCR_ASSET_ROOT, 'ort', OCR_RUNTIME_VERSION, file);
-  const bytes = await readFile(source);
-  if (bytes.length > OCR_MAX_ASSET_BYTES) {
-    throw new Error(
-      `${file} is ${bytes.length} bytes; the static-host limit is ${OCR_MAX_ASSET_BYTES}`,
-    );
-  }
-  const existing = await tryRead(destination);
-  if (existing && sha256(existing) === sha256(bytes)) {
-    console.log(`[ocr] ort/${file}: present`);
-    return;
-  }
-  await mkdir(path.dirname(destination), { recursive: true });
-  await copyFile(source, destination);
-  console.log(`[ocr] ort/${file}: copied`);
-}
-
 async function main() {
-  const runtimePackage = JSON.parse(
-    await readFile(path.join(ROOT, 'node_modules/onnxruntime-web/package.json'), 'utf8'),
-  ) as { version: string };
-  if (runtimePackage.version !== OCR_RUNTIME_VERSION) {
-    throw new Error(
-      `onnxruntime-web ${runtimePackage.version} is installed but this asset set was verified against ${OCR_RUNTIME_VERSION}`,
-    );
-  }
-
   let failures = 0;
   for (const tier of OCR_MODEL_TIERS) {
     const spec = OCR_MODEL_SPECS[tier];
@@ -124,32 +94,12 @@ async function main() {
     }
   }
 
-  for (const file of OCR_RUNTIME_FILES) {
-    try {
-      await syncRuntime(file);
-    } catch (error) {
-      if (!optional) throw error;
-      failures += 1;
-      console.warn(`[ocr] ort/${file}: skipped (${(error as Error).message})`);
-    }
-  }
-
   if (failures > 0) {
     console.warn(
       '[ocr] assets incomplete; the OCR tool will report that its resources are unavailable',
     );
   } else {
-    const wasm = path.join(
-      PUBLIC_DIR,
-      OCR_ASSET_ROOT,
-      'ort',
-      OCR_RUNTIME_VERSION,
-      'ort-wasm-simd-threaded.jsep.wasm',
-    );
-    const info = await stat(wasm);
-    if (info.size > OCR_MAX_ASSET_BYTES) {
-      throw new Error('OCR runtime exceeds the static-host limit');
-    }
+    console.log('[ocr] assets complete');
   }
 }
 

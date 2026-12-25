@@ -150,6 +150,11 @@ const es = {
     back: 'Volver al inicio',
   },
   toolsMeta: {
+    'photo-restore': {
+      name: 'Restaurar fotos',
+      description:
+        'Restaura fotos antiguas localmente en tu navegador: rasguños, dominantes de color, colorización, superresolución y rostros, sin subir nada',
+    },
     'image-ocr': {
       name: 'OCR de imágenes (lote)',
       description:

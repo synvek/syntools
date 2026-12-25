@@ -4,6 +4,189 @@ import type { ToolStringsResources } from '@/core/i18n/types';
 
 const itTools = {
   tools: {
+    'photo-restore': {
+      privacy:
+        'Tutto il ripristino avviene localmente in questo browser; le foto non vengono mai caricate. I modelli vengono scaricati al primo uso di una funzione e poi memorizzati nella cache del browser.',
+      aiNotice:
+        'Riparazione dei graffi, colorazione e miglioramento dei volti sono stime IA e possono differire dall’originale; conserva la foto sorgente e valuta tu stesso.',
+      limits:
+        'Una foto fino a 50 MB; lato lungo di lavoro max 2048 px e output max 16 megapixel. La prima versione non include rilevamento automatico dei graffi, elaborazione in batch o video.',
+      limitedDevice:
+        'Il dispositivo sembra poco potente: i moduli pesanti di colorazione e miglioramento dei volti sono nascosti.',
+      dropHint: 'Trascina qui una vecchia foto oppure fai clic per sceglierla',
+      formats: 'JPEG / PNG / WebP; l’orientamento EXIF viene applicato automaticamente',
+      downscaled:
+        'La sorgente ({{originalWidth}}×{{originalHeight}}) è grande ed è stata ridotta alla dimensione di lavoro {{width}}×{{height}}.',
+      changePhoto: 'Cambia foto',
+      dims: '{{width}}×{{height}}',
+      cancel: 'Annulla',
+      cancelled: 'Operazione annullata.',
+      toolbar: {
+        modeView: 'Vista / sposta',
+        modeMask: 'Dipingi maschera',
+        brushSize: 'Dimensione pennello',
+        undoStroke: 'Annulla tratto',
+        clearMask: 'Cancella maschera',
+        maskHint:
+          'Dipingi graffi, macchie o pieghe sulla tela. Meglio intervenire su una zona alla volta; viene sostituita solo l’area dipinta.',
+        zoomIn: 'Ingrandisci',
+        zoomOut: 'Riduci',
+        zoomFit: 'Adatta',
+        zoom100: '100%',
+        compare: 'Confronta',
+        split: 'Posizione divisione',
+        canvasLabel: 'Tela di ripristino',
+        undo: 'Annulla',
+        redo: 'Ripeti',
+      },
+      compare: {
+        original: 'Originale',
+        result: 'Ripristinata',
+      },
+      inpaint: {
+        title: 'Riparazione graffi / pieghe',
+        description:
+          'Dipingi l’area da riparare e un modello locale la completa. MI-GAN per piccoli graffi, LaMa per pieghe grandi.',
+        modelLabel: 'Modello di riparazione',
+        modelAuto: 'Automatico (in base alla selezione)',
+        modelMigan: 'MI-GAN · veloce (~28 MB)',
+        modelLama: 'LaMa · aree grandi (~35 MB, più veloce con WebGPU)',
+        maskRequired: 'Passa a «Dipingi maschera» e dipingi l’area da riparare.',
+        run: 'Ripara selezione',
+      },
+      color: {
+        title: 'Correzione automatica colori e ingiallimento',
+        description:
+          'Allunga i livelli per canale e neutralizza le dominanti, senza scaricare modelli.',
+        strength: 'Intensità correzione',
+        run: 'Applica correzione automatica',
+        noChange: 'I colori sono già bilanciati; nessuna modifica.',
+      },
+      colorize: {
+        title: 'Colorazione di foto in bianco e nero',
+        description:
+          'Prevede solo la crominanza Lab (a/b) mantenendo luminanza e dettagli originali: la crominanza 512×512 viene ricomposta a piena risoluzione.',
+        notGrayscale:
+          'La foto sembra a colori; la colorazione è saltata per impostazione predefinita. Spunta l’opzione sotto per procedere comunque.',
+        force: 'Colorare comunque questa foto a colori',
+        strength: 'Intensità colorazione',
+        run: 'Applica colorazione',
+      },
+      upscale: {
+        title: 'Upscaling con super-risoluzione',
+        description:
+          'Super-risoluzione Swin2SR a tasselli che mantiene il canale alfa. Fai l’upscale prima del miglioramento volti per rilevare meglio i volti piccoli.',
+        x2: '2× (modello veloce, ~7 MB)',
+        x4: '4× (modello realistico, ~19 MB)',
+        output: 'Dimensioni output: {{width}}×{{height}}',
+        tooLarge:
+          'L’output supera il limite di 16 MP; scegli un fattore più basso o una foto più piccola.',
+      },
+      face: {
+        title: 'Miglioramento volti',
+        description:
+          'Rileva i volti, li allinea a FFHQ 512 e li ripristina con GFPGAN; spunta i volti da migliorare. Stime IA.',
+        detect: 'Rileva volti',
+        clearSelection: 'Deseleziona tutto',
+        selectAll: 'Seleziona tutto',
+        notDetected: 'Nessun volto utilizzabile rilevato.',
+        detected: 'Rilevati {{count}} volti; spunta quelli da migliorare:',
+        strength: 'Somiglianza / intensità fusione',
+        run: 'Migliora volti selezionati ({{count}})',
+        restored: 'Migliorati {{count}} volti.',
+        noneRestored:
+          'Nessuno dei volti selezionati è stato migliorato; prova un’intensità più bassa o una foto più nitida.',
+      },
+      export: {
+        title: 'Esporta',
+        note: 'All’esportazione viene ricodificato tramite Canvas, che rimuove EXIF e altri metadati.',
+        png: 'Esporta PNG (senza perdita)',
+        jpeg: 'Esporta JPEG (92%)',
+      },
+      history: {
+        title: 'Cronologia',
+        hint: 'Fai clic su una voce per andare avanti o indietro; una nuova modifica sostituisce le voci successive (fino a 4 checkpoint di modifica).',
+        original: 'Originale',
+        inpaint: 'Riparazione',
+        colorCorrect: 'Correzione auto',
+        colorize: 'Colorazione',
+        upscale2: 'Super-risoluzione 2×',
+        upscale4: 'Super-risoluzione 4×',
+        face: 'Volti',
+      },
+      cache: {
+        title: 'Cache locale dei modelli',
+        note: 'I modelli vengono scaricati su richiesta, verificati per frammento e salvati nel Cache Storage del browser.',
+        runtime: 'Runtime ONNX',
+        cached: 'In cache',
+        notCached: 'Non in cache',
+        clear: 'Svuota cache modelli',
+        cleared: 'Cache locale dei modelli svuotata.',
+      },
+      preflight: {
+        title: 'È necessario scaricare i modelli locali',
+        description:
+          'Questi modelli non sono ancora in cache. I download arrivano solo da questo sito; la foto non viene mai caricata. Controlla la dimensione e continua:',
+        runtimeName: 'Runtime di inferenza ONNX',
+        total: 'Totale da scaricare: {{size}}',
+        cacheNote:
+          'Dopo il download puoi lavorare offline; svuota la cache quando vuoi da «Cache locale dei modelli».',
+        cancel: 'Non ora',
+        confirm: 'Scarica e continua',
+      },
+      progress: {
+        starting: 'Preparazione…',
+        downloading: 'Download di {{model}}… {{percent}}%',
+        initializing: 'Inizializzazione di {{model}}…',
+        processing: 'Elaborazione ({{current}} / {{total}})…',
+        processingSingle: 'Elaborazione…',
+        finalizing: 'Completamento…',
+      },
+      models: {
+        'swin2sr-realworld-x4': {
+          name: 'Swin2SR realistico 4×',
+        },
+        'swin2sr-lightweight-x2': {
+          name: 'Swin2SR veloce 2×',
+        },
+        migan: {
+          name: 'MI-GAN riparazione veloce',
+        },
+        lama: {
+          name: 'LaMa riparazione aree grandi',
+        },
+        yunet: {
+          name: 'YuNet rilevamento volti',
+        },
+        gfpgan: {
+          name: 'GFPGAN miglioramento volti',
+        },
+        'ddcolor-tiny': {
+          name: 'DDColor colorazione',
+        },
+      },
+      errors: {
+        INVALID_FILE: 'Sono supportate solo immagini JPEG, PNG e WebP',
+        FILE_TOO_LARGE: 'Il file supera il limite di 50 MB',
+        IMAGE_TOO_LARGE: 'Dimensioni immagine troppo grandi (oltre 80 MP o 16000 px per lato)',
+        DECODE_FAILED: 'Impossibile decodificare l’immagine; provane un’altra o convertila prima',
+        OUTPUT_TOO_LARGE:
+          'L’output supera 16 megapixel; usa una foto più piccola o un fattore più basso',
+        NO_MASK: 'Dipingi prima l’area da riparare',
+        MODEL_UNAVAILABLE: 'Frammenti del modello mancanti; risincronizza o ricompila le risorse',
+        MODEL_DOWNLOAD_FAILED:
+          'Download o verifica del modello fallito; controlla la rete e riprova',
+        ENGINE_INIT_FAILED:
+          'Inizializzazione del motore di inferenza fallita; browser/dispositivo forse non supportato',
+        INFERENCE_FAILED: 'Inferenza del modello fallita; riprova o cambia modello/parametri',
+        OUT_OF_MEMORY:
+          'Memoria insufficiente; chiudi altre schede e riprova o usa una foto più piccola',
+        CANCELLED: 'Operazione annullata',
+        ENCODE_FAILED: 'Codifica di esportazione fallita; riduci le dimensioni di output',
+        WORKER_UNAVAILABLE:
+          'Thread in background non disponibile; i modelli non possono essere eseguiti su questo dispositivo',
+      },
+    },
     'image-ocr': {
       privacy:
         'Il riconoscimento avviene interamente in questo browser e le immagini non vengono mai caricate. Al primo uso vengono scaricati un modello e circa 24 MB di runtime; in seguito viene riutilizzata la cache del browser.',
