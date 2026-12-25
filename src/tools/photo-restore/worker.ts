@@ -1,5 +1,6 @@
 import { classifyEngineFailure, cloneImage, PhotoError, type RgbaImage } from './core';
 import { runColorize } from './engine/colorize';
+import { runDeblur } from './engine/deblur';
 import { detectFaces, runFace } from './engine/face';
 import { runInpaint } from './engine/inpaint';
 import { ModelSessionCache, type LoadedModel } from './engine/session';
@@ -98,6 +99,13 @@ async function execute(
       const loaded = await loadWithProgress('ddcolor-tiny', 'colorize', signal);
       const { result: image, model } = await runWithFallback(loaded, 'colorize', signal, (model) =>
         runColorize(job, model, (progress) => postProgress(currentJobId, progress), signal),
+      );
+      return { image, info: { backend: model.backend } };
+    }
+    case 'deblur': {
+      const loaded = await loadWithProgress('nafnet-deblur', 'deblur', signal);
+      const { result: image, model } = await runWithFallback(loaded, 'deblur', signal, (model) =>
+        runDeblur(job, model, (progress) => postProgress(currentJobId, progress), signal),
       );
       return { image, info: { backend: model.backend } };
     }

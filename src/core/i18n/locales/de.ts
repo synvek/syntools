@@ -153,7 +153,7 @@ const de = {
     'photo-restore': {
       name: 'Fotorestaurierung',
       description:
-        'Alte Fotos lokal im Browser restaurieren: Kratzer, Farbstich, Kolorierung, Hochskalierung und Gesichter – ohne Upload',
+        'Alte Fotos lokal im Browser restaurieren: Kratzer, Unschärfe, Farbstich, Kolorierung, Hochskalierung und Gesichter – ohne Upload',
     },
     'image-ocr': {
       name: 'Bild-OCR (Stapel)',

@@ -44,7 +44,13 @@ export interface FaceJob {
   selectedFaces?: number[];
 }
 
-export type PhotoJobPayload = UpscaleJob | InpaintJob | ColorizeJob | FaceJob;
+export interface DeblurJob {
+  op: 'deblur';
+  image: RgbaImage;
+  strength: number;
+}
+
+export type PhotoJobPayload = UpscaleJob | InpaintJob | ColorizeJob | FaceJob | DeblurJob;
 
 export type PhotoWorkerRequest =
   | { id: number; kind: 'job'; job: PhotoJobPayload }

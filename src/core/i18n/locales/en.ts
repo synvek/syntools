@@ -153,7 +153,7 @@ const en = {
     'photo-restore': {
       name: 'Photo Restore',
       description:
-        'Restore old photos locally in your browser: scratch repair, color cast correction, colorization, upscaling and face enhancement, with no uploads',
+        'Restore old photos locally in your browser: scratch repair, deblurring, color cast correction, colorization, upscaling and face enhancement, with no uploads',
     },
     'ip-location': {
       name: 'IP Location',

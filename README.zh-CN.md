@@ -36,7 +36,7 @@ SynTools 从开发者工具箱起步，但早已不再只面向开发者：
 
 - **开发者** — 编解码、格式化、正则、哈希、JWT、UUID、Cron …
 - **文档与创作** — Word / Excel / PowerPoint 编辑器、**PDF 编辑器**（改原文、加批注、整理页面、存可续编工程）、流程图、脑图、Markdown 编辑器、LaTeX 公式编辑器、在线涂鸦画板，以及完整 PDF 工具集
-- **设计与图像** — 带图层与 PSD 导出的照片编辑器，图片压缩 / 裁剪 / 水印、GIF 拆帧、批量图片 OCR（PaddleOCR），以及老照片修复（划痕折痕修补、去黄校色、黑白上色、超分放大、人脸增强）
+- **设计与图像** — 带图层与 PSD 导出的照片编辑器，图片压缩 / 裁剪 / 水印、GIF 拆帧、批量图片 OCR（PaddleOCR），以及老照片修复（划痕折痕修补、去模糊、去黄校色、黑白上色、超分放大、人脸增强）
 - **日常使用** — 计算器、单位换算、BMI、二维码、倒计时、图表生成
 
 ---
@@ -48,7 +48,7 @@ SynTools 从开发者工具箱起步，但早已不再只面向开发者：
 - **最近使用与收藏**：保存在本机 `localStorage`
 - **亮色 / 暗色主题**：默认跟随系统，刷新无闪烁
 - **国际化就绪**：9 种语言 —— 简体中文 / English / 繁體中文 / 日本語 / Français / Deutsch / Italiano / Español / Português
-- **端侧 AI**：批量图片 OCR（PaddleOCR PP-OCRv6）与老照片修复（划痕/折痕修补、去黄校色、黑白上色、2×/4× 超分、人脸增强）基于 ONNX Runtime Web 在浏览器内运行；模型自托管、SHA-256 校验、按需下载并缓存到本机 —— 照片不会上传
+- **端侧 AI**：批量图片 OCR（PaddleOCR PP-OCRv6）与老照片修复（划痕/折痕修补、去模糊、去黄校色、黑白上色、2×/4× 超分、人脸增强）基于 ONNX Runtime Web 在浏览器内运行；模型自托管、SHA-256 校验、按需下载并缓存到本机 —— 照片不会上传
 - **工具懒加载**：应用外壳保持轻量，各工具按需加载
 - **静态部署**：支持 GitHub Pages、Vercel、Cloudflare Pages 等任意静态托管
 - **桌面应用**：可选 Tauri 打包（macOS / Windows / Linux）
@@ -67,7 +67,7 @@ SynTools 从开发者工具箱起步，但早已不再只面向开发者：
 | 加密哈希   | 哈希、HMAC、JWT 解析、密码生成/强度检测、AES、RSA 加解密与签名、密钥格式转换（PEM/DER/JWK/OpenSSH）、PBKDF2、CRC-32/Adler-32/FNV                                                                                                                                 |
 | 时间日期   | 时间戳、日历、倒计时、秒表、Cron 解析/生成、时区转换                                                                                                                                                                                                             |
 | 生成器     | UUID、二维码、条形码（Code 39/128/EAN-13）、ID 生成（ULID/NanoID/Snowflake/ObjectId）、随机字符串/数字、占位图、CSS 渐变                                                                                                                                         |
-| 图片处理   | 压缩、裁剪、合并、水印、GIF 帧、SVG→PNG、Base64、ICO、九宫格切图、证件照、图片转 ASCII、**批量 OCR（PaddleOCR）**、**老照片修复（划痕修补、校色、上色、超分、人脸增强）**                                                                                        |
+| 图片处理   | 压缩、裁剪、合并、水印、GIF 帧、SVG→PNG、Base64、ICO、九宫格切图、证件照、图片转 ASCII、**批量 OCR（PaddleOCR）**、**老照片修复（划痕修补、去模糊、校色、上色、超分、人脸增强）**                                                                                |
 | PDF 工具   | **编辑器（改原文、批注、形状、页面整理）**、合并、拆分、旋转、加密/解密、压缩、文本提取、水印、批注、图文互转、页码、签名                                                                                                                                        |
 | 网络       | IP 计算（VLSM）、CIDR、MAC、URL 解析、UA 解析/生成、HTTP 标头/请求、WebSocket 测试、随机端口                                                                                                                                                                     |
 | 文件       | ZIP 打包/解压、文件切分/合并、批量重命名                                                                                                                                                                                                                         |
@@ -270,7 +270,7 @@ syntools/
 
 - `public/ort/1.31.1/` —— ORT 的 `.mjs` 加载器以及 29.5 MB 的 WASM 二进制，切成两个 16 MiB 分片（Cloudflare Pages 拒绝超过 25 MiB 的单文件），经 SHA-256 校验并缓存于 `syntools-ort-runtime-v1.31.1`。
 - `public/ocr/v1/models/` —— PaddleOCR PP-OCRv6 检测、识别与字典文件，提供 `tiny`（约 6 MB）与 `small`（约 31 MB）两档，缓存于 `syntools-ocr-assets-v1`。
-- `public/photo-restore/v1/models/` —— 7 个 ONNX 模型（合计约 358 MiB，16 MiB 分片），按分片缓存于 `syntools-photo-restore-assets-v1`。
+- `public/photo-restore/v1/models/` —— 8 个 ONNX 模型（合计约 446 MiB，16 MiB 分片），按分片缓存于 `syntools-photo-restore-assets-v1`。
 
 分片只在功能需要对应模型（或共享运行时）时才下载；照片修复会在首次下载前弹出预检弹窗列出缺失模型与体积，OCR 则在进度区域显示下载进度。运行时不会向 Hugging Face 或 CDN 发起任何请求。
 
@@ -282,19 +282,20 @@ syntools/
 
 每次处理一张照片（JPEG / PNG / WebP，≤ 50 MB；导入时自动应用 EXIF 方向；工作长边上限 2048 px；输出上限 16 百万像素）。模型按需下载，首次下载前会显示预检弹窗：
 
-| 模块            | 模型 / 方案                                                  | 首次下载        | 说明                                                                          |
-| --------------- | ------------------------------------------------------------ | --------------- | ----------------------------------------------------------------------------- |
-| 超分            | Swin2SR lightweight 2× / real-world 4×                       | 6.8 MB / 18 MB  | 192 px 分块 + 16 px 重叠，控制峰值内存                                        |
-| 划痕 / 折痕修补 | MI-GAN（小区域）/ LaMa（大区域，优先 WebGPU，失败回退 WASM） | 28 MB / 35 MB   | 先用画笔涂抹蒙版（6–96 px，可撤销单笔或清除）再修补；自动模式按选区大小选模型 |
-| 自动校色去黄    | 纯 TypeScript 色阶拉伸 + 色偏中和                            | 无              | 即时完成，无需下载                                                            |
-| 黑白上色        | DDColor tiny（只预测 Lab 色度，保留原亮度与细节）            | 108 MB          | 接近灰度的照片才默认启用；彩色照片可勾选强制运行；低配设备隐藏                |
-| 人脸增强        | YuNet 检测 + GFPGAN v1.4 w16（优先 WebGPU）                  | 227 KB + 162 MB | 检测人脸后可逐脸勾选并调整融合强度；低配设备隐藏                              |
+| 模块            | 模型 / 方案                                                  | 首次下载        | 说明                                                                                                                            |
+| --------------- | ------------------------------------------------------------ | --------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| 超分            | Swin2SR lightweight 2× / real-world 4×                       | 6.8 MB / 18 MB  | 192 px 分块 + 16 px 重叠，控制峰值内存                                                                                          |
+| 划痕 / 折痕修补 | MI-GAN（小区域）/ LaMa（大区域，优先 WebGPU，失败回退 WASM） | 28 MB / 35 MB   | 先用画笔涂抹蒙版（6–96 px，可撤销单笔或清除）再修补；自动模式按选区大小选模型                                                   |
+| 自动校色去黄    | 纯 TypeScript 色阶拉伸 + 色偏中和                            | 无              | 即时完成，无需下载                                                                                                              |
+| 黑白上色        | DDColor tiny（只预测 Lab 色度，保留原亮度与细节）            | 108 MB          | 接近灰度的照片才默认启用；彩色照片可勾选强制运行；低配设备隐藏                                                                  |
+| 去模糊          | OpenCV NAFNet（分块，固定 WASM）                             | 88 MB           | 384 px 分块 + 48 px 重叠（不足 384 px 的边缘补齐）；不改变尺寸；低配设备隐藏；该图在 ORT WebGPU 下会输出错乱像素，已固定用 WASM |
+| 人脸增强        | YuNet 检测 + GFPGAN v1.4 w16（优先 WebGPU）                  | 227 KB + 162 MB | 检测人脸后可逐脸勾选并调整融合强度；低配设备隐藏                                                                                |
 
 画布支持缩放/平移、100% 检查、分屏对比与蒙版涂抹模式；历史记录保留原图外加最多 4 个检查点，支持撤销/重做。导出经 Canvas 重新编码为无损 PNG 或 JPEG（92%），会剥离 EXIF 等元数据。缓存面板会显示各模型是否已缓存，并可清空照片修复与运行时缓存。
 
-**首版已知限制**：一次只处理一张照片，不含自动划痕检测、批量处理与视频；划痕修补、上色与人脸增强属于 AI 推测补全，结果可能与原貌不同，请保留原图自行判断。GFPGAN（FFHQ）与 DDColor（Places2 衍生数据）权重涉及训练集条款，商业使用模型输出前请自行核对；CodeFormer 因 S-Lab 非商用许可而刻意未内置。详见 `THIRD-PARTY-NOTICES.md`。
+**首版已知限制**：一次只处理一张照片，不含自动划痕检测、批量处理与视频；划痕修补、去模糊、上色与人脸增强属于 AI 推测补全，结果可能与原貌不同，请保留原图自行判断。GFPGAN（FFHQ）与 DDColor（Places2 衍生数据）权重涉及训练集条款，商业使用模型输出前请自行核对；CodeFormer 因 S-Lab 非商用许可而刻意未内置。详见 `THIRD-PARTY-NOTICES.md`。
 
-默认 E2E 会用真实模型覆盖 Swin2SR、MI-GAN、取消、损坏分片重试与 YuNet；`PHOTO_RESTORE_HEAVY=1 pnpm e2e e2e/photo-restore.spec.ts` 还会运行真实的 GFPGAN、DDColor 与 LaMa 检查。
+默认 E2E 会用真实模型覆盖 Swin2SR、MI-GAN、取消、损坏分片重试与 YuNet；`PHOTO_RESTORE_HEAVY=1 pnpm e2e e2e/photo-restore.spec.ts` 还会运行真实的 GFPGAN、DDColor、LaMa 与 NAFNet 去模糊检查。
 
 ---
 
@@ -325,7 +326,7 @@ syntools/
 
 构建产物为 `dist/` 下的静态 SPA。`pnpm build` 还会把首页、全部工具页与静态页按 **en / zh 两种语言**预渲染为静态 HTML（共 324 个页面，`scripts/prerender.ts`），并生成带 `hreflang` alternates 的 `sitemap.xml`、`llms.txt`、`robots.txt` 与 `404.html`，让搜索引擎首次抓取即拿到真实内容。
 
-**模型资产** —— OCR 模型、ONNX Runtime Web 文件与照片修复模型会在构建前同步进 `public/`，因此 `dist/` 在 JS 之外还包含约 420 MB 的静态资产。首屏不会加载它们；浏览器只在某个功能需要时按分片拉取并缓存到 Cache Storage。每个文件都切在 16 MiB 以下（静态托管单文件上限为 25 MiB）。自托管与 Docker 构建同源提供这些文件，AI 工具运行时无需任何外部请求。
+**模型资产** —— OCR 模型、ONNX Runtime Web 文件与照片修复模型会在构建前同步进 `public/`，因此 `dist/` 在 JS 之外还包含约 510 MB 的静态资产。首屏不会加载它们；浏览器只在某个功能需要时按分片拉取并缓存到 Cache Storage。每个文件都切在 16 MiB 以下（静态托管单文件上限为 25 MiB）。自托管与 Docker 构建同源提供这些文件，AI 工具运行时无需任何外部请求。
 
 **Vercel** — `vercel.json` 已配置 `buildCommand`、`outputDirectory`、SPA 重写与安全响应头（`BASE_PATH` 默认为 `/`）。
 

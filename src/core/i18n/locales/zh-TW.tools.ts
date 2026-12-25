@@ -5,13 +5,20 @@ import type { ToolStringsResources } from '@/core/i18n/types';
 const zhTWTools = {
   tools: {
     'photo-restore': {
+      deblur: {
+        title: '去模糊 / 模糊修復',
+        description: '使用 OpenCV NAFNet 分塊去模糊，改善手震、失焦造成的模糊；不改變圖片尺寸。',
+        strength: '去模糊強度',
+        hint: '首次使用需下載約 88 MB 模型，依 384 像素分塊處理，耗時較長；建議在效能較好的電腦上使用，並先用「原圖對比」檢視效果。',
+        run: '開始去模糊',
+      },
       privacy:
         '所有修復都在目前瀏覽器本地完成，照片不會上傳。只有使用對應功能時才按需下載所需模型，下載後由瀏覽器快取重複使用。',
       aiNotice:
-        '刮痕修補、黑白上色與人臉增強屬於 AI 推測補全，結果可能與原貌不同，請保留原圖並自行判斷。',
+        '刮痕修補、去模糊、黑白上色與人臉增強屬於 AI 推測補全，結果可能與原貌不同，請保留原圖並自行判斷。',
       limits:
         '單張上限 50 MB；工作長邊最多 2048 px，輸出最多 1600 萬像素。首版不做自動刮痕偵測、批次與影片。',
-      limitedDevice: '目前裝置效能較低，已隱藏黑白上色與人臉增強等重模型功能。',
+      limitedDevice: '目前裝置效能較低，已隱藏去模糊、黑白上色與人臉增強等重模型功能。',
       dropHint: '拖入一張老照片，或點擊選擇圖片',
       formats: '支援 JPEG / PNG / WebP，依 EXIF 方向自動擺正',
       downscaled:
@@ -106,6 +113,7 @@ const zhTWTools = {
         upscale2: '超解析 2×',
         upscale4: '超解析 4×',
         face: '人臉增強',
+        deblur: '去模糊',
       },
       cache: {
         title: '本地模型快取',
@@ -154,6 +162,9 @@ const zhTWTools = {
         },
         'ddcolor-tiny': {
           name: 'DDColor 黑白上色',
+        },
+        'nafnet-deblur': {
+          name: 'NAFNet 去模糊',
         },
       },
       errors: {

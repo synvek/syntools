@@ -154,7 +154,7 @@ const fr = {
     'photo-restore': {
       name: 'Restauration de photos',
       description:
-        'Restaurez de vieilles photos localement dans votre navigateur : rayures, dominantes de couleur, colorisation, super-résolution et visages, sans envoi',
+        'Restaurez de vieilles photos localement dans votre navigateur : rayures, correction du flou, dominantes de couleur, colorisation, super-résolution et visages, sans envoi',
     },
     'image-ocr': {
       name: 'OCR d’images (lot)',

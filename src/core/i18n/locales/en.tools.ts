@@ -5,14 +5,22 @@ import type { ToolStringsResources } from '@/core/i18n/types';
 const enTools = {
   tools: {
     'photo-restore': {
+      deblur: {
+        title: 'Deblur / sharpen soft photos',
+        description:
+          'Tiled deblurring with OpenCV NAFNet to reduce motion blur and defocus; the image dimensions stay unchanged.',
+        strength: 'Deblur strength',
+        hint: 'The first run downloads about 88 MB, and the photo is processed in 384 px tiles, which can take a while. A reasonably fast computer is recommended; use Compare to judge the result.',
+        run: 'Deblur photo',
+      },
       privacy:
         'All restoration runs locally in this browser; photos are never uploaded. Models are downloaded on demand the first time you use a feature and then cached by the browser.',
       aiNotice:
-        'Scratch inpainting, colorization and face enhancement are AI guesses and may differ from the original; keep your source photo and judge the result yourself.',
+        'Scratch inpainting, deblurring, colorization and face enhancement are AI guesses and may differ from the original; keep your source photo and judge the result yourself.',
       limits:
         'One photo up to 50 MB; working long side capped at 2048 px and output at 16 megapixels. The first release does not include automatic scratch detection, batch processing or video.',
       limitedDevice:
-        'This device looks low-powered, so the heavy colorization and face-enhancement modules are hidden.',
+        'This device looks low-powered, so the heavy deblurring, colorization and face-enhancement modules are hidden.',
       dropHint: 'Drop an old photo here, or click to choose one',
       formats: 'JPEG / PNG / WebP; EXIF orientation is applied automatically',
       downscaled:
@@ -112,6 +120,7 @@ const enTools = {
         upscale2: 'Upscale 2×',
         upscale4: 'Upscale 4×',
         face: 'Face enhancement',
+        deblur: 'Deblur',
       },
       cache: {
         title: 'Local model cache',
@@ -162,6 +171,9 @@ const enTools = {
         },
         'ddcolor-tiny': {
           name: 'DDColor colorization',
+        },
+        'nafnet-deblur': {
+          name: 'NAFNet deblurring',
         },
       },
       errors: {

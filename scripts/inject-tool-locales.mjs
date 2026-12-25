@@ -101,7 +101,7 @@ function topLevelKeys(lines, range) {
     const line = lines[i];
     const lead = (line.match(/^(\s*)/) ?? ['', ''])[1].length;
     if (lead !== keyIndent) continue;
-    const m = line.match(/^(?:\s*)(?:'([^']+)'|([A-Za-z_$][\w$]*)): /);
+    const m = line.match(/^(?:\s*)(?:'([^']+)'|([A-Za-z_$][\w$]*)):(?:\s|$)/);
     if (m) keys.add(m[1] ?? m[2]);
   }
   return keys;
@@ -118,6 +118,7 @@ function mergeObject(lines, range, obj, overwrite = []) {
   const keyIndent = range.indent.length + 2;
   const inserts = [];
   let index = range.end;
+  let overwritten = false;
 
   // Overwrite in place first, so later inserts do not shift positions
   for (const key of overwrite) {
@@ -126,9 +127,16 @@ function mergeObject(lines, range, obj, overwrite = []) {
     for (let i = range.start + 1; i < index; i += 1) {
       const lead = (lines[i].match(/^(\s*)/) ?? ['', ''])[1].length;
       if (lead !== keyIndent) continue;
-      const m = lines[i].match(/^(?:\s*)(?:'([^']+)'|([A-Za-z_$][\w$]*)): /);
+      const m = lines[i].match(/^(?:\s*)(?:'([^']+)'|([A-Za-z_$][\w$]*)):(?:\s|$)/);
       if ((m?.[1] ?? m?.[2]) === key) {
+        const continuation = /:\s*$/.test(lines[i]);
         lines[i] = serialized;
+        if (continuation) {
+          let j = i + 1;
+          while (j < lines.length && !lines[j].trimEnd().endsWith(',')) j += 1;
+          if (j < lines.length) lines.splice(i + 1, j - i);
+        }
+        overwritten = true;
         break;
       }
     }
@@ -144,7 +152,7 @@ function mergeObject(lines, range, obj, overwrite = []) {
     }
   }
 
-  if (inserts.length === 0) return false;
+  if (inserts.length === 0) return overwritten;
   lines.splice(range.start + 1, 0, ...inserts);
   return true;
 }

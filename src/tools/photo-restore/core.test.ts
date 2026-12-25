@@ -8,6 +8,7 @@ import {
 import {
   applyAffine,
   autoColorCorrect,
+  blendDeblur,
   blendRestoredFace,
   buildCompositeAlpha,
   chooseInpaintModel,
@@ -16,6 +17,11 @@ import {
   computeInpaintWindow,
   computeOutputSize,
   cropRgba,
+  DEBLUR_MIN_TILE,
+  DEBLUR_TILE_MULTIPLE,
+  DEBLUR_TILE_OVERLAP,
+  DEBLUR_TILE_SIZE,
+  deblurInputSize,
   decodeYunet,
   faceBlendAlpha,
   FFHQ_TEMPLATE,
@@ -528,9 +534,70 @@ describe('colorization compositing', () => {
   });
 });
 
+describe('deblurring helpers', () => {
+  it('blends the restoration by strength and keeps the original alpha', () => {
+    const original = solid(2, 1, 100, 150, 200, 128);
+    const restored = solid(2, 1, 140, 210, 240, 255);
+    const full = blendDeblur(original, restored, 1);
+    expect(pixel(full, 0, 0)).toEqual([140, 210, 240, 128]);
+    const half = blendDeblur(original, restored, 0.5);
+    expect(pixel(half, 1, 0)).toEqual([120, 180, 220, 128]);
+    const none = blendDeblur(original, restored, 0);
+    expect(none.data).toEqual(original.data);
+    expect(none.data).not.toBe(original.data);
+    expect(() => blendDeblur(original, solid(3, 1, 0, 0, 0), 1)).toThrow();
+  });
+
+  it('pads tiles to at least 384 px and a multiple of 32', () => {
+    expect(deblurInputSize(96, 64)).toEqual({ width: 384, height: 384 });
+    expect(deblurInputSize(384, 384)).toEqual({ width: 384, height: 384 });
+    expect(deblurInputSize(400, 500)).toEqual({ width: 416, height: 512 });
+    for (const [w, h] of [
+      [1, 1],
+      [375, 377],
+      [767, 1025],
+    ]) {
+      const size = deblurInputSize(w, h);
+      expect(size.width).toBeGreaterThanOrEqual(DEBLUR_MIN_TILE);
+      expect(size.height).toBeGreaterThanOrEqual(DEBLUR_MIN_TILE);
+      expect(size.width % DEBLUR_TILE_MULTIPLE).toBe(0);
+      expect(size.height % DEBLUR_TILE_MULTIPLE).toBe(0);
+      expect(size.width).toBeGreaterThanOrEqual(w);
+      expect(size.height).toBeGreaterThanOrEqual(h);
+    }
+  });
+
+  it('plans tiles whose cores cover every pixel exactly once', () => {
+    for (const [w, h] of [
+      [64, 48],
+      [384, 384],
+      [500, 700],
+      [1024, 512],
+    ]) {
+      const tiles = planSwinTiles(w, h, DEBLUR_TILE_SIZE, DEBLUR_TILE_OVERLAP);
+      const cover = new Uint8Array(w * h);
+      for (const tile of tiles) {
+        expect(tile.width).toBeLessThanOrEqual(DEBLUR_TILE_SIZE);
+        expect(tile.height).toBeLessThanOrEqual(DEBLUR_TILE_SIZE);
+        const input = deblurInputSize(tile.width, tile.height);
+        expect(input.width).toBeGreaterThanOrEqual(DEBLUR_MIN_TILE);
+        expect(input.height).toBeGreaterThanOrEqual(DEBLUR_MIN_TILE);
+        expect(input.width % DEBLUR_TILE_MULTIPLE).toBe(0);
+        expect(input.height % DEBLUR_TILE_MULTIPLE).toBe(0);
+        for (let y = tile.coreY; y < tile.coreY + tile.coreHeight; y += 1) {
+          for (let x = tile.coreX; x < tile.coreX + tile.coreWidth; x += 1) {
+            cover[y * w + x] += 1;
+          }
+        }
+      }
+      expect(cover.every((count) => count === 1)).toBe(true);
+    }
+  });
+});
+
 describe('model manifest', () => {
   it('pins every self-hosted model with size and SHA-256', () => {
-    expect(PHOTO_MODEL_IDS).toHaveLength(7);
+    expect(PHOTO_MODEL_IDS).toHaveLength(8);
     for (const id of PHOTO_MODEL_IDS) {
       const spec = PHOTO_MODEL_SPECS[id as PhotoModelId];
       expect(spec.id).toBe(id);

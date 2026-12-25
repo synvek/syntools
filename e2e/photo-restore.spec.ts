@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { createCanvas } from '@napi-rs/canvas';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { expect, test } from '@playwright/test';
 
 test.use({ locale: 'en-US' });
@@ -192,6 +192,61 @@ test('heavy models: DDColor colorizes a grayscale photo and LaMa inpaints a sele
   await expect(page.getByRole('button', { name: 'Scratch repair', exact: true })).toBeVisible({
     timeout: 420_000,
   });
+});
+
+async function decodePng(bytes: Buffer) {
+  const image = await loadImage(bytes);
+  const canvas = createCanvas(image.width, image.height);
+  const context = canvas.getContext('2d');
+  context.drawImage(image, 0, 0);
+  return {
+    width: image.width,
+    height: image.height,
+    data: context.getImageData(0, 0, image.width, image.height).data,
+  };
+}
+
+test('heavy models: NAFNet deblurs a soft photo without changing its size', async ({ page }) => {
+  test.skip(!heavy, 'set PHOTO_RESTORE_HEAVY=1 to run the heavy model checks');
+  test.setTimeout(600_000);
+
+  const originalPng = photoPng();
+  await page.goto('/tools/photo-restore');
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'blurry.png',
+    mimeType: 'image/png',
+    buffer: originalPng,
+  });
+  await expect(page.getByText('96×64').first()).toBeVisible();
+
+  await page.getByRole('button', { name: 'Deblur photo' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('NAFNet deblurring')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Download and continue' }).click();
+  await expect(page.getByRole('button', { name: 'Deblur', exact: true })).toBeVisible({
+    timeout: 420_000,
+  });
+  await expect(page.getByText('96×64').first()).toBeVisible();
+
+  // Export and check pixels: guards against a backend silently returning garbage output.
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export PNG (lossless)' }).click();
+  const download = await downloadPromise;
+  const resultPath = await download.path();
+  const result = await decodePng(await readFile(resultPath as string));
+  const expected = await decodePng(originalPng);
+  expect(result.width).toBe(96);
+  expect(result.height).toBe(64);
+  let diff = 0;
+  const colors = new Set<number>();
+  for (let i = 0; i < result.data.length; i += 4) {
+    for (let c = 0; c < 3; c += 1) {
+      diff += Math.abs(result.data[i + c] - expected.data[i + c]);
+    }
+    colors.add((result.data[i] << 16) | (result.data[i + 1] << 8) | result.data[i + 2]);
+  }
+  expect(diff / (96 * 64 * 3)).toBeLessThan(20);
+  expect(colors.size).toBeGreaterThan(100);
 });
 
 test('photo restore upscales with Swin2SR in a worker, caches chunks, supports undo/redo and exports', async ({

@@ -9,7 +9,7 @@ export interface RgbaImage {
   data: Uint8ClampedArray;
 }
 
-export type PhotoOp = 'inpaint' | 'colorize' | 'upscale' | 'face';
+export type PhotoOp = 'inpaint' | 'colorize' | 'upscale' | 'face' | 'deblur';
 
 export type PhotoErrorCode =
   | 'INVALID_FILE'
@@ -793,6 +793,54 @@ export function planSwinTiles(
 
 export function padToMultiple(value: number, multiple: number): number {
   return Math.ceil(value / multiple) * multiple;
+}
+
+// ---------------------------------------------------------------------------
+// NAFNet deblurring tiling
+// ---------------------------------------------------------------------------
+
+/**
+ * NAFNet's internal edge-pad nodes fail when either side is below ~376 px, so tiles
+ * shorter than that are edge-padded up to 384 (itself a multiple of 32).
+ */
+export const DEBLUR_TILE_SIZE = 384;
+export const DEBLUR_TILE_OVERLAP = 48;
+export const DEBLUR_TILE_MULTIPLE = 32;
+export const DEBLUR_MIN_TILE = 384;
+
+export function deblurInputSize(width: number, height: number): { width: number; height: number } {
+  const w = Math.max(1, Math.round(width));
+  const h = Math.max(1, Math.round(height));
+  return {
+    width: Math.max(DEBLUR_MIN_TILE, padToMultiple(w, DEBLUR_TILE_MULTIPLE)),
+    height: Math.max(DEBLUR_MIN_TILE, padToMultiple(h, DEBLUR_TILE_MULTIPLE)),
+  };
+}
+
+/**
+ * Blend an NAFNet restoration with the original pixels by `strength` (0..1). The
+ * restored image must have the same dimensions; alpha always comes from the original.
+ */
+export function blendDeblur(original: RgbaImage, restored: RgbaImage, strength: number): RgbaImage {
+  if (
+    original.width !== restored.width ||
+    original.height !== restored.height ||
+    original.data.length !== restored.data.length
+  ) {
+    throw new Error('restored image must match the original dimensions');
+  }
+  const amount = Math.max(0, Math.min(1, strength));
+  if (amount === 0) return cloneImage(original);
+  const out = cloneImage(original);
+  const src = original.data;
+  const dst = restored.data;
+  for (let i = 0; i < out.data.length; i += 4) {
+    out.data[i] = src[i] + (dst[i] - src[i]) * amount;
+    out.data[i + 1] = src[i + 1] + (dst[i + 1] - src[i + 1]) * amount;
+    out.data[i + 2] = src[i + 2] + (dst[i + 2] - src[i + 2]) * amount;
+    out.data[i + 3] = src[i + 3];
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------

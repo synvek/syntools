@@ -36,7 +36,7 @@ SynTools started as a developer toolbox, but it is no longer developer-only:
 
 - **Developers** — encoding, formatters, regex, hashes, JWT, UUIDs, cron, …
 - **Documents & creative work** — Word / Excel / PowerPoint editors, a full **PDF editor** (fix text, annotate, manage pages, save an editable project), flowcharts, mind maps, Markdown editor, LaTeX formulas, whiteboard
-- **Design & media** — photo editor with layers and PSD export, image compress / crop / watermark, GIF frames, batch image OCR with PaddleOCR, and old-photo restoration (scratch/crease repair, color cast correction, colorization, upscaling, face enhancement)
+- **Design & media** — photo editor with layers and PSD export, image compress / crop / watermark, GIF frames, batch image OCR with PaddleOCR, and old-photo restoration (scratch/crease repair, deblurring, color cast correction, colorization, upscaling, face enhancement)
 - **Everyday tasks** — calculators, unit & length converters, BMI, QR codes, countdowns, charts
 
 ---
@@ -48,7 +48,7 @@ SynTools started as a developer toolbox, but it is no longer developer-only:
 - **Recent & favorites** — stored in `localStorage` on your machine
 - **Light / dark theme** — system preference by default, no flash on load
 - **i18n-ready** — 9 locales: 简体中文 / English / 繁體中文 / 日本語 / Français / Deutsch / Italiano / Español / Português
-- **On-device AI** — batch image OCR (PaddleOCR PP-OCRv6) and old-photo restoration (scratch/crease repair, color correction, black-and-white colorization, 2×/4× upscaling, face enhancement) run in the browser with ONNX Runtime Web; models are self-hosted, SHA-256 verified, downloaded on demand and cached locally — photos are never uploaded
+- **On-device AI** — batch image OCR (PaddleOCR PP-OCRv6) and old-photo restoration (scratch/crease repair, deblurring, color correction, black-and-white colorization, 2×/4× upscaling, face enhancement) run in the browser with ONNX Runtime Web; models are self-hosted, SHA-256 verified, downloaded on demand and cached locally — photos are never uploaded
 - **Lazy-loaded tools** — the app shell stays small; each tool loads on demand
 - **Static deploy** — works on GitHub Pages, Vercel, Cloudflare Pages, or any static host
 - **Desktop app** — optional Tauri packaging for macOS / Windows / Linux
@@ -67,7 +67,7 @@ SynTools started as a developer toolbox, but it is no longer developer-only:
 | Crypto               | Hash, HMAC, JWT parser, password generator/strength, AES, RSA encrypt + sign, key format converter (PEM/DER/JWK/OpenSSH), PBKDF2, CRC-32/Adler-32/FNV                                                                                                                                                                                           |
 | Date & time          | Timestamp, calendar, countdown, stopwatch, cron parse/generate, time zone converter                                                                                                                                                                                                                                                             |
 | Generators           | UUID, QR code, barcode (Code 39/128/EAN-13), ID generator (ULID/NanoID/Snowflake/ObjectId), random string/number, placeholder image, CSS gradient                                                                                                                                                                                               |
-| Image                | Compress, crop, merge, watermark, GIF frames, SVG→PNG, Base64, ICO, grid cut, ID photo, image→ASCII, **batch OCR (PaddleOCR)**, **old-photo restoration (scratch repair, color correction, colorization, upscaling, face enhancement)**                                                                                                         |
+| Image                | Compress, crop, merge, watermark, GIF frames, SVG→PNG, Base64, ICO, grid cut, ID photo, image→ASCII, **batch OCR (PaddleOCR)**, **old-photo restoration (scratch repair, deblurring, color correction, colorization, upscaling, face enhancement)**                                                                                             |
 | PDF                  | **Editor** (edit text, annotate, shapes, page operations), merge, split, rotate, encrypt/decrypt, compress, extract text, watermark, annotate, to/from image, page numbers, sign                                                                                                                                                                |
 | Network              | IP calculator (VLSM), CIDR, MAC, URL parser, UA parser/generator, HTTP headers/request, WebSocket tester, random port                                                                                                                                                                                                                           |
 | File                 | ZIP create/extract, file split/merge, bulk rename                                                                                                                                                                                                                                                                                               |
@@ -270,7 +270,7 @@ Both AI tools run ONNX models through **ONNX Runtime Web 1.31.1** (the WebGPU-ca
 
 - `public/ort/1.31.1/` — the ORT `.mjs` loader and the 29.5 MB WASM binary split into two 16 MiB parts (Cloudflare Pages rejects files over 25 MiB), verified by SHA-256 and cached in `syntools-ort-runtime-v1.31.1`.
 - `public/ocr/v1/models/` — PaddleOCR PP-OCRv6 detection, recognition and dictionary files for the `tiny` (~6 MB) and `small` (~31 MB) tiers, cached in `syntools-ocr-assets-v1`.
-- `public/photo-restore/v1/models/` — seven ONNX models (~358 MiB total, 16 MiB parts), cached per chunk in `syntools-photo-restore-assets-v1`.
+- `public/photo-restore/v1/models/` — eight ONNX models (~446 MiB total, 16 MiB parts), cached per chunk in `syntools-photo-restore-assets-v1`.
 
 Chunks are downloaded only when a feature needs its model (or the shared runtime). Photo restoration shows a preflight dialog listing the missing models and their size before the first download; OCR reports download progress in its progress area. No request reaches Hugging Face or a CDN at runtime.
 
@@ -282,19 +282,20 @@ Drop or paste up to 20 images (PNG / JPEG / WebP / BMP / AVIF, ≤ 20 MB each). 
 
 One photo per session (JPEG / PNG / WebP, ≤ 50 MB; EXIF orientation applied on import; working long side capped at 2048 px; output ≤ 16 megapixels). Models are fetched on demand, with a preflight dialog before the first download:
 
-| Module                       | Model / approach                                                               | First-use download | Notes                                                                                                    |
-| ---------------------------- | ------------------------------------------------------------------------------ | ------------------ | -------------------------------------------------------------------------------------------------------- |
-| Super-resolution             | Swin2SR lightweight 2× / real-world 4×                                         | 6.8 MB / 18 MB     | 192 px tiles with 16 px overlap keep peak memory bounded                                                 |
-| Scratch / crease repair      | MI-GAN (small areas) / LaMa (large areas, WebGPU-preferred with WASM fallback) | 28 MB / 35 MB      | Paint a mask (6–96 px brush, undo stroke, clear), then repair; auto mode picks a model by selection size |
-| Auto color / cast correction | Pure TypeScript levels stretch + cast neutralisation                           | none               | Instant, no download                                                                                     |
-| Black-and-white colorization | DDColor tiny (predicts Lab chroma, keeps original luminance)                   | 108 MB             | Offered for near-grayscale photos; can be forced on color photos; hidden on low-powered devices          |
-| Face enhancement             | YuNet detection + GFPGAN v1.4 w16 (WebGPU-preferred)                           | 227 KB + 162 MB    | Detects faces, lets you tick each face and set blend strength; hidden on low-powered devices             |
+| Module                       | Model / approach                                                               | First-use download | Notes                                                                                                                                                                                         |
+| ---------------------------- | ------------------------------------------------------------------------------ | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Super-resolution             | Swin2SR lightweight 2× / real-world 4×                                         | 6.8 MB / 18 MB     | 192 px tiles with 16 px overlap keep peak memory bounded                                                                                                                                      |
+| Scratch / crease repair      | MI-GAN (small areas) / LaMa (large areas, WebGPU-preferred with WASM fallback) | 28 MB / 35 MB      | Paint a mask (6–96 px brush, undo stroke, clear), then repair; auto mode picks a model by selection size                                                                                      |
+| Auto color / cast correction | Pure TypeScript levels stretch + cast neutralisation                           | none               | Instant, no download                                                                                                                                                                          |
+| Black-and-white colorization | DDColor tiny (predicts Lab chroma, keeps original luminance)                   | 108 MB             | Offered for near-grayscale photos; can be forced on color photos; hidden on low-powered devices                                                                                               |
+| Deblurring                   | OpenCV NAFNet (tiled, WASM)                                                    | 88 MB              | 384 px tiles with 48 px overlap (shorter tiles edge-padded to 384 px); keeps dimensions; hidden on low-powered devices; pinned to WASM because WebGPU returns corrupted pixels for this graph |
+| Face enhancement             | YuNet detection + GFPGAN v1.4 w16 (WebGPU-preferred)                           | 227 KB + 162 MB    | Detects faces, lets you tick each face and set blend strength; hidden on low-powered devices                                                                                                  |
 
 The canvas supports zoom/pan, 100 % inspection, split compare and Paint mask mode; history keeps the original plus up to four checkpoints with undo/redo. Export re-encodes through Canvas as lossless PNG or JPEG (92 %), stripping EXIF and other metadata. A cache panel shows which models are cached and can clear the photo and runtime caches.
 
-**Known limits of the first release:** one photo at a time, no automatic scratch detection, no video; inpainting, colorization and face restoration are AI guesses that may differ from the original, so keep the source photo. GFPGAN (FFHQ) and DDColor (Places2-derived) weights carry training-dataset terms worth checking before commercial use of outputs; CodeFormer is deliberately not shipped (non-commercial S-Lab license). See `THIRD-PARTY-NOTICES.md`.
+**Known limits of the first release:** one photo at a time, no automatic scratch detection, no video; inpainting, deblurring, colorization and face restoration are AI guesses that may differ from the original, so keep the source photo. GFPGAN (FFHQ) and DDColor (Places2-derived) weights carry training-dataset terms worth checking before commercial use of outputs; CodeFormer is deliberately not shipped (non-commercial S-Lab license). See `THIRD-PARTY-NOTICES.md`.
 
-The default E2E suite exercises Swin2SR, MI-GAN, cancellation, corrupt-chunk retry and YuNet with real models; `PHOTO_RESTORE_HEAVY=1 pnpm e2e e2e/photo-restore.spec.ts` also runs the real GFPGAN, DDColor and LaMa checks.
+The default E2E suite exercises Swin2SR, MI-GAN, cancellation, corrupt-chunk retry and YuNet with real models; `PHOTO_RESTORE_HEAVY=1 pnpm e2e e2e/photo-restore.spec.ts` also runs the real GFPGAN, DDColor, LaMa and NAFNet deblurring checks.
 
 ---
 
@@ -325,7 +326,7 @@ The UI ships 9 languages, but **only en and zh have their own URLs**:
 
 The build output is a static SPA in `dist/`. `pnpm build` also prerenders the home page, every tool page and the static pages in **both en and zh** (324 pages; `scripts/prerender.ts`), and emits `sitemap.xml` with `hreflang` alternates, `llms.txt`, `robots.txt` and `404.html`, so crawlers get real content on first load.
 
-**Model assets** — the OCR models, ONNX Runtime Web files and photo-restore models are synced into `public/` before the build, so `dist/` contains about 420 MB of static assets alongside the JS. They are never loaded by the first screen; browsers fetch only the chunks a feature needs and cache them in Cache Storage. Every file is chunked below 16 MiB (the static-host limit is 25 MiB). Self-hosted and Docker builds serve them from the same origin, so the AI tools work without any external runtime call.
+**Model assets** — the OCR models, ONNX Runtime Web files and photo-restore models are synced into `public/` before the build, so `dist/` contains about 510 MB of static assets alongside the JS. They are never loaded by the first screen; browsers fetch only the chunks a feature needs and cache them in Cache Storage. Every file is chunked below 16 MiB (the static-host limit is 25 MiB). Self-hosted and Docker builds serve them from the same origin, so the AI tools work without any external runtime call.
 
 **Vercel** — `vercel.json` already defines `buildCommand`, `outputDirectory`, SPA rewrites, and security headers (`BASE_PATH` defaults to `/`).
 

@@ -4,47 +4,47 @@
       "meta": {
         "zh": {
           "name": "照片修复",
-          "description": "浏览器本地修复老照片：划痕折痕修补、去黄校色、黑白上色、超分放大与人脸增强，不上传照片"
+          "description": "浏览器本地修复老照片：划痕折痕修补、去模糊、去黄校色、黑白上色、超分放大与人脸增强，不上传照片"
         },
         "en": {
           "name": "Photo Restore",
-          "description": "Restore old photos locally in your browser: scratch repair, color cast correction, colorization, upscaling and face enhancement, with no uploads"
+          "description": "Restore old photos locally in your browser: scratch repair, deblurring, color cast correction, colorization, upscaling and face enhancement, with no uploads"
         },
         "zh-TW": {
           "name": "照片修復",
-          "description": "瀏覽器本地修復老照片：刮痕折痕修補、去黃校色、黑白上色、超解析放大與人臉增強，不上傳照片"
+          "description": "瀏覽器本地修復老照片：刮痕折痕修補、去模糊、去黃校色、黑白上色、超解析放大與人臉增強，不上傳照片"
         },
         "ja": {
           "name": "写真修復",
-          "description": "古い写真をブラウザ内で修復：傷・折り目補修、黄ばみ補正、カラー化、超解像、顔の強調。写真はアップロードされません"
+          "description": "古い写真をブラウザ内で修復：傷・折り目補修、ぼかし除去、黄ばみ補正、カラー化、超解像、顔の強調。写真はアップロードされません"
         },
         "fr": {
           "name": "Restauration de photos",
-          "description": "Restaurez de vieilles photos localement dans votre navigateur : rayures, dominantes de couleur, colorisation, super-résolution et visages, sans envoi"
+          "description": "Restaurez de vieilles photos localement dans votre navigateur : rayures, correction du flou, dominantes de couleur, colorisation, super-résolution et visages, sans envoi"
         },
         "de": {
           "name": "Fotorestaurierung",
-          "description": "Alte Fotos lokal im Browser restaurieren: Kratzer, Farbstich, Kolorierung, Hochskalierung und Gesichter – ohne Upload"
+          "description": "Alte Fotos lokal im Browser restaurieren: Kratzer, Unschärfe, Farbstich, Kolorierung, Hochskalierung und Gesichter – ohne Upload"
         },
         "it": {
           "name": "Restauro foto",
-          "description": "Ripristina vecchie foto localmente nel browser: graffi, dominanti di colore, colorazione, super-risoluzione e volti, senza caricamenti"
+          "description": "Ripristina vecchie foto localmente nel browser: graffi, sfocatura, dominanti di colore, colorazione, super-risoluzione e volti, senza caricamenti"
         },
         "es": {
           "name": "Restaurar fotos",
-          "description": "Restaura fotos antiguas localmente en tu navegador: rasguños, dominantes de color, colorización, superresolución y rostros, sin subir nada"
+          "description": "Restaura fotos antiguas localmente en tu navegador: rasguños, desenfoque, dominantes de color, colorización, superresolución y rostros, sin subir nada"
         },
         "pt": {
           "name": "Restaurar fotos",
-          "description": "Restaure fotos antigas localmente no navegador: riscos, dominantes de cor, colorização, super-resolução e rostos, sem uploads"
+          "description": "Restaure fotos antigas localmente no navegador: riscos, desfoque, dominantes de cor, colorização, super-resolução e rostos, sem uploads"
         }
       },
       "ui": {
         "zh": {
           "privacy": "所有修复都在当前浏览器本地完成，照片不会上传。只有使用对应功能时才按需下载所需模型，下载后由浏览器缓存复用。",
-          "aiNotice": "划痕修补、黑白上色与人脸增强属于 AI 推测补全，结果可能与原貌不同，请保留原图并自行判断。",
+          "aiNotice": "划痕修补、去模糊、黑白上色与人脸增强属于 AI 推测补全，结果可能与原貌不同，请保留原图并自行判断。",
           "limits": "单张上限 50 MB；工作长边最多 2048 px，输出最多 1600 万像素。首版不做自动划痕检测、批量与视频。",
-          "limitedDevice": "当前设备性能较低，已隐藏黑白上色与人脸增强等重模型功能。",
+          "limitedDevice": "当前设备性能较低，已隐藏去模糊、黑白上色与人脸增强等重模型功能。",
           "dropHint": "拖入一张老照片，或点击选择图片",
           "formats": "支持 JPEG / PNG / WebP，按 EXIF 方向自动摆正",
           "downscaled": "原图 {{originalWidth}}×{{originalHeight}} 较大，已缩到工作尺寸 {{width}}×{{height}} 后处理。",
@@ -158,13 +158,20 @@
           "errors.OUT_OF_MEMORY": "内存不足，无法继续处理；请关闭其他页面后重试或换较小图片",
           "errors.CANCELLED": "操作已取消",
           "errors.ENCODE_FAILED": "导出编码失败，请降低输出尺寸后重试",
-          "errors.WORKER_UNAVAILABLE": "后台线程不可用，无法在本设备运行修复模型"
+          "errors.WORKER_UNAVAILABLE": "后台线程不可用，无法在本设备运行修复模型",
+          "deblur.title": "去模糊 / 模糊修复",
+          "deblur.description": "使用 OpenCV NAFNet 分块去模糊，改善手抖、失焦导致的模糊；不改变图片尺寸。",
+          "deblur.strength": "去模糊强度",
+          "deblur.hint": "首次使用需下载约 88 MB 模型，按 384 像素分块处理，耗时较长；建议在性能较好的电脑上使用，并先用「原图对比」查看效果。",
+          "deblur.run": "开始去模糊",
+          "history.deblur": "去模糊",
+          "models.nafnet-deblur.name": "NAFNet 去模糊"
         },
         "en": {
           "privacy": "All restoration runs locally in this browser; photos are never uploaded. Models are downloaded on demand the first time you use a feature and then cached by the browser.",
-          "aiNotice": "Scratch inpainting, colorization and face enhancement are AI guesses and may differ from the original; keep your source photo and judge the result yourself.",
+          "aiNotice": "Scratch inpainting, deblurring, colorization and face enhancement are AI guesses and may differ from the original; keep your source photo and judge the result yourself.",
           "limits": "One photo up to 50 MB; working long side capped at 2048 px and output at 16 megapixels. The first release does not include automatic scratch detection, batch processing or video.",
-          "limitedDevice": "This device looks low-powered, so the heavy colorization and face-enhancement modules are hidden.",
+          "limitedDevice": "This device looks low-powered, so the heavy deblurring, colorization and face-enhancement modules are hidden.",
           "dropHint": "Drop an old photo here, or click to choose one",
           "formats": "JPEG / PNG / WebP; EXIF orientation is applied automatically",
           "downscaled": "The source ({{originalWidth}}×{{originalHeight}}) is large, so it was scaled to the working size {{width}}×{{height}}.",
@@ -278,13 +285,20 @@
           "errors.OUT_OF_MEMORY": "Out of memory; close other tabs and retry or use a smaller photo",
           "errors.CANCELLED": "Operation cancelled",
           "errors.ENCODE_FAILED": "Export encoding failed; try a smaller output size",
-          "errors.WORKER_UNAVAILABLE": "Background worker unavailable; restoration models cannot run on this device"
+          "errors.WORKER_UNAVAILABLE": "Background worker unavailable; restoration models cannot run on this device",
+          "deblur.title": "Deblur / sharpen soft photos",
+          "deblur.description": "Tiled deblurring with OpenCV NAFNet to reduce motion blur and defocus; the image dimensions stay unchanged.",
+          "deblur.strength": "Deblur strength",
+          "deblur.hint": "The first run downloads about 88 MB, and the photo is processed in 384 px tiles, which can take a while. A reasonably fast computer is recommended; use Compare to judge the result.",
+          "deblur.run": "Deblur photo",
+          "history.deblur": "Deblur",
+          "models.nafnet-deblur.name": "NAFNet deblurring"
         },
         "zh-TW": {
           "privacy": "所有修復都在目前瀏覽器本地完成，照片不會上傳。只有使用對應功能時才按需下載所需模型，下載後由瀏覽器快取重複使用。",
-          "aiNotice": "刮痕修補、黑白上色與人臉增強屬於 AI 推測補全，結果可能與原貌不同，請保留原圖並自行判斷。",
+          "aiNotice": "刮痕修補、去模糊、黑白上色與人臉增強屬於 AI 推測補全，結果可能與原貌不同，請保留原圖並自行判斷。",
           "limits": "單張上限 50 MB；工作長邊最多 2048 px，輸出最多 1600 萬像素。首版不做自動刮痕偵測、批次與影片。",
-          "limitedDevice": "目前裝置效能較低，已隱藏黑白上色與人臉增強等重模型功能。",
+          "limitedDevice": "目前裝置效能較低，已隱藏去模糊、黑白上色與人臉增強等重模型功能。",
           "dropHint": "拖入一張老照片，或點擊選擇圖片",
           "formats": "支援 JPEG / PNG / WebP，依 EXIF 方向自動擺正",
           "downscaled": "原圖 {{originalWidth}}×{{originalHeight}} 較大，已縮到工作尺寸 {{width}}×{{height}} 後處理。",
@@ -398,13 +412,20 @@
           "errors.OUT_OF_MEMORY": "記憶體不足，無法繼續處理；請關閉其他分頁後重試或換較小圖片",
           "errors.CANCELLED": "操作已取消",
           "errors.ENCODE_FAILED": "匯出編碼失敗，請降低輸出尺寸後重試",
-          "errors.WORKER_UNAVAILABLE": "背景執行緒不可用，無法在目前裝置執行修復模型"
+          "errors.WORKER_UNAVAILABLE": "背景執行緒不可用，無法在目前裝置執行修復模型",
+          "deblur.title": "去模糊 / 模糊修復",
+          "deblur.description": "使用 OpenCV NAFNet 分塊去模糊，改善手震、失焦造成的模糊；不改變圖片尺寸。",
+          "deblur.strength": "去模糊強度",
+          "deblur.hint": "首次使用需下載約 88 MB 模型，依 384 像素分塊處理，耗時較長；建議在效能較好的電腦上使用，並先用「原圖對比」檢視效果。",
+          "deblur.run": "開始去模糊",
+          "history.deblur": "去模糊",
+          "models.nafnet-deblur.name": "NAFNet 去模糊"
         },
         "ja": {
           "privacy": "修復処理はすべて現在のブラウザ内で完結し、写真はアップロードされません。各機能を初めて使うときだけ必要なモデルをダウンロードし、ブラウザにキャッシュします。",
-          "aiNotice": "傷の補修・カラー化・顔の強調は AI による推定補完であり、元の姿と異なる場合があります。元の写真を残して自分で判断してください。",
+          "aiNotice": "傷の補修・ぼかし除去・カラー化・顔の強調は AI による推定補完であり、元の姿と異なる場合があります。元の写真を残して自分で判断してください。",
           "limits": "1 枚 50 MB まで。作業用の長辺は最大 2048 px、出力は最大 1600 万画素です。初版では自動傷検出・一括処理・動画には対応しません。",
-          "limitedDevice": "この端末は性能が低いため、カラー化や顔の強調などの重いモデル機能を非表示にしています。",
+          "limitedDevice": "この端末は性能が低いため、ぼかし除去・カラー化・顔の強調などの重いモデル機能を非表示にしています。",
           "dropHint": "古い写真をドロップ、またはクリックして選択",
           "formats": "JPEG / PNG / WebP に対応。EXIF の向きを自動で反映します",
           "downscaled": "元画像（{{originalWidth}}×{{originalHeight}}）が大きいため、作業サイズ {{width}}×{{height}} に縮小して処理します。",
@@ -518,13 +539,20 @@
           "errors.OUT_OF_MEMORY": "メモリ不足で処理を続けられません。他のタブを閉じて再試行するか、小さい画像を使ってください",
           "errors.CANCELLED": "処理はキャンセルされました",
           "errors.ENCODE_FAILED": "書き出しのエンコードに失敗しました。出力サイズを下げて再試行してください",
-          "errors.WORKER_UNAVAILABLE": "バックグラウンドスレッドが使えないため、この端末では修復モデルを実行できません"
+          "errors.WORKER_UNAVAILABLE": "バックグラウンドスレッドが使えないため、この端末では修復モデルを実行できません",
+          "deblur.title": "ぼかし除去 / シャープ化",
+          "deblur.description": "OpenCV NAFNet でタイル分割しながらぼかしを除去し、手ぶれやピンボケを改善します。画像サイズは変わりません。",
+          "deblur.strength": "ぼかし除去の強さ",
+          "deblur.hint": "初回は約 88 MB のモデルをダウンロードし、384 px のタイル単位で処理するため時間がかかります。性能の高いパソコンでの利用と、元画像との比較での確認をおすすめします。",
+          "deblur.run": "ぼかしを除去",
+          "history.deblur": "ぼかし除去",
+          "models.nafnet-deblur.name": "NAFNet ぼかし除去"
         },
         "fr": {
           "privacy": "Toute la restauration se fait localement dans ce navigateur ; les photos ne sont jamais envoyées. Les modèles sont téléchargés à la demande au premier usage puis mis en cache par le navigateur.",
-          "aiNotice": "La réparation des rayures, la colorisation et l’amélioration des visages sont des complétions estimées par IA et peuvent différer de l’original ; conservez la photo source et jugez vous-même.",
+          "aiNotice": "La réparation des rayures, la correction du flou, la colorisation et l’amélioration des visages sont des complétions estimées par IA et peuvent différer de l’original ; conservez la photo source et jugez vous-même.",
           "limits": "Une photo jusqu’à 50 Mo ; côté long de travail limité à 2048 px et sortie à 16 mégapixels. La première version n’inclut pas la détection automatique des rayures, le traitement par lot ni la vidéo.",
-          "limitedDevice": "Cet appareil semble peu puissant : les modules lourds de colorisation et d’amélioration des visages sont masqués.",
+          "limitedDevice": "Cet appareil semble peu puissant : les modules lourds de correction du flou, de colorisation et d’amélioration des visages sont masqués.",
           "dropHint": "Déposez une vieille photo ici ou cliquez pour en choisir une",
           "formats": "JPEG / PNG / WebP ; l’orientation EXIF est appliquée automatiquement",
           "downscaled": "La source ({{originalWidth}}×{{originalHeight}}) est grande : elle a été réduite à la taille de travail {{width}}×{{height}}.",
@@ -638,13 +666,20 @@
           "errors.OUT_OF_MEMORY": "Mémoire insuffisante ; fermez d’autres onglets et réessayez ou utilisez une photo plus petite",
           "errors.CANCELLED": "Opération annulée",
           "errors.ENCODE_FAILED": "Échec de l’encodage à l’export ; réduisez la taille de sortie",
-          "errors.WORKER_UNAVAILABLE": "Thread d’arrière-plan indisponible ; les modèles ne peuvent pas s’exécuter sur cet appareil"
+          "errors.WORKER_UNAVAILABLE": "Thread d’arrière-plan indisponible ; les modèles ne peuvent pas s’exécuter sur cet appareil",
+          "deblur.title": "Correction du flou / netteté",
+          "deblur.description": "Défloutage par tuiles avec OpenCV NAFNet pour réduire le flou de mouvement et de mise au point ; les dimensions ne changent pas.",
+          "deblur.strength": "Force de la correction du flou",
+          "deblur.hint": "Le premier usage télécharge environ 88 Mo et la photo est traitée par tuiles de 384 px, ce qui peut être long. Un ordinateur assez puissant est recommandé ; utilisez Comparer pour juger du résultat.",
+          "deblur.run": "Corriger le flou",
+          "history.deblur": "Correction du flou",
+          "models.nafnet-deblur.name": "NAFNet correction du flou"
         },
         "de": {
           "privacy": "Die gesamte Wiederherstellung läuft lokal in diesem Browser; Fotos werden nie hochgeladen. Modelle werden bei der ersten Nutzung einer Funktion bei Bedarf heruntergeladen und dann vom Browser zwischengespeichert.",
-          "aiNotice": "Kratzerreparatur, Kolorierung und Gesichtsverbesserung sind KI-Schätzungen und können vom Original abweichen; bewahren Sie das Ausgangsfoto auf und beurteilen Sie selbst.",
+          "aiNotice": "Kratzerreparatur, Unschärfekorrektur, Kolorierung und Gesichtsverbesserung sind KI-Schätzungen und können vom Original abweichen; bewahren Sie das Ausgangsfoto auf und beurteilen Sie selbst.",
           "limits": "Ein Foto bis 50 MB; lange Arbeitsseite max. 2048 px, Ausgabe max. 16 Megapixel. Die erste Version enthält keine automatische Kratzererkennung, Stapelverarbeitung oder Videos.",
-          "limitedDevice": "Dieses Gerät wirkt leistungsschwach; die schweren Module Kolorierung und Gesichtsverbesserung sind ausgeblendet.",
+          "limitedDevice": "Dieses Gerät wirkt leistungsschwach; die schweren Module Unschärfekorrektur, Kolorierung und Gesichtsverbesserung sind ausgeblendet.",
           "dropHint": "Altes Foto hier ablegen oder klicken zum Auswählen",
           "formats": "JPEG / PNG / WebP; EXIF-Ausrichtung wird automatisch angewendet",
           "downscaled": "Die Quelle ({{originalWidth}}×{{originalHeight}}) ist groß und wurde auf die Arbeitsgröße {{width}}×{{height}} verkleinert.",
@@ -758,13 +793,20 @@
           "errors.OUT_OF_MEMORY": "Nicht genügend Speicher; andere Tabs schließen und neu versuchen oder kleineres Foto nutzen",
           "errors.CANCELLED": "Vorgang abgebrochen",
           "errors.ENCODE_FAILED": "Export-Kodierung fehlgeschlagen; Ausgabegröße verringern",
-          "errors.WORKER_UNAVAILABLE": "Hintergrund-Thread nicht verfügbar; Modelle können auf diesem Gerät nicht laufen"
+          "errors.WORKER_UNAVAILABLE": "Hintergrund-Thread nicht verfügbar; Modelle können auf diesem Gerät nicht laufen",
+          "deblur.title": "Unschärfe entfernen / schärfen",
+          "deblur.description": "Gekachelte Schärfung mit OpenCV NAFNet gegen Verwacklungs- und Fokusunschärfe; die Bildgröße bleibt unverändert.",
+          "deblur.strength": "Stärke der Unschärfekorrektur",
+          "deblur.hint": "Beim ersten Mal werden ca. 88 MB heruntergeladen; das Foto wird in 384-px-Kacheln verarbeitet, was dauern kann. Ein leistungsfähiger Computer wird empfohlen; mit „Vergleichen“ das Ergebnis prüfen.",
+          "deblur.run": "Unschärfe korrigieren",
+          "history.deblur": "Unschärfekorrektur",
+          "models.nafnet-deblur.name": "NAFNet Unschärfekorrektur"
         },
         "it": {
           "privacy": "Tutto il ripristino avviene localmente in questo browser; le foto non vengono mai caricate. I modelli vengono scaricati al primo uso di una funzione e poi memorizzati nella cache del browser.",
-          "aiNotice": "Riparazione dei graffi, colorazione e miglioramento dei volti sono stime IA e possono differire dall’originale; conserva la foto sorgente e valuta tu stesso.",
+          "aiNotice": "Riparazione dei graffi, correzione della sfocatura, colorazione e miglioramento dei volti sono stime IA e possono differire dall’originale; conserva la foto sorgente e valuta tu stesso.",
           "limits": "Una foto fino a 50 MB; lato lungo di lavoro max 2048 px e output max 16 megapixel. La prima versione non include rilevamento automatico dei graffi, elaborazione in batch o video.",
-          "limitedDevice": "Il dispositivo sembra poco potente: i moduli pesanti di colorazione e miglioramento dei volti sono nascosti.",
+          "limitedDevice": "Il dispositivo sembra poco potente: i moduli pesanti di correzione sfocatura, colorazione e miglioramento dei volti sono nascosti.",
           "dropHint": "Trascina qui una vecchia foto oppure fai clic per sceglierla",
           "formats": "JPEG / PNG / WebP; l’orientamento EXIF viene applicato automaticamente",
           "downscaled": "La sorgente ({{originalWidth}}×{{originalHeight}}) è grande ed è stata ridotta alla dimensione di lavoro {{width}}×{{height}}.",
@@ -878,13 +920,20 @@
           "errors.OUT_OF_MEMORY": "Memoria insufficiente; chiudi altre schede e riprova o usa una foto più piccola",
           "errors.CANCELLED": "Operazione annullata",
           "errors.ENCODE_FAILED": "Codifica di esportazione fallita; riduci le dimensioni di output",
-          "errors.WORKER_UNAVAILABLE": "Thread in background non disponibile; i modelli non possono essere eseguiti su questo dispositivo"
+          "errors.WORKER_UNAVAILABLE": "Thread in background non disponibile; i modelli non possono essere eseguiti su questo dispositivo",
+          "deblur.title": "Rimozione sfocatura / nitidezza",
+          "deblur.description": "Rimozione della sfocatura a tasselli con OpenCV NAFNet per ridurre sfocatura da movimento e fuori fuoco; le dimensioni restano invariate.",
+          "deblur.strength": "Intensità correzione sfocatura",
+          "deblur.hint": "Al primo uso scarica circa 88 MB e la foto viene elaborata a tasselli da 384 px, quindi può richiedere tempo. Meglio un computer abbastanza potente; usa Confronta per valutare il risultato.",
+          "deblur.run": "Riduci la sfocatura",
+          "history.deblur": "Rimozione sfocatura",
+          "models.nafnet-deblur.name": "NAFNet rimozione sfocatura"
         },
         "es": {
           "privacy": "Todo el retoque se realiza localmente en este navegador; las fotos nunca se suben. Los modelos se descargan bajo demanda la primera vez que usas una función y luego quedan en la caché del navegador.",
-          "aiNotice": "La reparación de rasguños, la colorización y el realce de rostros son estimaciones de IA y pueden diferir del original; conserva la foto original y juzga tú mismo.",
+          "aiNotice": "La reparación de rasguños, la corrección del desenfoque, la colorización y el realce de rostros son estimaciones de IA y pueden diferir del original; conserva la foto original y juzga tú mismo.",
           "limits": "Una foto de hasta 50 MB; lado largo de trabajo máx. 2048 px y salida máx. 16 megapíxeles. La primera versión no incluye detección automática de rasguños, procesamiento por lotes ni vídeo.",
-          "limitedDevice": "Este dispositivo parece de gama baja, así que se ocultaron los módulos pesados de colorización y realce de rostros.",
+          "limitedDevice": "Este dispositivo parece de gama baja, así que se ocultaron los módulos pesados de corrección del desenfoque, colorización y realce de rostros.",
           "dropHint": "Arrastra una foto antigua aquí o haz clic para elegirla",
           "formats": "JPEG / PNG / WebP; la orientación EXIF se aplica automáticamente",
           "downscaled": "El original ({{originalWidth}}×{{originalHeight}}) es grande y se redujo al tamaño de trabajo {{width}}×{{height}}.",
@@ -998,13 +1047,20 @@
           "errors.OUT_OF_MEMORY": "Memoria insuficiente; cierra otras pestañas y reintenta o usa una foto más pequeña",
           "errors.CANCELLED": "Operación cancelada",
           "errors.ENCODE_FAILED": "Falló la codificación de exportación; reduce el tamaño de salida",
-          "errors.WORKER_UNAVAILABLE": "Hilo en segundo plano no disponible; los modelos no pueden ejecutarse en este dispositivo"
+          "errors.WORKER_UNAVAILABLE": "Hilo en segundo plano no disponible; los modelos no pueden ejecutarse en este dispositivo",
+          "deblur.title": "Quitar desenfoque / enfocar",
+          "deblur.description": "Eliminación del desenfoque por bloques con OpenCV NAFNet para reducir el desenfoque de movimiento y de enfoque; las dimensiones no cambian.",
+          "deblur.strength": "Intensidad de la corrección",
+          "deblur.hint": "La primera vez descarga unos 88 MB y la foto se procesa en bloques de 384 px, así que puede tardar. Se recomienda un equipo razonablemente potente; usa Comparar para juzgar el resultado.",
+          "deblur.run": "Corregir el desenfoque",
+          "history.deblur": "Quitar desenfoque",
+          "models.nafnet-deblur.name": "NAFNet quitar desenfoque"
         },
         "pt": {
           "privacy": "Toda a restauração acontece localmente neste navegador; as fotos nunca são enviadas. Os modelos são baixados sob demanda na primeira vez que uma função é usada e depois ficam em cache no navegador.",
-          "aiNotice": "A reparação de riscos, a colorização e o realce de rostos são estimativas de IA e podem diferir do original; guarde a foto original e avalie você mesmo.",
+          "aiNotice": "A reparação de riscos, a correção do desfoque, a colorização e o realce de rostos são estimativas de IA e podem diferir do original; guarde a foto original e avalie você mesmo.",
           "limits": "Uma foto de até 50 MB; lado maior de trabalho máx. 2048 px e saída máx. 16 megapixels. A primeira versão não inclui deteção automática de riscos, processamento em lote nem vídeo.",
-          "limitedDevice": "Este dispositivo parece ter pouca potência; os módulos pesados de colorização e realce de rostos foram ocultados.",
+          "limitedDevice": "Este dispositivo parece ter pouca potência; os módulos pesados de correção do desfoque, colorização e realce de rostos foram ocultados.",
           "dropHint": "Arraste uma foto antiga para aqui ou clique para escolher",
           "formats": "JPEG / PNG / WebP; a orientação EXIF é aplicada automaticamente",
           "downscaled": "O original ({{originalWidth}}×{{originalHeight}}) é grande e foi reduzido para o tamanho de trabalho {{width}}×{{height}}.",
@@ -1118,7 +1174,14 @@
           "errors.OUT_OF_MEMORY": "Memória insuficiente; feche outros separadores e tente novamente ou use uma foto menor",
           "errors.CANCELLED": "Operação cancelada",
           "errors.ENCODE_FAILED": "Falhou a codificação de exportação; reduza o tamanho de saída",
-          "errors.WORKER_UNAVAILABLE": "Thread em segundo plano indisponível; os modelos não podem ser executados neste dispositivo"
+          "errors.WORKER_UNAVAILABLE": "Thread em segundo plano indisponível; os modelos não podem ser executados neste dispositivo",
+          "deblur.title": "Remover desfoque / nitidez",
+          "deblur.description": "Remoção do desfoque em blocos com OpenCV NAFNet para reduzir desfoque de movimento e de foco; as dimensões não mudam.",
+          "deblur.strength": "Intensidade da correção do desfoque",
+          "deblur.hint": "Na primeira utilização descarrega cerca de 88 MB e a foto é processada em blocos de 384 px, pelo que pode demorar. Recomenda-se um computador razoavelmente potente; use Comparar para avaliar o resultado.",
+          "deblur.run": "Corrigir o desfoque",
+          "history.deblur": "Remover desfoque",
+          "models.nafnet-deblur.name": "NAFNet remoção de desfoque"
         }
       }
     }

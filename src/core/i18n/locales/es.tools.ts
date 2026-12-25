@@ -5,14 +5,22 @@ import type { ToolStringsResources } from '@/core/i18n/types';
 const esTools = {
   tools: {
     'photo-restore': {
+      deblur: {
+        title: 'Quitar desenfoque / enfocar',
+        description:
+          'Eliminación del desenfoque por bloques con OpenCV NAFNet para reducir el desenfoque de movimiento y de enfoque; las dimensiones no cambian.',
+        strength: 'Intensidad de la corrección',
+        hint: 'La primera vez descarga unos 88 MB y la foto se procesa en bloques de 384 px, así que puede tardar. Se recomienda un equipo razonablemente potente; usa Comparar para juzgar el resultado.',
+        run: 'Corregir el desenfoque',
+      },
       privacy:
         'Todo el retoque se realiza localmente en este navegador; las fotos nunca se suben. Los modelos se descargan bajo demanda la primera vez que usas una función y luego quedan en la caché del navegador.',
       aiNotice:
-        'La reparación de rasguños, la colorización y el realce de rostros son estimaciones de IA y pueden diferir del original; conserva la foto original y juzga tú mismo.',
+        'La reparación de rasguños, la corrección del desenfoque, la colorización y el realce de rostros son estimaciones de IA y pueden diferir del original; conserva la foto original y juzga tú mismo.',
       limits:
         'Una foto de hasta 50 MB; lado largo de trabajo máx. 2048 px y salida máx. 16 megapíxeles. La primera versión no incluye detección automática de rasguños, procesamiento por lotes ni vídeo.',
       limitedDevice:
-        'Este dispositivo parece de gama baja, así que se ocultaron los módulos pesados de colorización y realce de rostros.',
+        'Este dispositivo parece de gama baja, así que se ocultaron los módulos pesados de corrección del desenfoque, colorización y realce de rostros.',
       dropHint: 'Arrastra una foto antigua aquí o haz clic para elegirla',
       formats: 'JPEG / PNG / WebP; la orientación EXIF se aplica automáticamente',
       downscaled:
@@ -113,6 +121,7 @@ const esTools = {
         upscale2: 'Superresolución 2×',
         upscale4: 'Superresolución 4×',
         face: 'Rostros',
+        deblur: 'Quitar desenfoque',
       },
       cache: {
         title: 'Caché local de modelos',
@@ -163,6 +172,9 @@ const esTools = {
         },
         'ddcolor-tiny': {
           name: 'DDColor colorización',
+        },
+        'nafnet-deblur': {
+          name: 'NAFNet quitar desenfoque',
         },
       },
       errors: {

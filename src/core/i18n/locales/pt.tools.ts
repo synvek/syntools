@@ -5,14 +5,22 @@ import type { ToolStringsResources } from '@/core/i18n/types';
 const ptTools = {
   tools: {
     'photo-restore': {
+      deblur: {
+        title: 'Remover desfoque / nitidez',
+        description:
+          'Remoção do desfoque em blocos com OpenCV NAFNet para reduzir desfoque de movimento e de foco; as dimensões não mudam.',
+        strength: 'Intensidade da correção do desfoque',
+        hint: 'Na primeira utilização descarrega cerca de 88 MB e a foto é processada em blocos de 384 px, pelo que pode demorar. Recomenda-se um computador razoavelmente potente; use Comparar para avaliar o resultado.',
+        run: 'Corrigir o desfoque',
+      },
       privacy:
         'Toda a restauração acontece localmente neste navegador; as fotos nunca são enviadas. Os modelos são baixados sob demanda na primeira vez que uma função é usada e depois ficam em cache no navegador.',
       aiNotice:
-        'A reparação de riscos, a colorização e o realce de rostos são estimativas de IA e podem diferir do original; guarde a foto original e avalie você mesmo.',
+        'A reparação de riscos, a correção do desfoque, a colorização e o realce de rostos são estimativas de IA e podem diferir do original; guarde a foto original e avalie você mesmo.',
       limits:
         'Uma foto de até 50 MB; lado maior de trabalho máx. 2048 px e saída máx. 16 megapixels. A primeira versão não inclui deteção automática de riscos, processamento em lote nem vídeo.',
       limitedDevice:
-        'Este dispositivo parece ter pouca potência; os módulos pesados de colorização e realce de rostos foram ocultados.',
+        'Este dispositivo parece ter pouca potência; os módulos pesados de correção do desfoque, colorização e realce de rostos foram ocultados.',
       dropHint: 'Arraste uma foto antiga para aqui ou clique para escolher',
       formats: 'JPEG / PNG / WebP; a orientação EXIF é aplicada automaticamente',
       downscaled:
@@ -112,6 +120,7 @@ const ptTools = {
         upscale2: 'Super-resolução 2×',
         upscale4: 'Super-resolução 4×',
         face: 'Rostos',
+        deblur: 'Remover desfoque',
       },
       cache: {
         title: 'Cache local de modelos',
@@ -162,6 +171,9 @@ const ptTools = {
         },
         'ddcolor-tiny': {
           name: 'DDColor colorização',
+        },
+        'nafnet-deblur': {
+          name: 'NAFNet remoção de desfoque',
         },
       },
       errors: {

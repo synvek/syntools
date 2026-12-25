@@ -5,14 +5,22 @@ import type { ToolStringsResources } from '@/core/i18n/types';
 const deTools = {
   tools: {
     'photo-restore': {
+      deblur: {
+        title: 'Unschärfe entfernen / schärfen',
+        description:
+          'Gekachelte Schärfung mit OpenCV NAFNet gegen Verwacklungs- und Fokusunschärfe; die Bildgröße bleibt unverändert.',
+        strength: 'Stärke der Unschärfekorrektur',
+        hint: 'Beim ersten Mal werden ca. 88 MB heruntergeladen; das Foto wird in 384-px-Kacheln verarbeitet, was dauern kann. Ein leistungsfähiger Computer wird empfohlen; mit „Vergleichen“ das Ergebnis prüfen.',
+        run: 'Unschärfe korrigieren',
+      },
       privacy:
         'Die gesamte Wiederherstellung läuft lokal in diesem Browser; Fotos werden nie hochgeladen. Modelle werden bei der ersten Nutzung einer Funktion bei Bedarf heruntergeladen und dann vom Browser zwischengespeichert.',
       aiNotice:
-        'Kratzerreparatur, Kolorierung und Gesichtsverbesserung sind KI-Schätzungen und können vom Original abweichen; bewahren Sie das Ausgangsfoto auf und beurteilen Sie selbst.',
+        'Kratzerreparatur, Unschärfekorrektur, Kolorierung und Gesichtsverbesserung sind KI-Schätzungen und können vom Original abweichen; bewahren Sie das Ausgangsfoto auf und beurteilen Sie selbst.',
       limits:
         'Ein Foto bis 50 MB; lange Arbeitsseite max. 2048 px, Ausgabe max. 16 Megapixel. Die erste Version enthält keine automatische Kratzererkennung, Stapelverarbeitung oder Videos.',
       limitedDevice:
-        'Dieses Gerät wirkt leistungsschwach; die schweren Module Kolorierung und Gesichtsverbesserung sind ausgeblendet.',
+        'Dieses Gerät wirkt leistungsschwach; die schweren Module Unschärfekorrektur, Kolorierung und Gesichtsverbesserung sind ausgeblendet.',
       dropHint: 'Altes Foto hier ablegen oder klicken zum Auswählen',
       formats: 'JPEG / PNG / WebP; EXIF-Ausrichtung wird automatisch angewendet',
       downscaled:
@@ -113,6 +121,7 @@ const deTools = {
         upscale2: 'Superauflösung 2×',
         upscale4: 'Superauflösung 4×',
         face: 'Gesichter',
+        deblur: 'Unschärfekorrektur',
       },
       cache: {
         title: 'Lokaler Modell-Cache',
@@ -163,6 +172,9 @@ const deTools = {
         },
         'ddcolor-tiny': {
           name: 'DDColor Kolorierung',
+        },
+        'nafnet-deblur': {
+          name: 'NAFNet Unschärfekorrektur',
         },
       },
       errors: {

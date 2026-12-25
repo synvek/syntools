@@ -154,7 +154,7 @@ const pt = {
     'photo-restore': {
       name: 'Restaurar fotos',
       description:
-        'Restaure fotos antigas localmente no navegador: riscos, dominantes de cor, colorização, super-resolução e rostos, sem uploads',
+        'Restaure fotos antigas localmente no navegador: riscos, desfoque, dominantes de cor, colorização, super-resolução e rostos, sem uploads',
     },
     'image-ocr': {
       name: 'OCR de imagens (lote)',

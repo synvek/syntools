@@ -3,13 +3,20 @@
 const zhTools = {
   tools: {
     'photo-restore': {
+      deblur: {
+        title: '去模糊 / 模糊修复',
+        description: '使用 OpenCV NAFNet 分块去模糊，改善手抖、失焦导致的模糊；不改变图片尺寸。',
+        strength: '去模糊强度',
+        hint: '首次使用需下载约 88 MB 模型，按 384 像素分块处理，耗时较长；建议在性能较好的电脑上使用，并先用「原图对比」查看效果。',
+        run: '开始去模糊',
+      },
       privacy:
         '所有修复都在当前浏览器本地完成，照片不会上传。只有使用对应功能时才按需下载所需模型，下载后由浏览器缓存复用。',
       aiNotice:
-        '划痕修补、黑白上色与人脸增强属于 AI 推测补全，结果可能与原貌不同，请保留原图并自行判断。',
+        '划痕修补、去模糊、黑白上色与人脸增强属于 AI 推测补全，结果可能与原貌不同，请保留原图并自行判断。',
       limits:
         '单张上限 50 MB；工作长边最多 2048 px，输出最多 1600 万像素。首版不做自动划痕检测、批量与视频。',
-      limitedDevice: '当前设备性能较低，已隐藏黑白上色与人脸增强等重模型功能。',
+      limitedDevice: '当前设备性能较低，已隐藏去模糊、黑白上色与人脸增强等重模型功能。',
       dropHint: '拖入一张老照片，或点击选择图片',
       formats: '支持 JPEG / PNG / WebP，按 EXIF 方向自动摆正',
       downscaled:
@@ -103,6 +110,7 @@ const zhTools = {
         upscale2: '超分 2×',
         upscale4: '超分 4×',
         face: '人脸增强',
+        deblur: '去模糊',
       },
       cache: {
         title: '本地模型缓存',
@@ -151,6 +159,9 @@ const zhTools = {
         },
         'ddcolor-tiny': {
           name: 'DDColor 黑白上色',
+        },
+        'nafnet-deblur': {
+          name: 'NAFNet 去模糊',
         },
       },
       errors: {

@@ -155,7 +155,7 @@ const it = {
     'photo-restore': {
       name: 'Restauro foto',
       description:
-        'Ripristina vecchie foto localmente nel browser: graffi, dominanti di colore, colorazione, super-risoluzione e volti, senza caricamenti',
+        'Ripristina vecchie foto localmente nel browser: graffi, sfocatura, dominanti di colore, colorazione, super-risoluzione e volti, senza caricamenti',
     },
     'image-ocr': {
       name: 'OCR di immagini (lotti)',

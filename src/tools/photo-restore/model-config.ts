@@ -25,9 +25,10 @@ export type PhotoModelId =
   | 'lama'
   | 'yunet'
   | 'gfpgan'
-  | 'ddcolor-tiny';
+  | 'ddcolor-tiny'
+  | 'nafnet-deblur';
 
-export type PhotoModelKind = 'upscale' | 'inpaint' | 'face' | 'colorize';
+export type PhotoModelKind = 'upscale' | 'inpaint' | 'face' | 'colorize' | 'deblur';
 
 export interface PhotoModelSpec {
   id: PhotoModelId;
@@ -120,6 +121,14 @@ const MODELS: Record<PhotoModelId, PhotoModelSpec> = {
     112_723_138,
     'e983347272b8e218edc974a0af2bd66f53b73212abb800e103c64806e4c14a14',
   ),
+  'nafnet-deblur': model(
+    'nafnet-deblur',
+    'deblur',
+    'opencv/deblurring_nafnet/resolve/main/deblurring_nafnet_2025may.onnx',
+    'MIT',
+    91_736_251,
+    '07263f416febecce10193dd648e950b22e397cf521eedab1a114ef77b2bc9587',
+  ),
 };
 
 export const PHOTO_MODEL_SPECS = MODELS;
@@ -148,4 +157,5 @@ export const PHOTO_OPERATION_MODELS = {
   inpaintMigan: ['migan'],
   face: ['yunet', 'gfpgan'],
   colorize: ['ddcolor-tiny'],
+  deblur: ['nafnet-deblur'],
 } as const satisfies Record<string, readonly PhotoModelId[]>;

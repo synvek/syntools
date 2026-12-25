@@ -174,6 +174,7 @@ export default function PhotoRestoreTool() {
   const [colorStrength, setColorStrength] = useState(80);
   const [colorizeStrength, setColorizeStrength] = useState(85);
   const [forceColorize, setForceColorize] = useState(false);
+  const [deblurStrength, setDeblurStrength] = useState(80);
   const [faceStrength, setFaceStrength] = useState(65);
   const [faceBoxes, setFaceBoxes] = useState<FaceCandidate[] | null>(null);
 
@@ -355,6 +356,7 @@ export default function PhotoRestoreTool() {
     setColorStrength(80);
     setColorizeStrength(85);
     setForceColorize(false);
+    setDeblurStrength(80);
     setFaceStrength(65);
   };
 
@@ -419,6 +421,7 @@ export default function PhotoRestoreTool() {
     setColorStrength(80);
     setColorizeStrength(85);
     setForceColorize(false);
+    setDeblurStrength(80);
     setFaceStrength(65);
     setNotice(
       downscaled
@@ -580,6 +583,18 @@ export default function PhotoRestoreTool() {
     void withModelPreflight(['ddcolor-tiny'], () =>
       runWorkerJob({ op: 'colorize', image: working, strength: colorizeStrength / 100 }, (result) =>
         commitResult(result.image, 'history.colorize'),
+      ),
+    );
+  };
+
+  const runDeblur = () => {
+    if (!working || running) return;
+    if (deblurStrength === 0) return;
+    setError(null);
+    setNotice(null);
+    void withModelPreflight(['nafnet-deblur'], () =>
+      runWorkerJob({ op: 'deblur', image: working, strength: deblurStrength / 100 }, (result) =>
+        commitResult(result.image, 'history.deblur'),
       ),
     );
   };
@@ -1093,6 +1108,31 @@ export default function PhotoRestoreTool() {
                   className={actionClass}
                 >
                   {t('tools.photo-restore.colorize.run')}
+                </button>
+              </Panel>
+            )}
+
+            {!limitedDevice && (
+              <Panel
+                title={t('tools.photo-restore.deblur.title')}
+                description={t('tools.photo-restore.deblur.description')}
+              >
+                <Slider
+                  label={t('tools.photo-restore.deblur.strength')}
+                  value={deblurStrength}
+                  disabled={running}
+                  onChange={setDeblurStrength}
+                />
+                <p className="text-xs leading-5 text-gray-500 dark:text-gray-400">
+                  {t('tools.photo-restore.deblur.hint')}
+                </p>
+                <button
+                  type="button"
+                  onClick={runDeblur}
+                  disabled={running || deblurStrength === 0}
+                  className={actionClass}
+                >
+                  {t('tools.photo-restore.deblur.run')}
                 </button>
               </Panel>
             )}

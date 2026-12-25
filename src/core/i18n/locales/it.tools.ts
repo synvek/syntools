@@ -5,14 +5,22 @@ import type { ToolStringsResources } from '@/core/i18n/types';
 const itTools = {
   tools: {
     'photo-restore': {
+      deblur: {
+        title: 'Rimozione sfocatura / nitidezza',
+        description:
+          'Rimozione della sfocatura a tasselli con OpenCV NAFNet per ridurre sfocatura da movimento e fuori fuoco; le dimensioni restano invariate.',
+        strength: 'Intensità correzione sfocatura',
+        hint: 'Al primo uso scarica circa 88 MB e la foto viene elaborata a tasselli da 384 px, quindi può richiedere tempo. Meglio un computer abbastanza potente; usa Confronta per valutare il risultato.',
+        run: 'Riduci la sfocatura',
+      },
       privacy:
         'Tutto il ripristino avviene localmente in questo browser; le foto non vengono mai caricate. I modelli vengono scaricati al primo uso di una funzione e poi memorizzati nella cache del browser.',
       aiNotice:
-        'Riparazione dei graffi, colorazione e miglioramento dei volti sono stime IA e possono differire dall’originale; conserva la foto sorgente e valuta tu stesso.',
+        'Riparazione dei graffi, correzione della sfocatura, colorazione e miglioramento dei volti sono stime IA e possono differire dall’originale; conserva la foto sorgente e valuta tu stesso.',
       limits:
         'Una foto fino a 50 MB; lato lungo di lavoro max 2048 px e output max 16 megapixel. La prima versione non include rilevamento automatico dei graffi, elaborazione in batch o video.',
       limitedDevice:
-        'Il dispositivo sembra poco potente: i moduli pesanti di colorazione e miglioramento dei volti sono nascosti.',
+        'Il dispositivo sembra poco potente: i moduli pesanti di correzione sfocatura, colorazione e miglioramento dei volti sono nascosti.',
       dropHint: 'Trascina qui una vecchia foto oppure fai clic per sceglierla',
       formats: 'JPEG / PNG / WebP; l’orientamento EXIF viene applicato automaticamente',
       downscaled:
@@ -113,6 +121,7 @@ const itTools = {
         upscale2: 'Super-risoluzione 2×',
         upscale4: 'Super-risoluzione 4×',
         face: 'Volti',
+        deblur: 'Rimozione sfocatura',
       },
       cache: {
         title: 'Cache locale dei modelli',
@@ -163,6 +172,9 @@ const itTools = {
         },
         'ddcolor-tiny': {
           name: 'DDColor colorazione',
+        },
+        'nafnet-deblur': {
+          name: 'NAFNet rimozione sfocatura',
         },
       },
       errors: {

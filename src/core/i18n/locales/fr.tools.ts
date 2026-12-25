@@ -5,14 +5,22 @@ import type { ToolStringsResources } from '@/core/i18n/types';
 const frTools = {
   tools: {
     'photo-restore': {
+      deblur: {
+        title: 'Correction du flou / netteté',
+        description:
+          'Défloutage par tuiles avec OpenCV NAFNet pour réduire le flou de mouvement et de mise au point ; les dimensions ne changent pas.',
+        strength: 'Force de la correction du flou',
+        hint: 'Le premier usage télécharge environ 88 Mo et la photo est traitée par tuiles de 384 px, ce qui peut être long. Un ordinateur assez puissant est recommandé ; utilisez Comparer pour juger du résultat.',
+        run: 'Corriger le flou',
+      },
       privacy:
         'Toute la restauration se fait localement dans ce navigateur ; les photos ne sont jamais envoyées. Les modèles sont téléchargés à la demande au premier usage puis mis en cache par le navigateur.',
       aiNotice:
-        'La réparation des rayures, la colorisation et l’amélioration des visages sont des complétions estimées par IA et peuvent différer de l’original ; conservez la photo source et jugez vous-même.',
+        'La réparation des rayures, la correction du flou, la colorisation et l’amélioration des visages sont des complétions estimées par IA et peuvent différer de l’original ; conservez la photo source et jugez vous-même.',
       limits:
         'Une photo jusqu’à 50 Mo ; côté long de travail limité à 2048 px et sortie à 16 mégapixels. La première version n’inclut pas la détection automatique des rayures, le traitement par lot ni la vidéo.',
       limitedDevice:
-        'Cet appareil semble peu puissant : les modules lourds de colorisation et d’amélioration des visages sont masqués.',
+        'Cet appareil semble peu puissant : les modules lourds de correction du flou, de colorisation et d’amélioration des visages sont masqués.',
       dropHint: 'Déposez une vieille photo ici ou cliquez pour en choisir une',
       formats: 'JPEG / PNG / WebP ; l’orientation EXIF est appliquée automatiquement',
       downscaled:
@@ -113,6 +121,7 @@ const frTools = {
         upscale2: 'Super-résolution 2×',
         upscale4: 'Super-résolution 4×',
         face: 'Visages',
+        deblur: 'Correction du flou',
       },
       cache: {
         title: 'Cache local des modèles',
@@ -163,6 +172,9 @@ const frTools = {
         },
         'ddcolor-tiny': {
           name: 'DDColor colorisation',
+        },
+        'nafnet-deblur': {
+          name: 'NAFNet correction du flou',
         },
       },
       errors: {
