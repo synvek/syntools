@@ -3,6 +3,7 @@
 - feat(image-ocr): add local batch OCR tool with PaddleOCR
 - feat(photo-restore): add local old-photo restoration tool (scratch repair, deblurring, color correction, colorization, upscaling, face enhancement)
 - feat(ml): share ONNX Runtime Web 1.31.1 runtime with chunked WASM and cached model assets
+- feat(seo): add crawlable guides, HowTo/FAQPage structured data, dedicated share cards and llms.txt AI facts for photo-restore and image-ocr
 
 ## 0.17.3
 

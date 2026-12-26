@@ -315,10 +315,12 @@ syntools/
 - 站内链接由 `core/components/LocaleLink.tsx` 与 `useLocalizedPath()` 自动补前缀，漏写一处就等于把用户甩回另一种语言
 - `core/seo/meta.ts` 在路由或语言变化时同步 `<html lang>`、`meta description`、`og:locale`、`canonical` 与 hreflang —— 这既是无障碍要求（屏幕阅读器与字体 fallback 依赖 `lang`），也避免 head 与页面内容自相矛盾
 - SEO 文案集中在 `core/seo/copy.ts`（运行期）与 `core/seo/sections.ts`（只给预渲染的正文小节），后者不进首屏包
+- 旗舰 AI 工具（`photo-restore`、`image-ocr`）在 `core/seo/toolGuides.ts` 中按 SEO 语言手写指南（带关键词的 `seoTitle` / `seoDescription`、功能列表、使用步骤、FAQ）。预渲染把指南写进静态 shell，并输出 `HowTo` + `FAQPage` JSON-LD 以及 `WebApplication` 上的 `featureList` 与 `screenshot`；运行期由 `core/seo/ToolGuide.tsx` 以懒加载 chunk 在工具下方渲染同一份文案，保证可见内容与结构化数据一致。`meta.ts` 在命中指南时换用指南标题与描述
+- 这些工具的专属分享图放在 `public/og/<toolId>.png`（用 `pnpm og --only=photo-restore,image-ocr` 生成），预渲染优先于默认卡片
 - 语言由路径决定：`/zh/…` 一律中文；无前缀路径按「用户显式选择 → 系统/浏览器检测 → 英文」解析。**不做**按 `navigator.language` 的自动重定向 —— 那种做法对爬虫接近「隐藏内容」，是 Google 明确警告过的 cloaking 模式
-- **面向生成式引擎（GEO）**的抓取入口是构建产出的 `dist/llms.txt`（`core/seo/llms.ts`）：遵循 llms.txt 提案的 H1 + blockquote + `## 分节` 结构，每个工具一行「名称 + 一句话说明 + 绝对 URL」，与页面 meta 用同一句文案。它由注册表生成，新工具不可能漏登记 —— 与 `sitemap.xml` 生成而非手写的理由相同
+- **面向生成式引擎（GEO）**的抓取入口是构建产出的 `dist/llms.txt`（`core/seo/llms.ts`）：遵循 llms.txt 提案的 H1 + blockquote + `## 分节` 结构，每个工具一行「名称 + 一句话说明 + 绝对 URL」，与页面 meta 用同一句文案。它由注册表生成，新工具不可能漏登记 —— 与 `sitemap.xml` 生成而非手写的理由相同。事实列表还写明本地 AI 工具使用的自托管 ONNX 模型（Swin2SR、MI-GAN/LaMa、NAFNet、DDColor、YuNet/GFPGAN、PaddleOCR）以及模型缓存后可离线使用
 - 服务端工具不会继承「纯前端」后缀：`core/seo/copy.ts` 的 `toolDescriptionSuffix(tool.mode, lang)` 会换成说明同源接口的那一句，且 `scripts/prerender.ts` 与运行时 head 同步共用它，预渲染 HTML 与 SPA 不会互相矛盾；`llms.txt` 同样据注册表写出这唯一一次服务端调用，而不是靠开关猜
-- 首页带 `WebSite` + `Organization` 的 JSON-LD，工具页带 `WebApplication` + `BreadcrumbList`；**不加** `SearchAction`，因为 ⌘K 搜索是纯前端面板、没有可指向的 `?q=` URL
+- 首页带 `WebSite` + `Organization` 的 JSON-LD，工具页带 `WebApplication` + `BreadcrumbList`（有指南的 AI 工具额外输出 `HowTo` + `FAQPage`）；**不加** `SearchAction`，因为 ⌘K 搜索是纯前端面板、没有可指向的 `?q=` URL。`pnpm check:seo` 会校验线上站点，包括 AI 工具的结构化数据、专属 `og:image`、可抓取指南与 `llms.txt` 中的 AI 事实
 
 ---
 

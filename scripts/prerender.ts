@@ -83,8 +83,10 @@ html { background: #ffffff; }
 #root > .seo-shell h1 { font-size: 1.5rem; font-weight: 700; margin: 0 0 .5rem; }
 #root > .seo-shell .seo-lead { margin: 0 0 1.25rem; color: #4b5563; }
 #root > .seo-shell h2 { font-size: 1rem; font-weight: 600; margin: 1.75rem 0 .5rem; }
-#root > .seo-shell ul { margin: 0; padding-left: 1.15rem; }
+#root > .seo-shell ul, #root > .seo-shell ol { margin: 0; padding-left: 1.15rem; }
 #root > .seo-shell li { margin: .25rem 0; }
+#root > .seo-shell h3 { font-size: .95rem; font-weight: 600; margin: 1rem 0 .2rem; }
+#root > .seo-shell > div > p { margin: 0 0 .5rem; }
 #root > .seo-shell a { color: #2563eb; text-decoration: none; }
 #root > .seo-shell a:hover { text-decoration: underline; }
 #root > .seo-shell .seo-note {
@@ -163,7 +165,22 @@ function buildMetaTags(opts: MetaOpts): string {
   return tags.join('\n    ');
 }
 
-/** Tool page structured data, giving search results a chance at rich snippets (free online tool + breadcrumbs) */
+/** Guide shape loaded from `src/core/seo/toolGuides.ts` (matches ToolGuide) */
+interface PrerenderToolGuide {
+  seoTitle: string;
+  seoDescription: string;
+  featuresHeading: string;
+  features: string[];
+  howToHeading: string;
+  steps: string[];
+  faqHeading: string;
+  faq: { question: string; answer: string }[];
+}
+
+/**
+ * Tool page structured data, giving search results a chance at rich snippets
+ * (free online tool + breadcrumbs; guided AI tools add features, HowTo and FAQPage).
+ */
 function buildToolJsonLd(opts: {
   siteUrl: string | null;
   path: string;
@@ -171,41 +188,62 @@ function buildToolJsonLd(opts: {
   description: string;
   category: string;
   locale: LocaleConf;
+  ogImage?: string | null;
+  guide?: PrerenderToolGuide | null;
 }): string {
-  const { siteUrl, path, name, description, category, locale } = opts;
+  const { siteUrl, path, name, description, category, locale, ogImage, guide } = opts;
   const url = siteUrl ? siteUrl + path : path;
   const home = localize('/', locale);
-  const data = {
-    '@context': 'https://schema.org',
-    '@graph': [
-      {
-        '@type': 'WebApplication',
-        name,
-        description,
-        url,
-        applicationCategory: 'UtilitiesApplication',
-        applicationSubCategory: category,
-        operatingSystem: 'Any',
-        browserRequirements: 'Requires JavaScript',
-        inLanguage: locale.htmlLang,
-        isAccessibleForFree: true,
-        offers: { '@type': 'Offer', price: '0', priceCurrency: 'CNY' },
-        ...(siteUrl ? { publisher: { '@type': 'Organization', name: BRAND, url: siteUrl } } : {}),
-      },
-      {
-        '@type': 'BreadcrumbList',
-        itemListElement: [
-          {
-            '@type': 'ListItem',
-            position: 1,
-            name: BRAND,
-            item: siteUrl ? `${siteUrl}${home}` : home,
-          },
-          { '@type': 'ListItem', position: 2, name, item: url },
-        ],
-      },
-    ],
-  };
+  const graph: Record<string, unknown>[] = [
+    {
+      '@type': 'WebApplication',
+      name,
+      description,
+      url,
+      applicationCategory: 'UtilitiesApplication',
+      applicationSubCategory: category,
+      operatingSystem: 'Any',
+      browserRequirements: 'Requires JavaScript',
+      inLanguage: locale.htmlLang,
+      isAccessibleForFree: true,
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'CNY' },
+      ...(siteUrl ? { publisher: { '@type': 'Organization', name: BRAND, url: siteUrl } } : {}),
+      ...(ogImage && siteUrl ? { screenshot: siteUrl + ogImage } : {}),
+      ...(guide ? { featureList: guide.features } : {}),
+    },
+    {
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        {
+          '@type': 'ListItem',
+          position: 1,
+          name: BRAND,
+          item: siteUrl ? `${siteUrl}${home}` : home,
+        },
+        { '@type': 'ListItem', position: 2, name, item: url },
+      ],
+    },
+  ];
+  if (guide) {
+    graph.push({
+      '@type': 'HowTo',
+      name: guide.howToHeading,
+      step: guide.steps.map((text, index) => ({
+        '@type': 'HowToStep',
+        position: index + 1,
+        text,
+      })),
+    });
+    graph.push({
+      '@type': 'FAQPage',
+      mainEntity: guide.faq.map((item) => ({
+        '@type': 'Question',
+        name: item.question,
+        acceptedAnswer: { '@type': 'Answer', text: item.answer },
+      })),
+    });
+  }
+  const data = { '@context': 'https://schema.org', '@graph': graph };
   return `<script type="application/ld+json">${JSON.stringify(data)}</script>`;
 }
 
@@ -329,6 +367,11 @@ interface SsrBundle {
     /** Where data is processed; takes the server-backed tool names from the registry */
     processingFact: (serverToolNames: readonly string[]) => string;
   };
+  /** Hand-written guides for the on-device AI tools (features, HowTo, FAQ) */
+  guides: {
+    getToolGuide: (id: string, lang: LocaleCode) => PrerenderToolGuide | null;
+    toolGuideSeo: (id: string, lang: LocaleCode) => { title: string; description: string } | null;
+  };
 }
 
 /** Loads registry / copy / locale bundles through a programmatic dev server's SSR pipeline (resolves @/ aliases) */
@@ -350,6 +393,7 @@ async function loadSsr(root: string): Promise<SsrBundle> {
     const en = (await server.ssrLoadModule('@/core/i18n/locales/en')) as { default: LocaleShell };
     const zh = (await server.ssrLoadModule('@/core/i18n/locales/zh')) as { default: LocaleShell };
     const llms = (await server.ssrLoadModule('@/core/seo/llms')) as SsrBundle['llms'];
+    const guides = (await server.ssrLoadModule('@/core/seo/toolGuides')) as SsrBundle['guides'];
     const cats = (await server.ssrLoadModule('@/core/registry/categories')) as {
       categories: { id: string; order: number }[];
     };
@@ -359,6 +403,7 @@ async function loadSsr(root: string): Promise<SsrBundle> {
       seo: { ...seo, STATIC_PAGE_SEO: staticSeo.STATIC_PAGE_SEO },
       sections,
       llms,
+      guides,
       shells: { en: en.default, zh: zh.default },
     };
   } finally {
@@ -407,7 +452,7 @@ export function prerenderPlugin(): Plugin {
         console.warn('[prerender] failed to load the registry, skipping prerender:', err);
         return;
       }
-      const { tools, categories, seo, sections, shells, llms } = bundle;
+      const { tools, categories, seo, sections, shells, llms, guides } = bundle;
 
       const ogFiles = await readOgImages(distDir);
       const hasDefaultOg = ogFiles.has('default.png');
@@ -560,18 +605,22 @@ export function prerenderPlugin(): Plugin {
           const bare = `/tools/${tool.id}/`;
           const path = ctx.href(bare);
           const { name, description } = toolText(tool, locale.lang);
+          const guide = guides.getToolGuide(tool.id, locale.lang);
+          const guideSeo = guide ? guides.toolGuideSeo(tool.id, locale.lang) : null;
           const og = ogFiles.has(`${tool.id}.png`) ? `/og/${tool.id}.png` : defaultOg;
           const file = resolvePath(distDir, path.replace(/^\/+/, ''), 'index.html');
           await mkdir(dirname(file), { recursive: true });
           await writeFile(
             file,
             render({
-              title: seo.pageTitle(name, locale.lang),
-              description: `${description} ${seo.toolDescriptionSuffix(tool.mode, locale.lang)}`,
+              title: guideSeo?.title ?? seo.pageTitle(name, locale.lang),
+              description:
+                guideSeo?.description ??
+                `${description} ${seo.toolDescriptionSuffix(tool.mode, locale.lang)}`,
               path,
               barePath: bare,
               locale,
-              bodyHtml: buildToolBody(tool, relatedOf(tool), ctx),
+              bodyHtml: buildToolBody(tool, relatedOf(tool), ctx, guide),
               ogImage: og,
               jsonLd: buildToolJsonLd({
                 siteUrl,
@@ -580,6 +629,8 @@ export function prerenderPlugin(): Plugin {
                 description,
                 category: tool.category,
                 locale,
+                ogImage: og,
+                guide,
               }),
             }),
             'utf-8',
@@ -664,6 +715,21 @@ export function prerenderPlugin(): Plugin {
       // that fact is derived from the registry instead of being hard-coded: the file can then never
       // describe a processing model the shipped pages do not have.
       const serverTools = tools.filter((tool) => tool.mode === 'server');
+      // On-device AI fact: derived from the tools actually in the build, with the real model names
+      // so answer engines can cite the stack without guessing.
+      const onDeviceAiFact = (() => {
+        const parts: string[] = [];
+        if (tools.some((tool) => tool.id === 'photo-restore')) {
+          parts.push(
+            'Photo Restore (Swin2SR upscaling, MI-GAN and LaMa inpainting, NAFNet deblurring, DDColor colorization, YuNet detection with GFPGAN face enhancement)',
+          );
+        }
+        if (tools.some((tool) => tool.id === 'image-ocr')) {
+          parts.push('Image OCR (PaddleOCR PP-OCRv6)');
+        }
+        if (parts.length === 0) return null;
+        return `On-device AI runs self-hosted ONNX models in the browser with ONNX Runtime Web: ${parts.join(' and ')}. Models download once from this site, are SHA-256 verified and cached in the browser, and the tools work offline afterwards.`;
+      })();
       await writeFile(
         resolvePath(distDir, 'llms.txt'),
         llms.buildLlmsTxt({
@@ -672,6 +738,7 @@ export function prerenderPlugin(): Plugin {
           facts: [
             `English pages: ${siteUrl}/ · Simplified Chinese: ${siteUrl}/zh/ — the UI also ships zh-TW, ja, fr, de, it, es and pt, which have no separate URLs`,
             llms.processingFact(serverTools.map((tool) => toolText(tool, 'en').name)),
+            ...(onDeviceAiFact ? [onDeviceAiFact] : []),
             'Free to use; the source is published under AGPL-3.0, with a commercial licence available for closed-source use.',
             'When citing, link the specific tool page rather than the home page.',
           ],
@@ -782,8 +849,30 @@ function buildStaticBody(
   ].join('');
 }
 
-/** Tool page shell: description + same-category links + entry back to the site */
-function buildToolBody(tool: PrerenderTool, related: PrerenderTool[], ctx: LocaleCtx): string {
+/** Guide HTML for the prerendered shell; mirrors the visible `ToolGuide.tsx` sections */
+function buildGuideBody(guide: PrerenderToolGuide): string {
+  const features = guide.features.map((item) => `<li>${escapeText(item)}</li>`).join('');
+  const steps = guide.steps.map((item) => `<li>${escapeText(item)}</li>`).join('');
+  const faq = guide.faq
+    .map((item) => `<h3>${escapeText(item.question)}</h3><p>${escapeText(item.answer)}</p>`)
+    .join('');
+  return [
+    `<h2>${escapeText(guide.featuresHeading)}</h2>`,
+    `<ul>${features}</ul>`,
+    `<h2>${escapeText(guide.howToHeading)}</h2>`,
+    `<ol>${steps}</ol>`,
+    `<h2>${escapeText(guide.faqHeading)}</h2>`,
+    faq,
+  ].join('');
+}
+
+/** Tool page shell: description + same-category links + optional guide + entry back to the site */
+function buildToolBody(
+  tool: PrerenderTool,
+  related: PrerenderTool[],
+  ctx: LocaleCtx,
+  guide?: PrerenderToolGuide | null,
+): string {
   const self = ctx.shell.toolsMeta?.[tool.id];
   const relatedHtml = related.length
     ? `<h2>${escapeText(ctx.text.relatedHeading)}</h2><ul>${related
@@ -799,6 +888,7 @@ function buildToolBody(tool: PrerenderTool, related: PrerenderTool[], ctx: Local
     `<p class="seo-lead">${escapeText(self?.description || tool.description)}</p>`,
     `<p class="seo-note">${escapeText(ctx.text.toolNote)}</p>`,
     relatedHtml,
+    guide ? buildGuideBody(guide) : '',
     `<p><a href="${ctx.href('/')}">${escapeText(ctx.text.allTools)}</a> · <a href="${ctx.href('/download/')}">${escapeText(ctx.text.downloadDesktop)}</a></p>`,
   ].join('');
 }

@@ -21,6 +21,7 @@ import {
   type PageSeo,
   type SeoLang,
 } from '@/core/seo/copy';
+import { hasToolGuide } from '@/core/seo/toolGuideIds';
 import { toolMap } from '@/core/registry';
 
 /**
@@ -148,7 +149,24 @@ export function useDocumentMeta(): void {
     };
     const bare = stripLangPrefix(pathname);
     const seo = resolvePageSeo(pathname, lang, t);
-    if (seo) {
+    const toolId = TOOL_PATH.exec(bare)?.[1];
+    // Guided AI tools have hand-written SEO titles/descriptions in a lazy module (kept out of the
+    // first-load bundle). Only en / zh / zh-TW get them; other UI languages keep the localized
+    // toolsMeta copy rather than mixing an English guide into their head.
+    const guided = hasToolGuide(toolId) && (lang === 'en' || lang === 'zh' || lang === 'zh-TW');
+    if (guided && toolId) {
+      const seoLang = seoLangOf(lang);
+      void import('@/core/seo/toolGuides')
+        .then(({ toolGuideSeo }) => {
+          if (cancelled) return;
+          const override = toolGuideSeo(toolId, seoLang);
+          if (override) applySeo(override);
+          else if (seo) applySeo(seo);
+        })
+        .catch(() => {
+          if (!cancelled && seo) applySeo(seo);
+        });
+    } else if (seo) {
       applySeo(seo);
     } else {
       // 静态页文案表在独立 chunk 里：只有真的走到这五个路径才拉取，首屏不为它付体积

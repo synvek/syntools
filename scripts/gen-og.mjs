@@ -293,8 +293,9 @@ async function main() {
         .map((id) => id.trim())
         .filter(Boolean)
     : null;
-  const tools = withAll || onlyIds ? await loadTools() : [];
-  const count = tools.length || 153;
+  // Always read the registry: even a default card shows the live tool count in its badge
+  const tools = await loadTools();
+  const count = tools.length;
 
   // `--only` is a targeted regeneration: don't touch the site-wide default card
   if (!onlyIds) {

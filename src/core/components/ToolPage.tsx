@@ -5,9 +5,13 @@ import { useHistoryStore } from '@/stores/history';
 import { ErrorBoundary } from '@/core/components/ErrorBoundary';
 import { Icon } from '@/core/components/Icon';
 import { RelatedTools } from '@/core/components/RelatedTools';
+import { hasToolGuide } from '@/core/seo/toolGuideIds';
 import { hasToolStrings, loadToolStrings, normalizeLang, type Lang } from '@/core/i18n';
 import { useToolMeta } from '@/core/i18n/helpers';
 import { trackToolDuration, trackToolOpen } from '@/core/analytics';
+
+/** Loaded only for tools that ship a guide (photo-restore, image-ocr), keeping other pages light */
+const LazyToolGuide = lazy(() => import('@/core/seo/ToolGuide'));
 
 function ToolSkeleton() {
   const { t } = useTranslation();
@@ -117,6 +121,11 @@ export function ToolPage({ tool }: { tool: ToolMeta }) {
         </Suspense>
       </ErrorBoundary>
       <RelatedTools tool={tool} />
+      {hasToolGuide(tool.id) && (
+        <Suspense fallback={null}>
+          <LazyToolGuide toolId={tool.id} />
+        </Suspense>
+      )}
     </div>
   );
 }

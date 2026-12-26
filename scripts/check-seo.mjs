@@ -313,6 +313,61 @@ async function main() {
     });
   }
 
+  // 19. GEO: the on-device AI tools are the differentiators answer engines cite. Each must ship a
+  // keyword-rich title, a dedicated share image, FAQ/HowTo structured data and a crawlable guide.
+  await check(
+    'AI tool pages expose FAQ/HowTo structured data and their own share image',
+    async () => {
+      const checks = [
+        {
+          path: 'tools/photo-restore/',
+          title: /photo restore|deblur|照片修复/i,
+          guide: /FAQPage|HowTo/i,
+        },
+        {
+          path: 'tools/image-ocr/',
+          title: /ocr/i,
+          guide: /FAQPage|HowTo/i,
+        },
+      ];
+      const parts = [];
+      let allOk = true;
+      for (const c of checks) {
+        const { status, body } = await get(`${SITE}/${c.path}${stamp}`);
+        const title = body.match(/<title>([^<]*)<\/title>/i)?.[1] || '';
+        const ogImage = body.match(/property="og:image"\s+content="([^"]+)"/i)?.[1] || '';
+        const ownImage = ogImage.endsWith(`/og/${c.path.split('/')[1]}.png`);
+        const structured = /application\/ld\+json/.test(body) && c.guide.test(body);
+        const crawlableGuide = /<h2[^>]*>[^<]*(FAQ|frequently asked|常见问题)/i.test(body);
+        const ok =
+          status === 200 && c.title.test(title) && ownImage && structured && crawlableGuide;
+        allOk = allOk && ok;
+        parts.push(
+          `/${c.path} HTTP ${status} title ${c.title.test(title) ? 'ok' : `bad (${title})`} | own og:image ${ownImage ? 'yes' : 'no'} | FAQ/HowTo ${structured ? 'yes' : 'no'} | guide ${crawlableGuide ? 'yes' : 'no'}`,
+        );
+      }
+      record(
+        'AI tool pages expose FAQ/HowTo structured data and their own share image',
+        allOk,
+        parts.join(' || '),
+      );
+    },
+  );
+
+  // 20. llms.txt must state the self-hosted AI capabilities (models, deblurring, offline) so answer
+  // engines do not describe the site as a plain converter collection.
+  await check('llms.txt describes the on-device AI capabilities', async () => {
+    const { status, body } = await get(`${SITE}/llms.txt${stamp}`);
+    const listed = /^- \[[^\]]+\]\([^)]*\/tools\/photo-restore\//m.test(body);
+    const deblur = /NAFNet deblurring|deblur/i.test(body);
+    const offline = /works? offline|offline afterwards/i.test(body);
+    record(
+      'llms.txt describes the on-device AI capabilities',
+      status === 200 && listed && deblur && offline,
+      `HTTP ${status} | photo-restore listed ${listed ? 'yes' : 'no'} | deblurring fact ${deblur ? 'yes' : 'no'} | offline fact ${offline ? 'yes' : 'no'}`,
+    );
+  });
+
   // ---- Output ----
   const pad = Math.max(...results.map((r) => r.name.length)) + 2;
   let failed = 0;
