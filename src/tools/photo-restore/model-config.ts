@@ -19,16 +19,9 @@ export const PHOTO_MODEL_SOURCE_BASE = 'https://huggingface.co';
 export const PHOTO_MAX_ASSET_BYTES = 25 * 1024 * 1024;
 
 export type PhotoModelId =
-  | 'swin2sr-realworld-x4'
-  | 'swin2sr-lightweight-x2'
-  | 'migan'
-  | 'lama'
-  | 'yunet'
-  | 'gfpgan'
-  | 'ddcolor-tiny'
-  | 'nafnet-deblur';
+  'swin2sr-realworld-x4' | 'swin2sr-lightweight-x2' | 'migan' | 'lama' | 'nafnet-deblur';
 
-export type PhotoModelKind = 'upscale' | 'inpaint' | 'face' | 'colorize' | 'deblur';
+export type PhotoModelKind = 'upscale' | 'inpaint' | 'deblur';
 
 export interface PhotoModelSpec {
   id: PhotoModelId;
@@ -97,30 +90,6 @@ const MODELS: Record<PhotoModelId, PhotoModelSpec> = {
     36_931_151,
     '4e3b78a253eb4abf21896811c928ffa91214b916e5d6ced24cecdd7999b4aaa1',
   ),
-  yunet: model(
-    'yunet',
-    'face',
-    'opencv/face_detection_yunet/resolve/main/face_detection_yunet_2023mar.onnx',
-    'MIT',
-    232_589,
-    '8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4',
-  ),
-  gfpgan: model(
-    'gfpgan',
-    'face',
-    'opiumuseless/gfpgan-v1.4-w16/resolve/main/GFPGANv1.4-w16.onnx',
-    'Apache-2.0',
-    170_289_207,
-    '1704d227d3a0ca73618137f55e1a124d3953a68a990ecd0e7e2e039b2823eb11',
-  ),
-  'ddcolor-tiny': model(
-    'ddcolor-tiny',
-    'colorize',
-    'toolsmonk/ddcolor-tiny/resolve/main/ddcolor_tiny_512_int8.onnx',
-    'Apache-2.0',
-    112_723_138,
-    'e983347272b8e218edc974a0af2bd66f53b73212abb800e103c64806e4c14a14',
-  ),
   'nafnet-deblur': model(
     'nafnet-deblur',
     'deblur',
@@ -155,7 +124,5 @@ export const PHOTO_OPERATION_MODELS = {
   upscaleX2: ['swin2sr-lightweight-x2'],
   inpaintLama: ['lama'],
   inpaintMigan: ['migan'],
-  face: ['yunet', 'gfpgan'],
-  colorize: ['ddcolor-tiny'],
   deblur: ['nafnet-deblur'],
 } as const satisfies Record<string, readonly PhotoModelId[]>;

@@ -63,29 +63,3 @@ export async function decodePhotoFile(file: File): Promise<DecodedPhoto> {
     bitmap.close();
   }
 }
-
-/** Build a small JPEG/PNG thumbnail data URL for a crop of the working image. */
-export function faceThumbnail(
-  image: RgbaImage,
-  box: { x: number; y: number; width: number; height: number },
-  size = 56,
-): string {
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const context = canvas.getContext('2d');
-  if (!context) return '';
-  try {
-    const source = imageToCanvas(image);
-    const sx = Math.max(0, Math.min(image.width - 1, Math.floor(box.x)));
-    const sy = Math.max(0, Math.min(image.height - 1, Math.floor(box.y)));
-    const sw = Math.max(1, Math.min(image.width - sx, Math.round(box.width)));
-    const sh = Math.max(1, Math.min(image.height - sy, Math.round(box.height)));
-    context.fillStyle = '#111827';
-    context.fillRect(0, 0, size, size);
-    context.drawImage(source, sx, sy, sw, sh, 0, 0, size, size);
-    return canvas.toDataURL('image/jpeg', 0.8);
-  } catch {
-    return '';
-  }
-}

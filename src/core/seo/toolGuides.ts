@@ -36,23 +36,21 @@ export interface ToolGuide {
 export const TOOL_GUIDES: Record<ToolGuideId, Record<SeoLang, ToolGuide>> = {
   'photo-restore': {
     en: {
-      seoTitle: 'Old Photo Restore & Deblur',
+      seoTitle: 'Old Photo Restore, Deblur & Upscale',
       seoDescription:
-        'Restore old photos in your browser: deblur, repair scratches, colorize black-and-white prints, upscale 2×/4× and enhance faces. Free, no uploads.',
+        'Restore old photos in your browser: deblur, repair scratches, correct color cast and upscale 2×/4×. Free, no uploads.',
       featuresHeading: 'What Photo Restore can do',
       features: [
         'Scratch and crease repair: paint over the damage and MI-GAN or LaMa fills the area locally.',
         'Deblurring: tiled NAFNet reduces motion blur and defocus without changing the image size.',
-        'Black-and-white colorization: DDColor predicts Lab chroma while keeping the original luminance and detail.',
         'Super-resolution: Swin2SR upscales 2× or 4× in tiles, keeping the alpha channel.',
-        'Face enhancement: YuNet detects faces and GFPGAN restores each selected face with an adjustable blend strength.',
         'Auto color and cast correction: a pure local levels stretch and cast neutralisation, instant and with no model download.',
         'Private and offline-capable: ONNX models run in your browser with ONNX Runtime Web; the photo is never uploaded and cached models work offline.',
       ],
       howToHeading: 'How to restore an old photo',
       steps: [
         'Open Photo Restore and drop or choose a JPEG, PNG or WebP photo (up to 50 MB); EXIF orientation is applied automatically.',
-        'Apply the modules you need — scratch repair, deblur, colorization, upscale or face enhancement. Every step is added to the history so you can undo or redo it.',
+        'Apply the modules you need — scratch repair, deblur, auto color or upscale. Every step is added to the history so you can undo or redo it.',
         'Compare the original and the result with the split view, then export a lossless PNG or JPEG; export strips EXIF metadata.',
       ],
       faqHeading: 'Frequently asked questions',
@@ -73,9 +71,9 @@ export const TOOL_GUIDES: Record<ToolGuideId, Record<SeoLang, ToolGuide>> = {
             'The NAFNet deblurring model is about 88 MB and is processed in 384 px tiles on the CPU, so a run can take a few seconds per tile. Cached models do not need to be downloaded again; lighter modules such as auto color correction and 2× upscaling are much faster.',
         },
         {
-          question: 'Can it sharpen blurry photos and colorize black-and-white photos?',
+          question: 'Can deblurring sharpen blurry photos?',
           answer:
-            'Yes. The Deblur panel runs NAFNet tile by tile to reduce motion blur and defocus, and the Colorization panel offers DDColor for near-grayscale photos (it can be forced on color photos). Both are AI estimates, so compare with the original and adjust the strength.',
+            'Yes. The Deblur panel runs NAFNet tile by tile to reduce motion blur and defocus. AI restoration is an estimate, so compare with the original and adjust the strength.',
         },
         {
           question: 'Which image formats and sizes are supported?',
@@ -90,23 +88,21 @@ export const TOOL_GUIDES: Record<ToolGuideId, Record<SeoLang, ToolGuide>> = {
       ],
     },
     zh: {
-      seoTitle: '老照片修复与去模糊',
+      seoTitle: '老照片修复、去模糊与超分',
       seoDescription:
-        '浏览器本地老照片修复：去模糊、划痕折痕修补、黑白上色、2×/4× 超分、人脸增强与自动校色，免费、照片不上传。',
+        '浏览器本地老照片修复：去模糊、划痕折痕修补、去黄校色与 2×/4× 超分放大，免费、照片不上传。',
       featuresHeading: '照片修复能做哪些事',
       features: [
         '划痕 / 折痕修补：涂抹受损区域后，由 MI-GAN 或 LaMa 在本地补全。',
         '去模糊：NAFNet 分块处理，改善手抖模糊与失焦模糊，不改变图片尺寸。',
-        '黑白上色：DDColor 只预测 Lab 色度，保留原始亮度与细节。',
         '超分放大：Swin2SR 2× / 4× 分块超分辨率，保留透明通道。',
-        '人脸增强：YuNet 检测人脸，GFPGAN 逐张恢复所选人脸，并可调整融合强度。',
         '自动校色去黄：纯本地色阶拉伸与色偏中和，即时完成，无需下载模型。',
         '隐私优先、可离线：ONNX 模型通过 ONNX Runtime Web 在浏览器内运行，照片不会上传；模型缓存后断网也能继续修复。',
       ],
       howToHeading: '老照片修复步骤',
       steps: [
         '打开「照片修复」，拖入或选择一张 JPEG、PNG 或 WebP 照片（单张 ≤ 50 MB），导入时按 EXIF 自动摆正。',
-        '按需使用各模块：划痕修补、去模糊、黑白上色、超分放大或人脸增强；每一步都会记入历史，可随时撤销或重做。',
+        '按需使用各模块：划痕修补、自动校色、去模糊或超分放大；每一步都会记入历史，可随时撤销或重做。',
         '用分屏对比查看原图与修复效果，再导出无损 PNG 或 JPEG；导出会剥离 EXIF 等元数据。',
       ],
       faqHeading: '常见问题',
@@ -127,9 +123,9 @@ export const TOOL_GUIDES: Record<ToolGuideId, Record<SeoLang, ToolGuide>> = {
             'NAFNet 去模糊模型约 88 MB，在浏览器 Worker 中按 384 像素分块在 CPU 上处理，每块可能需要数秒。模型缓存后无需重复下载；自动校色、2× 超分等轻量功能要快得多。',
         },
         {
-          question: '能把模糊照片变清晰，或给黑白照片上色吗？',
+          question: '去模糊能把模糊照片变清晰吗？',
           answer:
-            '可以。去模糊面板用 NAFNet 分块改善手抖与失焦模糊；上色面板对接近灰度的照片启用 DDColor（彩色照片也可手动勾选强制运行）。两者都是 AI 推测结果，建议保留原图，用分屏对比并调整强度后取舍。',
+            '可以。去模糊面板用 NAFNet 分块改善手抖与失焦模糊。AI 修复属于推测结果，建议保留原图，用分屏对比并调整强度后取舍。',
         },
         {
           question: '支持哪些格式和尺寸？',

@@ -16,11 +16,10 @@ const enTools = {
       privacy:
         'All restoration runs locally in this browser; photos are never uploaded. Models are downloaded on demand the first time you use a feature and then cached by the browser.',
       aiNotice:
-        'Scratch inpainting, deblurring, colorization and face enhancement are AI guesses and may differ from the original; keep your source photo and judge the result yourself.',
+        'Scratch inpainting, deblurring and upscaling are AI guesses and may differ from the original; keep your source photo and judge the result yourself.',
       limits:
         'One photo up to 50 MB; working long side capped at 2048 px and output at 16 megapixels. The first release does not include automatic scratch detection, batch processing or video.',
-      limitedDevice:
-        'This device looks low-powered, so the heavy deblurring, colorization and face-enhancement modules are hidden.',
+      limitedDevice: 'This device looks low-powered, so the heavy deblurring module is hidden.',
       dropHint: 'Drop an old photo here, or click to choose one',
       formats: 'JPEG / PNG / WebP; EXIF orientation is applied automatically',
       downscaled:
@@ -70,39 +69,14 @@ const enTools = {
         run: 'Apply auto correction',
         noChange: 'Colors are already balanced; nothing was changed.',
       },
-      colorize: {
-        title: 'Black & white colorization',
-        description:
-          'Predicts Lab chroma (a/b) only, keeping the original luminance and detail: 512×512 chroma is composited back at full resolution.',
-        notGrayscale:
-          'This photo looks colorful; colorization is skipped by default. Tick the option below to run it anyway.',
-        force: 'Colorize this color photo anyway',
-        strength: 'Colorization strength',
-        run: 'Apply colorization',
-      },
       upscale: {
         title: 'Super-resolution upscale',
         description:
-          'Tiled Swin2SR upscaling that keeps the alpha channel. Upscale before face enhancement so small faces are detected more reliably.',
+          'Tiled Swin2SR upscaling that keeps the alpha channel. Repair scratches or deblur first, then upscale.',
         x2: '2× (fast model, ~7 MB)',
         x4: '4× (real-world model, ~19 MB)',
         output: 'Output size: {{width}}×{{height}}',
         tooLarge: 'Output exceeds the 16 MP limit; choose a lower scale or a smaller photo.',
-      },
-      face: {
-        title: 'Face enhancement',
-        description:
-          'Detects faces, aligns each to FFHQ 512 and restores it with GFPGAN; choose which faces to enhance. Results are AI guesses.',
-        detect: 'Detect faces',
-        clearSelection: 'Clear selection',
-        selectAll: 'Select all',
-        notDetected: 'No usable faces detected.',
-        detected: 'Detected {{count}} face(s); tick the ones to enhance:',
-        strength: 'Resemblance / blend strength',
-        run: 'Enhance selected faces ({{count}})',
-        restored: 'Enhanced {{count}} face(s).',
-        noneRestored:
-          'None of the selected faces could be enhanced; try a lower strength or a sharper photo.',
       },
       export: {
         title: 'Export',
@@ -116,10 +90,8 @@ const enTools = {
         original: 'Original',
         inpaint: 'Scratch repair',
         colorCorrect: 'Auto color',
-        colorize: 'Colorization',
         upscale2: 'Upscale 2×',
         upscale4: 'Upscale 4×',
-        face: 'Face enhancement',
         deblur: 'Deblur',
       },
       cache: {
@@ -162,15 +134,6 @@ const enTools = {
         },
         lama: {
           name: 'LaMa large-area inpainting',
-        },
-        yunet: {
-          name: 'YuNet face detection',
-        },
-        gfpgan: {
-          name: 'GFPGAN face enhancement',
-        },
-        'ddcolor-tiny': {
-          name: 'DDColor colorization',
         },
         'nafnet-deblur': {
           name: 'NAFNet deblurring',

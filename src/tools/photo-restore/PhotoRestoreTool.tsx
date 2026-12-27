@@ -12,7 +12,6 @@ import {
   classifyEngineFailure,
   cloneImage,
   computeOutputSize,
-  isNearGrayscale,
   isSupportedPhotoMime,
   maskBounds,
   PHOTO_MAX_FILE_BYTES,
@@ -29,8 +28,8 @@ import {
   PHOTO_MODEL_SPECS,
   type PhotoModelId,
 } from './model-config';
-import type { FaceBox, PhotoJobPayload, PhotoProgress } from './protocol';
-import { decodePhotoFile, faceThumbnail, imageToCanvas } from './ui/canvas';
+import type { PhotoJobPayload, PhotoProgress } from './protocol';
+import { decodePhotoFile, imageToCanvas } from './ui/canvas';
 import { createMaskCanvas, drawMaskStroke, readMaskFromCanvas, type MaskStroke } from './ui/mask';
 import { ModelPreflightDialog, type PreflightItem } from './ui/ModelPreflightDialog';
 import { PhotoStage, STAGE_MAX_ZOOM, STAGE_MIN_ZOOM } from './ui/PhotoStage';
@@ -49,12 +48,6 @@ interface Checkpoint {
   id: number;
   labelKey: string;
   image: RgbaImage;
-}
-
-interface FaceCandidate {
-  box: FaceBox;
-  selected: boolean;
-  thumb: string;
 }
 
 interface PreflightState {
@@ -172,11 +165,7 @@ export default function PhotoRestoreTool() {
 
   const [inpaintModel, setInpaintModel] = useState<InpaintModelChoice>('auto');
   const [colorStrength, setColorStrength] = useState(80);
-  const [colorizeStrength, setColorizeStrength] = useState(85);
-  const [forceColorize, setForceColorize] = useState(false);
   const [deblurStrength, setDeblurStrength] = useState(80);
-  const [faceStrength, setFaceStrength] = useState(65);
-  const [faceBoxes, setFaceBoxes] = useState<FaceCandidate[] | null>(null);
 
   const [cacheStatus, setCacheStatus] = useState<Partial<Record<PhotoModelId, number>> | null>(
     null,
@@ -198,8 +187,6 @@ export default function PhotoRestoreTool() {
     const narrow = typeof window !== 'undefined' && window.innerWidth < 720;
     return cores <= 2 || (coarse && narrow);
   }, []);
-
-  const nearGrayscale = useMemo(() => (working ? isNearGrayscale(working) : false), [working]);
 
   const upscalePlans = useMemo(() => {
     if (!working) return [];
@@ -305,7 +292,6 @@ export default function PhotoRestoreTool() {
     setCursor(nextHistory.length);
     setWorking(image);
     clearMask();
-    setFaceBoxes(null);
     setError(null);
     setNotice(null);
     setMode('view');
@@ -318,7 +304,6 @@ export default function PhotoRestoreTool() {
     const image = clamped === 0 ? doc.original : history[clamped - 1].image;
     setCursor(clamped);
     setWorking(image);
-    setFaceBoxes(null);
     setError(null);
     setNotice(null);
     setMode('view');
@@ -347,17 +332,13 @@ export default function PhotoRestoreTool() {
     setPan({ x: 0, y: 0 });
     setCompare(false);
     setSplit(0.5);
-    setFaceBoxes(null);
     setError(null);
     setNotice(null);
     setPreflight(null);
     setProgress(null);
     setInpaintModel('auto');
     setColorStrength(80);
-    setColorizeStrength(85);
-    setForceColorize(false);
     setDeblurStrength(80);
-    setFaceStrength(65);
   };
 
   const loadFile = async (file: File) => {
@@ -415,14 +396,10 @@ export default function PhotoRestoreTool() {
     setPan({ x: 0, y: 0 });
     setCompare(false);
     setSplit(0.5);
-    setFaceBoxes(null);
     setError(null);
     setInpaintModel('auto');
     setColorStrength(80);
-    setColorizeStrength(85);
-    setForceColorize(false);
     setDeblurStrength(80);
-    setFaceStrength(65);
     setNotice(
       downscaled
         ? t('tools.photo-restore.downscaled', {
@@ -574,19 +551,6 @@ export default function PhotoRestoreTool() {
     commitResult(image, 'history.colorCorrect');
   };
 
-  const runColorize = () => {
-    if (!working || running) return;
-    if (colorizeStrength === 0) return;
-    if (!nearGrayscale && !forceColorize) return;
-    setError(null);
-    setNotice(null);
-    void withModelPreflight(['ddcolor-tiny'], () =>
-      runWorkerJob({ op: 'colorize', image: working, strength: colorizeStrength / 100 }, (result) =>
-        commitResult(result.image, 'history.colorize'),
-      ),
-    );
-  };
-
   const runDeblur = () => {
     if (!working || running) return;
     if (deblurStrength === 0) return;
@@ -619,52 +583,6 @@ export default function PhotoRestoreTool() {
         commitResult(result.image, labelKey);
         resetMaskWithDims(result.image);
       }),
-    );
-  };
-
-  const runDetectFaces = () => {
-    if (!working || running) return;
-    setError(null);
-    setNotice(null);
-    void withModelPreflight(['yunet'], () =>
-      runWorkerJob(
-        { op: 'face', image: working, strength: faceStrength / 100, detectOnly: true },
-        (result) => {
-          const boxes = result.info.boxes ?? [];
-          setFaceBoxes(
-            boxes.map((box) => ({
-              box,
-              selected: true,
-              thumb: faceThumbnail(working, box),
-            })),
-          );
-          if (boxes.length === 0) setNotice(t('tools.photo-restore.face.notDetected'));
-        },
-      ),
-    );
-  };
-
-  const runFaceEnhance = () => {
-    if (!working || !faceBoxes || running) return;
-    const selected = faceBoxes
-      .map((candidate, index) => (candidate.selected ? index : -1))
-      .filter((index) => index >= 0);
-    if (selected.length === 0) return;
-    setError(null);
-    setNotice(null);
-    void withModelPreflight(['yunet', 'gfpgan'], () =>
-      runWorkerJob(
-        { op: 'face', image: working, strength: faceStrength / 100, selectedFaces: selected },
-        (result) => {
-          const restored = result.info.faces ?? 0;
-          if (restored > 0) {
-            commitResult(result.image, 'history.face');
-            setNotice(t('tools.photo-restore.face.restored', { count: restored }));
-          } else {
-            setNotice(t('tools.photo-restore.face.noneRestored'));
-          }
-        },
-      ),
     );
   };
 
@@ -722,26 +640,6 @@ export default function PhotoRestoreTool() {
     }
   };
 
-  const toggleFace = (index: number) => {
-    setFaceBoxes((previous) =>
-      previous
-        ? previous.map((candidate, current) =>
-            current === index ? { ...candidate, selected: !candidate.selected } : candidate,
-          )
-        : previous,
-    );
-  };
-
-  const toggleAllFaces = () => {
-    setFaceBoxes((previous) => {
-      if (!previous) return previous;
-      const allSelected = previous.every((candidate) => candidate.selected);
-      return previous.map((candidate) => ({ ...candidate, selected: !allSelected }));
-    });
-  };
-
-  const selectedFaceCount = faceBoxes?.filter((candidate) => candidate.selected).length ?? 0;
-  const allFacesSelected = faceBoxes?.every((candidate) => candidate.selected) ?? false;
   const historyActiveClass =
     'border-blue-500 bg-blue-50 font-medium text-blue-700 disabled:opacity-100 dark:border-blue-500 dark:bg-blue-950/40 dark:text-blue-200';
   const historyIdleClass =
@@ -1078,42 +976,6 @@ export default function PhotoRestoreTool() {
 
             {!limitedDevice && (
               <Panel
-                title={t('tools.photo-restore.colorize.title')}
-                description={t('tools.photo-restore.colorize.description')}
-              >
-                {!nearGrayscale && (
-                  <div className="flex flex-col gap-1 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
-                    <p>{t('tools.photo-restore.colorize.notGrayscale')}</p>
-                    <label className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={forceColorize}
-                        disabled={running}
-                        onChange={(event) => setForceColorize(event.target.checked)}
-                      />
-                      <span>{t('tools.photo-restore.colorize.force')}</span>
-                    </label>
-                  </div>
-                )}
-                <Slider
-                  label={t('tools.photo-restore.colorize.strength')}
-                  value={colorizeStrength}
-                  disabled={running}
-                  onChange={setColorizeStrength}
-                />
-                <button
-                  type="button"
-                  onClick={runColorize}
-                  disabled={running || colorizeStrength === 0 || (!nearGrayscale && !forceColorize)}
-                  className={actionClass}
-                >
-                  {t('tools.photo-restore.colorize.run')}
-                </button>
-              </Panel>
-            )}
-
-            {!limitedDevice && (
-              <Panel
                 title={t('tools.photo-restore.deblur.title')}
                 description={t('tools.photo-restore.deblur.description')}
               >
@@ -1168,96 +1030,6 @@ export default function PhotoRestoreTool() {
                 ))}
               </div>
             </Panel>
-
-            {!limitedDevice && (
-              <Panel
-                title={t('tools.photo-restore.face.title')}
-                description={t('tools.photo-restore.face.description')}
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={runDetectFaces}
-                    disabled={running}
-                    className={secondaryClass}
-                  >
-                    {t('tools.photo-restore.face.detect')}
-                  </button>
-                  {faceBoxes && faceBoxes.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={toggleAllFaces}
-                      disabled={running}
-                      className={secondaryClass}
-                    >
-                      {allFacesSelected
-                        ? t('tools.photo-restore.face.clearSelection')
-                        : t('tools.photo-restore.face.selectAll')}
-                    </button>
-                  )}
-                </div>
-                {faceBoxes && faceBoxes.length === 0 && (
-                  <p className="text-xs text-gray-500 dark:text-gray-400">
-                    {t('tools.photo-restore.face.notDetected')}
-                  </p>
-                )}
-                {faceBoxes && faceBoxes.length > 0 && (
-                  <>
-                    <p className="text-xs text-gray-600 dark:text-gray-300">
-                      {t('tools.photo-restore.face.detected', { count: faceBoxes.length })}
-                    </p>
-                    <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                      {faceBoxes.map((candidate, index) => (
-                        <li
-                          key={`${index}-${Math.round(candidate.box.x)}-${Math.round(candidate.box.y)}`}
-                        >
-                          <label
-                            className={`flex cursor-pointer flex-col items-center gap-1 rounded-md border p-1 text-xs ${
-                              candidate.selected
-                                ? 'border-blue-500 bg-blue-50 dark:border-blue-500 dark:bg-blue-950/40'
-                                : 'border-gray-200 dark:border-gray-800'
-                            }`}
-                          >
-                            {candidate.thumb ? (
-                              <img
-                                src={candidate.thumb}
-                                alt=""
-                                className="h-14 w-14 rounded object-cover"
-                              />
-                            ) : (
-                              <span className="h-14 w-14 rounded bg-gray-200 dark:bg-gray-800" />
-                            )}
-                            <span className="flex items-center gap-1 text-gray-600 dark:text-gray-300">
-                              <input
-                                type="checkbox"
-                                checked={candidate.selected}
-                                disabled={running}
-                                onChange={() => toggleFace(index)}
-                              />
-                              <span>{index + 1}</span>
-                            </span>
-                          </label>
-                        </li>
-                      ))}
-                    </ul>
-                    <Slider
-                      label={t('tools.photo-restore.face.strength')}
-                      value={faceStrength}
-                      disabled={running}
-                      onChange={setFaceStrength}
-                    />
-                    <button
-                      type="button"
-                      onClick={runFaceEnhance}
-                      disabled={running || selectedFaceCount === 0}
-                      className={actionClass}
-                    >
-                      {t('tools.photo-restore.face.run', { count: selectedFaceCount })}
-                    </button>
-                  </>
-                )}
-              </Panel>
-            )}
 
             <Panel
               title={t('tools.photo-restore.export.title')}

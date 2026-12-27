@@ -16,11 +16,11 @@ const itTools = {
       privacy:
         'Tutto il ripristino avviene localmente in questo browser; le foto non vengono mai caricate. I modelli vengono scaricati al primo uso di una funzione e poi memorizzati nella cache del browser.',
       aiNotice:
-        'Riparazione dei graffi, correzione della sfocatura, colorazione e miglioramento dei volti sono stime IA e possono differire dall’originale; conserva la foto sorgente e valuta tu stesso.',
+        'Riparazione dei graffi, correzione della sfocatura e super-risoluzione sono stime IA e possono differire dall’originale; conserva la foto sorgente e valuta tu stesso.',
       limits:
         'Una foto fino a 50 MB; lato lungo di lavoro max 2048 px e output max 16 megapixel. La prima versione non include rilevamento automatico dei graffi, elaborazione in batch o video.',
       limitedDevice:
-        'Il dispositivo sembra poco potente: i moduli pesanti di correzione sfocatura, colorazione e miglioramento dei volti sono nascosti.',
+        'Il dispositivo sembra poco potente: il modulo pesante di correzione sfocatura è nascosto.',
       dropHint: 'Trascina qui una vecchia foto oppure fai clic per sceglierla',
       formats: 'JPEG / PNG / WebP; l’orientamento EXIF viene applicato automaticamente',
       downscaled:
@@ -70,40 +70,15 @@ const itTools = {
         run: 'Applica correzione automatica',
         noChange: 'I colori sono già bilanciati; nessuna modifica.',
       },
-      colorize: {
-        title: 'Colorazione di foto in bianco e nero',
-        description:
-          'Prevede solo la crominanza Lab (a/b) mantenendo luminanza e dettagli originali: la crominanza 512×512 viene ricomposta a piena risoluzione.',
-        notGrayscale:
-          'La foto sembra a colori; la colorazione è saltata per impostazione predefinita. Spunta l’opzione sotto per procedere comunque.',
-        force: 'Colorare comunque questa foto a colori',
-        strength: 'Intensità colorazione',
-        run: 'Applica colorazione',
-      },
       upscale: {
         title: 'Upscaling con super-risoluzione',
         description:
-          'Super-risoluzione Swin2SR a tasselli che mantiene il canale alfa. Fai l’upscale prima del miglioramento volti per rilevare meglio i volti piccoli.',
+          'Super-risoluzione Swin2SR a blocchi che conserva il canale alfa. Ripara prima i graffi o riduci la sfocatura, poi ingrandisci.',
         x2: '2× (modello veloce, ~7 MB)',
         x4: '4× (modello realistico, ~19 MB)',
         output: 'Dimensioni output: {{width}}×{{height}}',
         tooLarge:
           'L’output supera il limite di 16 MP; scegli un fattore più basso o una foto più piccola.',
-      },
-      face: {
-        title: 'Miglioramento volti',
-        description:
-          'Rileva i volti, li allinea a FFHQ 512 e li ripristina con GFPGAN; spunta i volti da migliorare. Stime IA.',
-        detect: 'Rileva volti',
-        clearSelection: 'Deseleziona tutto',
-        selectAll: 'Seleziona tutto',
-        notDetected: 'Nessun volto utilizzabile rilevato.',
-        detected: 'Rilevati {{count}} volti; spunta quelli da migliorare:',
-        strength: 'Somiglianza / intensità fusione',
-        run: 'Migliora volti selezionati ({{count}})',
-        restored: 'Migliorati {{count}} volti.',
-        noneRestored:
-          'Nessuno dei volti selezionati è stato migliorato; prova un’intensità più bassa o una foto più nitida.',
       },
       export: {
         title: 'Esporta',
@@ -117,10 +92,8 @@ const itTools = {
         original: 'Originale',
         inpaint: 'Riparazione',
         colorCorrect: 'Correzione auto',
-        colorize: 'Colorazione',
         upscale2: 'Super-risoluzione 2×',
         upscale4: 'Super-risoluzione 4×',
-        face: 'Volti',
         deblur: 'Rimozione sfocatura',
       },
       cache: {
@@ -163,15 +136,6 @@ const itTools = {
         },
         lama: {
           name: 'LaMa riparazione aree grandi',
-        },
-        yunet: {
-          name: 'YuNet rilevamento volti',
-        },
-        gfpgan: {
-          name: 'GFPGAN miglioramento volti',
-        },
-        'ddcolor-tiny': {
-          name: 'DDColor colorazione',
         },
         'nafnet-deblur': {
           name: 'NAFNet rimozione sfocatura',

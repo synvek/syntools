@@ -6,13 +6,10 @@ import {
   chunkSizeAt,
 } from '@/core/ml/model-assets';
 import {
-  applyAffine,
   autoColorCorrect,
   blendDeblur,
-  blendRestoredFace,
   buildCompositeAlpha,
   chooseInpaintModel,
-  colorizeWithChroma,
   compositeInpaint,
   computeInpaintWindow,
   computeOutputSize,
@@ -22,13 +19,8 @@ import {
   DEBLUR_TILE_OVERLAP,
   DEBLUR_TILE_SIZE,
   deblurInputSize,
-  decodeYunet,
-  faceBlendAlpha,
-  FFHQ_TEMPLATE,
   fitWorkingSize,
-  isNearGrayscale,
   isSupportedPhotoMime,
-  labToRgb,
   maskBounds,
   PHOTO_MAX_OUTPUT_PIXELS,
   PhotoError,
@@ -36,17 +28,11 @@ import {
   planSwinTiles,
   readImageDimensions,
   resizeRgba,
-  rgbToLab,
   scaleBinaryMask,
-  scaleFaceDetection,
-  solveSimilarity,
   SWIN_TILE_OVERLAP,
   SWIN_TILE_SIZE,
   validateSourceDimensions,
-  warpAlignedFace,
-  type Point,
   type RgbaImage,
-  type YunetTensor,
 } from './core';
 import {
   PHOTO_MODEL_IDS,
@@ -160,22 +146,6 @@ describe('resampling and cropping', () => {
 });
 
 describe('colour', () => {
-  it('round-trips sRGB through Lab', () => {
-    for (const [r, g, b] of [
-      [0, 0, 0],
-      [255, 255, 255],
-      [128, 64, 200],
-      [20, 180, 90],
-      [250, 240, 10],
-    ]) {
-      const [L, a, bb] = rgbToLab(r, g, b);
-      const [r2, g2, b2] = labToRgb(L, a, bb);
-      expect(Math.abs(r2 - r)).toBeLessThanOrEqual(1);
-      expect(Math.abs(g2 - g)).toBeLessThanOrEqual(1);
-      expect(Math.abs(b2 - b)).toBeLessThanOrEqual(1);
-    }
-  });
-
   it('stretches faded, colour-cast images and leaves balanced images alone', () => {
     const w = 64;
     const h = 32;
@@ -216,11 +186,6 @@ describe('colour', () => {
       full[i * 4 + 3] = 255;
     }
     expect(autoColorCorrect({ width: 4, height: 4, data: full }, 1).changed).toBe(false);
-  });
-
-  it('detects near-grayscale images', () => {
-    expect(isNearGrayscale(solid(8, 8, 120, 120, 121))).toBe(true);
-    expect(isNearGrayscale(solid(8, 8, 200, 40, 40))).toBe(false);
   });
 });
 
@@ -369,171 +334,6 @@ describe('Swin2SR tiling', () => {
   });
 });
 
-describe('YuNet decoding and face alignment', () => {
-  const cols = 20;
-  const rows = 20;
-  const anchors = cols * rows;
-
-  function yunetAnchor(
-    row: number,
-    col: number,
-    cls: number,
-    obj: number,
-    wLog: number,
-    hLog: number,
-  ): {
-    tensors: Record<string, YunetTensor>;
-    index: number;
-  } {
-    const clsData = new Float32Array(anchors);
-    const objData = new Float32Array(anchors);
-    const bboxData = new Float32Array(anchors * 4);
-    const kpsData = new Float32Array(anchors * 10);
-    const index = row * cols + col;
-    clsData[index] = cls;
-    objData[index] = obj;
-    bboxData.set([0.5, 0.5, wLog, hLog], index * 4);
-    kpsData.set([0.3, 0.4, 0.5, 0.6, 0.5, 0.7, 0.4, 0.8, 0.6, 0.8], index * 10);
-    return {
-      index,
-      tensors: {
-        cls_32: { data: clsData, dims: [1, anchors, 1] },
-        obj_32: { data: objData, dims: [1, anchors, 1] },
-        bbox_32: { data: bboxData, dims: [1, anchors, 4] },
-        kps_32: { data: kpsData, dims: [1, anchors, 10] },
-      },
-    };
-  }
-
-  it('decodes boxes, scores and landmarks from raw heads', () => {
-    const { tensors } = yunetAnchor(2, 3, 0.81, 1, Math.log(1), Math.log(2));
-    const faces = decodeYunet(tensors, 640, 640, 0.6, 0.3);
-    expect(faces).toHaveLength(1);
-    const face = faces[0];
-    expect(face.score).toBeCloseTo(0.9, 5);
-    expect(face.width).toBeCloseTo(32, 5);
-    expect(face.height).toBeCloseTo(64, 5);
-    expect(face.x).toBeCloseTo(96, 5);
-    expect(face.y).toBeCloseTo(48, 5);
-    expect(face.landmarks).toHaveLength(5);
-    expect(face.landmarks[0].x).toBeCloseTo(105.6, 4);
-    expect(face.landmarks[0].y).toBeCloseTo(76.8, 4);
-  });
-
-  it('filters low-confidence anchors and supports missing strides', () => {
-    const { tensors } = yunetAnchor(2, 3, 0.25, 1, Math.log(1), Math.log(2));
-    expect(decodeYunet(tensors, 640, 640, 0.6, 0.3)).toHaveLength(0);
-    expect(decodeYunet({}, 640, 640)).toHaveLength(0);
-  });
-
-  it('scales detections back to the source image', () => {
-    const { tensors } = yunetAnchor(2, 3, 0.81, 1, Math.log(1), Math.log(2));
-    const [face] = decodeYunet(tensors, 640, 640, 0.6, 0.3);
-    const scaled = scaleFaceDetection(face, 0.5, 2);
-    expect(scaled.x).toBeCloseTo(48, 5);
-    expect(scaled.y).toBeCloseTo(96, 5);
-    expect(scaled.width).toBeCloseTo(16, 5);
-    expect(scaled.height).toBeCloseTo(128, 5);
-    expect(scaled.landmarks[0].x).toBeCloseTo(52.8, 4);
-  });
-
-  it('solves a similarity transform and inverts it', () => {
-    const src: Point[] = [
-      { x: 0, y: 0 },
-      { x: 10, y: 0 },
-      { x: 10, y: 10 },
-    ];
-    const dst: Point[] = [
-      { x: 5, y: 7 },
-      { x: 25, y: 7 },
-      { x: 25, y: 27 },
-    ];
-    const matrix = solveSimilarity(src, dst);
-    expect(matrix[0]).toBeCloseTo(2, 6);
-    expect(matrix[1]).toBeCloseTo(0, 6);
-    expect(matrix[2]).toBeCloseTo(5, 6);
-    expect(matrix[3]).toBeCloseTo(0, 6);
-    expect(matrix[4]).toBeCloseTo(2, 6);
-    expect(matrix[5]).toBeCloseTo(7, 6);
-    for (const p of src) {
-      const mapped = applyAffine(matrix, p);
-      const expected = dst[src.indexOf(p)];
-      expect(mapped.x).toBeCloseTo(expected.x, 5);
-      expect(mapped.y).toBeCloseTo(expected.y, 5);
-    }
-    expect(FFHQ_TEMPLATE).toHaveLength(5);
-  });
-
-  it('warps a face region into the 512 FFHQ canvas', () => {
-    const image = solid(32, 32, 90, 120, 150);
-    const aligned = warpAlignedFace(image, [16, 0, 0, 0, 16, 0], 512);
-    expect(aligned).toHaveLength(512 * 512 * 3);
-    const i = (256 * 512 + 256) * 3;
-    expect([aligned[i], aligned[i + 1], aligned[i + 2]]).toEqual([90, 120, 150]);
-  });
-
-  it('feathers face blending inside the oval only', () => {
-    expect(faceBlendAlpha(256, 300)).toBe(1);
-    expect(faceBlendAlpha(0, 0)).toBe(0);
-    expect(faceBlendAlpha(256 + 170, 300)).toBeGreaterThan(0);
-    expect(faceBlendAlpha(256 + 170, 300)).toBeLessThan(1);
-    expect(faceBlendAlpha(256, 20)).toBe(0);
-  });
-
-  it('blends the restored face back with strength and keeps the rest untouched', () => {
-    const image = solid(512, 512, 40, 80, 120);
-    const restored = new Uint8Array(512 * 512 * 3);
-    restored.fill(0);
-    for (let i = 0; i < restored.length; i += 3) {
-      restored[i] = 200;
-      restored[i + 1] = 50;
-      restored[i + 2] = 10;
-    }
-    const identity = [1, 0, 0, 0, 1, 0] as [number, number, number, number, number, number];
-    const full = blendRestoredFace(image, restored, identity, 1);
-    expect(pixel(full, 256, 300)).toEqual([200, 50, 10, 255]);
-    expect(pixel(full, 0, 0)).toEqual([40, 80, 120, 255]);
-    expect(pixel(full, 256, 20)).toEqual([40, 80, 120, 255]);
-
-    const half = blendRestoredFace(image, restored, identity, 0.5);
-    const [r, g, b] = pixel(half, 256, 300);
-    expect(r).toBeGreaterThan(40);
-    expect(r).toBeLessThan(200);
-    expect(g).toBeLessThan(80);
-    expect(b).toBeLessThan(120);
-
-    const none = blendRestoredFace(image, restored, identity, 0);
-    expect(none.data).toEqual(image.data);
-    expect(none.data).not.toBe(image.data);
-  }, 20_000);
-});
-
-describe('colorization compositing', () => {
-  it('applies predicted chroma while preserving luminance and alpha', () => {
-    const image = solid(8, 8, 128, 128, 128);
-    const ab = new Float32Array([30, 10, 30, 10, 30, 10, 30, 10]);
-    const colored = colorizeWithChroma(image, ab, 2, 2, 1);
-    const [r, g, b] = pixel(colored, 3, 3);
-    expect(r).toBeGreaterThan(b);
-    expect(r).not.toBe(128);
-    expect(pixel(colored, 3, 3)[3]).toBe(255);
-    const [origL] = rgbToLab(128, 128, 128);
-    const [newL] = rgbToLab(r, g, b);
-    expect(Math.abs(newL - origL)).toBeLessThan(1.5);
-
-    const off = colorizeWithChroma(image, ab, 2, 2, 0);
-    expect(off.data).toEqual(image.data);
-    expect(off.data).not.toBe(image.data);
-  });
-
-  it('leaves fully transparent pixels untouched', () => {
-    const image = solid(2, 2, 128, 128, 128, 0);
-    const ab = new Float32Array([30, 10, 30, 10, 30, 10, 30, 10]);
-    const colored = colorizeWithChroma(image, ab, 2, 2, 1);
-    expect(pixel(colored, 0, 0)).toEqual([128, 128, 128, 0]);
-  });
-});
-
 describe('deblurring helpers', () => {
   it('blends the restoration by strength and keeps the original alpha', () => {
     const original = solid(2, 1, 100, 150, 200, 128);
@@ -597,7 +397,7 @@ describe('deblurring helpers', () => {
 
 describe('model manifest', () => {
   it('pins every self-hosted model with size and SHA-256', () => {
-    expect(PHOTO_MODEL_IDS).toHaveLength(8);
+    expect(PHOTO_MODEL_IDS).toHaveLength(5);
     for (const id of PHOTO_MODEL_IDS) {
       const spec = PHOTO_MODEL_SPECS[id as PhotoModelId];
       expect(spec.id).toBe(id);
@@ -617,7 +417,7 @@ describe('model manifest', () => {
     for (const ids of Object.values(PHOTO_OPERATION_MODELS)) {
       for (const id of ids) expect(PHOTO_MODEL_IDS).toContain(id);
     }
-    expect(PHOTO_OPERATION_MODELS.face).toEqual(['yunet', 'gfpgan']);
+    expect(PHOTO_OPERATION_MODELS.deblur).toEqual(['nafnet-deblur']);
   });
 
   it('splits large files into numbered chunks under the per-file cap', () => {

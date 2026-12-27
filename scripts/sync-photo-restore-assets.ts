@@ -7,7 +7,7 @@
  * Usage:
  *   tsx scripts/sync-photo-restore-assets.ts             # strict (prebuild)
  *   tsx scripts/sync-photo-restore-assets.ts --optional  # keep dev server usable if unavailable
- *   tsx scripts/sync-photo-restore-assets.ts --only=gfpgan
+ *   tsx scripts/sync-photo-restore-assets.ts --only=nafnet-deblur
  *
  * PHOTO_RESTORE_SOURCE_BASE can point at a mirror; the default is huggingface.co.
  */

@@ -16,11 +16,11 @@ const deTools = {
       privacy:
         'Die gesamte Wiederherstellung läuft lokal in diesem Browser; Fotos werden nie hochgeladen. Modelle werden bei der ersten Nutzung einer Funktion bei Bedarf heruntergeladen und dann vom Browser zwischengespeichert.',
       aiNotice:
-        'Kratzerreparatur, Unschärfekorrektur, Kolorierung und Gesichtsverbesserung sind KI-Schätzungen und können vom Original abweichen; bewahren Sie das Ausgangsfoto auf und beurteilen Sie selbst.',
+        'Kratzerreparatur, Unschärfekorrektur und Hochskalierung sind KI-Schätzungen und können vom Original abweichen; bewahren Sie das Ausgangsfoto auf und beurteilen Sie selbst.',
       limits:
         'Ein Foto bis 50 MB; lange Arbeitsseite max. 2048 px, Ausgabe max. 16 Megapixel. Die erste Version enthält keine automatische Kratzererkennung, Stapelverarbeitung oder Videos.',
       limitedDevice:
-        'Dieses Gerät wirkt leistungsschwach; die schweren Module Unschärfekorrektur, Kolorierung und Gesichtsverbesserung sind ausgeblendet.',
+        'Dieses Gerät wirkt leistungsschwach; das schwere Modul Unschärfekorrektur ist ausgeblendet.',
       dropHint: 'Altes Foto hier ablegen oder klicken zum Auswählen',
       formats: 'JPEG / PNG / WebP; EXIF-Ausrichtung wird automatisch angewendet',
       downscaled:
@@ -70,40 +70,15 @@ const deTools = {
         run: 'Auto-Korrektur anwenden',
         noChange: 'Die Farben sind bereits ausgeglichen; nichts geändert.',
       },
-      colorize: {
-        title: 'Schwarzweiß kolorieren',
-        description:
-          'Sagt nur die Lab-Chrominanz (a/b) voraus und behält Helligkeit und Details des Originals: 512×512-Chrominanz wird in voller Auflösung zusammengesetzt.',
-        notGrayscale:
-          'Das Foto wirkt farbig; die Kolorierung wird standardmäßig übersprungen. Zum Fortfahren unten anhaken.',
-        force: 'Dieses Farbfoto trotzdem kolorieren',
-        strength: 'Kolorierungsstärke',
-        run: 'Kolorierung anwenden',
-      },
       upscale: {
         title: 'Superauflösung',
         description:
-          'Gekachelte Swin2SR-Skalierung, Alpha-Kanal bleibt erhalten. Vor der Gesichtsverbesserung hochskalieren, damit kleine Gesichter besser erkannt werden.',
+          'Gekachelte Swin2SR-Hochskalierung, die den Alphakanal erhält. Kratzer zuerst reparieren oder die Unschärfe reduzieren, dann hochskalieren.',
         x2: '2× (schnelles Modell, ~7 MB)',
         x4: '4× (Real-World-Modell, ~19 MB)',
         output: 'Ausgabegröße: {{width}}×{{height}}',
         tooLarge:
           'Ausgabe übersteigt das Limit von 16 MP; kleineren Faktor oder kleineres Foto wählen.',
-      },
-      face: {
-        title: 'Gesichtsverbesserung',
-        description:
-          'Erkennt Gesichter, richtet sie auf FFHQ 512 aus und verbessert sie mit GFPGAN; wähle die Gesichter per Haken. KI-Schätzungen.',
-        detect: 'Gesichter erkennen',
-        clearSelection: 'Auswahl aufheben',
-        selectAll: 'Alle auswählen',
-        notDetected: 'Keine nutzbaren Gesichter erkannt.',
-        detected: '{{count}} Gesicht(er) erkannt; die zu verbessernden anhaken:',
-        strength: 'Ähnlichkeit / Mischstärke',
-        run: 'Ausgewählte Gesichter verbessern ({{count}})',
-        restored: '{{count}} Gesicht(er) verbessert.',
-        noneRestored:
-          'Keines der ausgewählten Gesichter konnte verbessert werden; geringere Stärke oder schärferes Foto versuchen.',
       },
       export: {
         title: 'Exportieren',
@@ -117,10 +92,8 @@ const deTools = {
         original: 'Original',
         inpaint: 'Kratzerreparatur',
         colorCorrect: 'Auto-Farbe',
-        colorize: 'Kolorierung',
         upscale2: 'Superauflösung 2×',
         upscale4: 'Superauflösung 4×',
-        face: 'Gesichter',
         deblur: 'Unschärfekorrektur',
       },
       cache: {
@@ -163,15 +136,6 @@ const deTools = {
         },
         lama: {
           name: 'LaMa Großflächen-Reparatur',
-        },
-        yunet: {
-          name: 'YuNet Gesichtserkennung',
-        },
-        gfpgan: {
-          name: 'GFPGAN Gesichtsverbesserung',
-        },
-        'ddcolor-tiny': {
-          name: 'DDColor Kolorierung',
         },
         'nafnet-deblur': {
           name: 'NAFNet Unschärfekorrektur',

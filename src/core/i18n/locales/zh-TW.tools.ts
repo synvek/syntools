@@ -15,10 +15,10 @@ const zhTWTools = {
       privacy:
         '所有修復都在目前瀏覽器本地完成，照片不會上傳。只有使用對應功能時才按需下載所需模型，下載後由瀏覽器快取重複使用。',
       aiNotice:
-        '刮痕修補、去模糊、黑白上色與人臉增強屬於 AI 推測補全，結果可能與原貌不同，請保留原圖並自行判斷。',
+        '刮痕修補、去模糊與超解析放大屬於 AI 推測補全，結果可能與原貌不同，請保留原圖並自行判斷。',
       limits:
         '單張上限 50 MB；工作長邊最多 2048 px，輸出最多 1600 萬像素。首版不做自動刮痕偵測、批次與影片。',
-      limitedDevice: '目前裝置效能較低，已隱藏去模糊、黑白上色與人臉增強等重模型功能。',
+      limitedDevice: '目前裝置效能較低，已隱藏去模糊等重模型功能。',
       dropHint: '拖入一張老照片，或點擊選擇圖片',
       formats: '支援 JPEG / PNG / WebP，依 EXIF 方向自動擺正',
       downscaled:
@@ -65,37 +65,13 @@ const zhTWTools = {
         run: '套用自動校色',
         noChange: '畫面色彩已經均衡，未做改動。',
       },
-      colorize: {
-        title: '黑白上色',
-        description:
-          '只預測 Lab 色度（a/b），保留原圖亮度與細節，產生 512×512 色度後再合成回原解析度。',
-        notGrayscale: '偵測到圖片偏彩色；預設跳過上色，可勾選下方選項強制繼續。',
-        force: '仍然對這張彩色照片上色',
-        strength: '上色強度',
-        run: '套用上色',
-      },
       upscale: {
         title: '超解析度放大',
-        description:
-          'Swin2SR 分塊超解析，保留透明通道。建議先超解析再做人臉增強，小臉更容易被偵測。',
+        description: 'Swin2SR 分塊超分，保留透明通道。建議先修補刮痕或去模糊，再超解析放大。',
         x2: '2×（快速模型，約 7 MB）',
         x4: '4×（寫實模型，約 19 MB）',
         output: '輸出尺寸：{{width}}×{{height}}',
         tooLarge: '輸出超過 1600 萬像素上限，請改用較低倍率或換較小圖片。',
-      },
-      face: {
-        title: '人臉增強',
-        description:
-          '先偵測人臉，再依 FFHQ 512 對齊後用 GFPGAN 逐臉修復；可逐個勾選要增強的臉。屬於 AI 推測補全。',
-        detect: '偵測人臉',
-        clearSelection: '取消全選',
-        selectAll: '全選',
-        notDetected: '未偵測到可用人臉。',
-        detected: '偵測到 {{count}} 張人臉，勾選需要增強的人臉：',
-        strength: '保留原貌 / 混合強度',
-        run: '增強選取人臉（{{count}}）',
-        restored: '已增強 {{count}} 張人臉。',
-        noneRestored: '未能增強選取的人臉，可嘗試降低強度或換更清晰的照片。',
       },
       export: {
         title: '匯出結果',
@@ -109,10 +85,8 @@ const zhTWTools = {
         original: '原圖',
         inpaint: '刮痕修補',
         colorCorrect: '自動校色',
-        colorize: '黑白上色',
         upscale2: '超解析 2×',
         upscale4: '超解析 4×',
-        face: '人臉增強',
         deblur: '去模糊',
       },
       cache: {
@@ -153,15 +127,6 @@ const zhTWTools = {
         },
         lama: {
           name: 'LaMa 大範圍修補',
-        },
-        yunet: {
-          name: 'YuNet 人臉偵測',
-        },
-        gfpgan: {
-          name: 'GFPGAN 人臉增強',
-        },
-        'ddcolor-tiny': {
-          name: 'DDColor 黑白上色',
         },
         'nafnet-deblur': {
           name: 'NAFNet 去模糊',

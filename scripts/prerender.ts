@@ -721,7 +721,7 @@ export function prerenderPlugin(): Plugin {
         const parts: string[] = [];
         if (tools.some((tool) => tool.id === 'photo-restore')) {
           parts.push(
-            'Photo Restore (Swin2SR upscaling, MI-GAN and LaMa inpainting, NAFNet deblurring, DDColor colorization, YuNet detection with GFPGAN face enhancement)',
+            'Photo Restore (Swin2SR upscaling, MI-GAN and LaMa inpainting, NAFNet deblurring)',
           );
         }
         if (tools.some((tool) => tool.id === 'image-ocr')) {

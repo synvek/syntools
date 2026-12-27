@@ -13,10 +13,10 @@ const zhTools = {
       privacy:
         '所有修复都在当前浏览器本地完成，照片不会上传。只有使用对应功能时才按需下载所需模型，下载后由浏览器缓存复用。',
       aiNotice:
-        '划痕修补、去模糊、黑白上色与人脸增强属于 AI 推测补全，结果可能与原貌不同，请保留原图并自行判断。',
+        '划痕修补、去模糊与超分放大属于 AI 推测补全，结果可能与原貌不同，请保留原图并自行判断。',
       limits:
         '单张上限 50 MB；工作长边最多 2048 px，输出最多 1600 万像素。首版不做自动划痕检测、批量与视频。',
-      limitedDevice: '当前设备性能较低，已隐藏去模糊、黑白上色与人脸增强等重模型功能。',
+      limitedDevice: '当前设备性能较低，已隐藏去模糊等重模型功能。',
       dropHint: '拖入一张老照片，或点击选择图片',
       formats: '支持 JPEG / PNG / WebP，按 EXIF 方向自动摆正',
       downscaled:
@@ -63,36 +63,13 @@ const zhTools = {
         run: '应用自动校色',
         noChange: '画面色彩已经均衡，未做改动。',
       },
-      colorize: {
-        title: '黑白上色',
-        description:
-          '只预测 Lab 色度（a/b），保留原图亮度与细节，生成 512×512 色度后再合成回原分辨率。',
-        notGrayscale: '检测到图片偏彩色；默认跳过上色，可勾选下方选项强制继续。',
-        force: '仍然对这张彩色照片上色',
-        strength: '上色强度',
-        run: '应用上色',
-      },
       upscale: {
         title: '超分辨率放大',
-        description: 'Swin2SR 分块超分，保留透明通道。建议先超分再做人脸增强，小脸更容易被检出。',
+        description: 'Swin2SR 分块超分，保留透明通道。建议先修补划痕或去模糊，再超分放大。',
         x2: '2×（快速模型，约 7 MB）',
         x4: '4×（写实模型，约 19 MB）',
         output: '输出尺寸：{{width}}×{{height}}',
         tooLarge: '输出超过 1600 万像素上限，请改用较低倍率或换较小图片。',
-      },
-      face: {
-        title: '人脸增强',
-        description:
-          '先检测人脸，再按 FFHQ 512 对齐后用 GFPGAN 逐脸修复；可逐个勾选要增强的脸。属于 AI 推测补全。',
-        detect: '检测人脸',
-        clearSelection: '取消全选',
-        selectAll: '全选',
-        notDetected: '未检测到可用人脸。',
-        detected: '检测到 {{count}} 张人脸，勾选需要增强的人脸：',
-        strength: '保留原貌 / 混合强度',
-        run: '增强选中人脸（{{count}}）',
-        restored: '已增强 {{count}} 张人脸。',
-        noneRestored: '未能增强选中的人脸，可尝试降低强度或换一张更清晰的照片。',
       },
       export: {
         title: '导出结果',
@@ -106,10 +83,8 @@ const zhTools = {
         original: '原图',
         inpaint: '划痕修补',
         colorCorrect: '自动校色',
-        colorize: '黑白上色',
         upscale2: '超分 2×',
         upscale4: '超分 4×',
-        face: '人脸增强',
         deblur: '去模糊',
       },
       cache: {
@@ -150,15 +125,6 @@ const zhTools = {
         },
         lama: {
           name: 'LaMa 大区域修补',
-        },
-        yunet: {
-          name: 'YuNet 人脸检测',
-        },
-        gfpgan: {
-          name: 'GFPGAN 人脸增强',
-        },
-        'ddcolor-tiny': {
-          name: 'DDColor 黑白上色',
         },
         'nafnet-deblur': {
           name: 'NAFNet 去模糊',

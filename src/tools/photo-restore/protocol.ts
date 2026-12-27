@@ -28,46 +28,19 @@ export interface InpaintJob {
   model: 'migan' | 'lama';
 }
 
-export interface ColorizeJob {
-  op: 'colorize';
-  image: RgbaImage;
-  strength: number;
-}
-
-export interface FaceJob {
-  op: 'face';
-  image: RgbaImage;
-  strength: number;
-  /** Only detect faces (YuNet) and return boxes; no GFPGAN inference. */
-  detectOnly?: boolean;
-  /** Indices of detected faces to restore (default: all). */
-  selectedFaces?: number[];
-}
-
 export interface DeblurJob {
   op: 'deblur';
   image: RgbaImage;
   strength: number;
 }
 
-export type PhotoJobPayload = UpscaleJob | InpaintJob | ColorizeJob | FaceJob | DeblurJob;
+export type PhotoJobPayload = UpscaleJob | InpaintJob | DeblurJob;
 
 export type PhotoWorkerRequest =
   | { id: number; kind: 'job'; job: PhotoJobPayload }
   | { id: number; kind: 'cancel'; targetId: number };
 
-export interface FaceBox {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  score: number;
-}
-
 export interface PhotoResultInfo {
-  faces?: number;
-  /** Detected face boxes in working-image coordinates (detect-only face jobs). */
-  boxes?: FaceBox[];
   changedPixels?: number;
   backend?: 'webgpu' | 'wasm';
 }

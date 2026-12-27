@@ -1,7 +1,5 @@
-import { classifyEngineFailure, cloneImage, PhotoError, type RgbaImage } from './core';
-import { runColorize } from './engine/colorize';
+import { classifyEngineFailure, PhotoError, type RgbaImage } from './core';
 import { runDeblur } from './engine/deblur';
-import { detectFaces, runFace } from './engine/face';
 import { runInpaint } from './engine/inpaint';
 import { ModelSessionCache, type LoadedModel } from './engine/session';
 import { runUpscale } from './engine/upscale';
@@ -95,53 +93,12 @@ async function execute(
       );
       return { image, info: { backend: model.backend } };
     }
-    case 'colorize': {
-      const loaded = await loadWithProgress('ddcolor-tiny', 'colorize', signal);
-      const { result: image, model } = await runWithFallback(loaded, 'colorize', signal, (model) =>
-        runColorize(job, model, (progress) => postProgress(currentJobId, progress), signal),
-      );
-      return { image, info: { backend: model.backend } };
-    }
     case 'deblur': {
       const loaded = await loadWithProgress('nafnet-deblur', 'deblur', signal);
       const { result: image, model } = await runWithFallback(loaded, 'deblur', signal, (model) =>
         runDeblur(job, model, (progress) => postProgress(currentJobId, progress), signal),
       );
       return { image, info: { backend: model.backend } };
-    }
-    case 'face': {
-      const detector = await loadWithProgress('yunet', 'face', signal);
-      if (job.detectOnly) {
-        if (signal.aborted) throw new PhotoError('CANCELLED');
-        postProgress(currentJobId, {
-          op: 'face',
-          stage: 'processing',
-          modelId: 'yunet',
-          current: 1,
-          totalItems: 1,
-        });
-        const found = await detectFaces(job.image, detector);
-        if (signal.aborted) throw new PhotoError('CANCELLED');
-        const boxes = found.map((face) => ({
-          x: face.x,
-          y: face.y,
-          width: face.width,
-          height: face.height,
-          score: face.score,
-        }));
-        return {
-          image: cloneImage(job.image),
-          info: { faces: boxes.length, boxes, backend: detector.backend },
-        };
-      }
-      const restorer = await loadWithProgress('gfpgan', 'face', signal);
-      const { result, model } = await runWithFallback(restorer, 'face', signal, (model) =>
-        runFace(job, detector, model, (progress) => postProgress(currentJobId, progress), signal),
-      );
-      return {
-        image: result.image,
-        info: { faces: result.faces, backend: model.backend },
-      };
     }
   }
 }

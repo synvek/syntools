@@ -16,11 +16,11 @@ const ptTools = {
       privacy:
         'Toda a restauração acontece localmente neste navegador; as fotos nunca são enviadas. Os modelos são baixados sob demanda na primeira vez que uma função é usada e depois ficam em cache no navegador.',
       aiNotice:
-        'A reparação de riscos, a correção do desfoque, a colorização e o realce de rostos são estimativas de IA e podem diferir do original; guarde a foto original e avalie você mesmo.',
+        'A reparação de riscos, a correção do desfoque e a super-resolução são estimativas de IA e podem diferir do original; guarde a foto original e avalie você mesmo.',
       limits:
         'Uma foto de até 50 MB; lado maior de trabalho máx. 2048 px e saída máx. 16 megapixels. A primeira versão não inclui deteção automática de riscos, processamento em lote nem vídeo.',
       limitedDevice:
-        'Este dispositivo parece ter pouca potência; os módulos pesados de correção do desfoque, colorização e realce de rostos foram ocultados.',
+        'Este dispositivo parece ter pouca potência; o módulo pesado de correção do desfoque foi ocultado.',
       dropHint: 'Arraste uma foto antiga para aqui ou clique para escolher',
       formats: 'JPEG / PNG / WebP; a orientação EXIF é aplicada automaticamente',
       downscaled:
@@ -70,39 +70,14 @@ const ptTools = {
         run: 'Aplicar correção automática',
         noChange: 'As cores já estão equilibradas; nada foi alterado.',
       },
-      colorize: {
-        title: 'Colorização de fotos em preto e branco',
-        description:
-          'Prevê apenas a crominância Lab (a/b), preservando a luminância e os detalhes originais: a crominância 512×512 é recomposta na resolução completa.',
-        notGrayscale:
-          'A foto parece colorida; a colorização é ignorada por padrão. Marque a opção abaixo para continuar mesmo assim.',
-        force: 'Colorizar esta foto colorida mesmo assim',
-        strength: 'Intensidade da colorização',
-        run: 'Aplicar colorização',
-      },
       upscale: {
         title: 'Ampliação por super-resolução',
         description:
-          'Super-resolução Swin2SR em blocos que preserva o canal alfa. Amplie antes do realce de rostos para detetar melhor rostos pequenos.',
+          'Super-resolução Swin2SR em blocos que preserva o canal alfa. Repare os riscos ou corrija o desfoque primeiro e depois amplie.',
         x2: '2× (modelo rápido, ~7 MB)',
         x4: '4× (modelo realista, ~19 MB)',
         output: 'Tamanho de saída: {{width}}×{{height}}',
         tooLarge: 'A saída excede o limite de 16 MP; escolha um fator menor ou uma foto menor.',
-      },
-      face: {
-        title: 'Realce de rostos',
-        description:
-          'Deteta rostos, alinha-os a FFHQ 512 e restaura-os com GFPGAN; assinale os rostos a realçar. Resultados estimados por IA.',
-        detect: 'Detetar rostos',
-        clearSelection: 'Limpar seleção',
-        selectAll: 'Selecionar tudo',
-        notDetected: 'Nenhum rosto utilizável detetado.',
-        detected: '{{count}} rosto(s) detetado(s); assinale os que deseja realçar:',
-        strength: 'Semelhança / intensidade de mistura',
-        run: 'Realçar rostos selecionados ({{count}})',
-        restored: '{{count}} rosto(s) realçado(s).',
-        noneRestored:
-          'Não foi possível realçar nenhum dos rostos selecionados; tente menor intensidade ou uma foto mais nítida.',
       },
       export: {
         title: 'Exportar',
@@ -116,10 +91,8 @@ const ptTools = {
         original: 'Original',
         inpaint: 'Reparação',
         colorCorrect: 'Correção auto',
-        colorize: 'Colorização',
         upscale2: 'Super-resolução 2×',
         upscale4: 'Super-resolução 4×',
-        face: 'Rostos',
         deblur: 'Remover desfoque',
       },
       cache: {
@@ -162,15 +135,6 @@ const ptTools = {
         },
         lama: {
           name: 'LaMa reparação de zonas grandes',
-        },
-        yunet: {
-          name: 'YuNet deteção de rostos',
-        },
-        gfpgan: {
-          name: 'GFPGAN realce de rostos',
-        },
-        'ddcolor-tiny': {
-          name: 'DDColor colorização',
         },
         'nafnet-deblur': {
           name: 'NAFNet remoção de desfoque',

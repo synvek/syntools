@@ -16,11 +16,11 @@ const frTools = {
       privacy:
         'Toute la restauration se fait localement dans ce navigateur ; les photos ne sont jamais envoyées. Les modèles sont téléchargés à la demande au premier usage puis mis en cache par le navigateur.',
       aiNotice:
-        'La réparation des rayures, la correction du flou, la colorisation et l’amélioration des visages sont des complétions estimées par IA et peuvent différer de l’original ; conservez la photo source et jugez vous-même.',
+        'La réparation des rayures, la correction du flou et la super-résolution sont des complétions estimées par IA et peuvent différer de l’original ; conservez la photo source et jugez vous-même.',
       limits:
         'Une photo jusqu’à 50 Mo ; côté long de travail limité à 2048 px et sortie à 16 mégapixels. La première version n’inclut pas la détection automatique des rayures, le traitement par lot ni la vidéo.',
       limitedDevice:
-        'Cet appareil semble peu puissant : les modules lourds de correction du flou, de colorisation et d’amélioration des visages sont masqués.',
+        'Cet appareil semble peu puissant : le module lourd de correction du flou est masqué.',
       dropHint: 'Déposez une vieille photo ici ou cliquez pour en choisir une',
       formats: 'JPEG / PNG / WebP ; l’orientation EXIF est appliquée automatiquement',
       downscaled:
@@ -70,40 +70,15 @@ const frTools = {
         run: 'Appliquer la correction auto',
         noChange: 'Les couleurs sont déjà équilibrées ; rien n’a été modifié.',
       },
-      colorize: {
-        title: 'Colorisation de photos noir et blanc',
-        description:
-          'Prédit uniquement la chrominance Lab (a/b) en conservant la luminance et les détails d’origine : la chrominance 512×512 est recomposée en pleine résolution.',
-        notGrayscale:
-          'Cette photo semble colorée ; la colorisation est ignorée par défaut. Cochez l’option ci-dessous pour continuer quand même.',
-        force: 'Coloriser quand même cette photo en couleur',
-        strength: 'Force de la colorisation',
-        run: 'Appliquer la colorisation',
-      },
       upscale: {
         title: 'Mise à l’échelle par super-résolution',
         description:
-          'Super-résolution Swin2SR par tuiles, en conservant le canal alpha. Mettez à l’échelle avant d’améliorer les visages pour mieux détecter les petits visages.',
+          'Super-résolution Swin2SR par tuiles, en conservant le canal alpha. Réparez les rayures ou réduisez le flou avant d’agrandir.',
         x2: '2× (modèle rapide, ~7 Mo)',
         x4: '4× (modèle réaliste, ~19 Mo)',
         output: 'Taille de sortie : {{width}}×{{height}}',
         tooLarge:
           'La sortie dépasse la limite de 16 Mpx ; choisissez un facteur plus bas ou une photo plus petite.',
-      },
-      face: {
-        title: 'Amélioration des visages',
-        description:
-          'Détecte les visages, les aligne sur FFHQ 512 et les restaure avec GFPGAN ; cochez ceux à améliorer. Résultats estimés par IA.',
-        detect: 'Détecter les visages',
-        clearSelection: 'Tout désélectionner',
-        selectAll: 'Tout sélectionner',
-        notDetected: 'Aucun visage exploitable détecté.',
-        detected: '{{count}} visage(s) détecté(s) ; cochez ceux à améliorer :',
-        strength: 'Ressemblance / force du mélange',
-        run: 'Améliorer les visages sélectionnés ({{count}})',
-        restored: '{{count}} visage(s) amélioré(s).',
-        noneRestored:
-          'Aucun visage sélectionné n’a pu être amélioré ; essayez une force plus faible ou une photo plus nette.',
       },
       export: {
         title: 'Exporter',
@@ -117,10 +92,8 @@ const frTools = {
         original: 'Original',
         inpaint: 'Réparation',
         colorCorrect: 'Correction auto',
-        colorize: 'Colorisation',
         upscale2: 'Super-résolution 2×',
         upscale4: 'Super-résolution 4×',
-        face: 'Visages',
         deblur: 'Correction du flou',
       },
       cache: {
@@ -163,15 +136,6 @@ const frTools = {
         },
         lama: {
           name: 'LaMa réparation grandes zones',
-        },
-        yunet: {
-          name: 'YuNet détection de visages',
-        },
-        gfpgan: {
-          name: 'GFPGAN amélioration des visages',
-        },
-        'ddcolor-tiny': {
-          name: 'DDColor colorisation',
         },
         'nafnet-deblur': {
           name: 'NAFNet correction du flou',

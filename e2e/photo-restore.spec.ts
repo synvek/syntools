@@ -19,152 +19,21 @@ function photoPng(width = 96, height = 64): Buffer {
   return canvas.toBuffer('image/png');
 }
 
-function grayscalePng(width = 96, height = 64): Buffer {
-  const canvas = createCanvas(width, height);
-  const context = canvas.getContext('2d');
-  const gradient = context.createLinearGradient(0, 0, width, height);
-  gradient.addColorStop(0, 'rgb(40, 40, 40)');
-  gradient.addColorStop(1, 'rgb(215, 215, 215)');
-  context.fillStyle = gradient;
-  context.fillRect(0, 0, width, height);
-  context.fillStyle = 'rgba(255, 255, 255, 0.9)';
-  context.fillRect(Math.round(width * 0.3), Math.round(height * 0.25), 28, 18);
-  return canvas.toBuffer('image/png');
-}
-
-// Real-model checks for the heavy downloads (DDColor ~112 MB, LaMa ~35 MB, GFPGAN ~170 MB).
+// Real-model checks for the heavy downloads (LaMa ~35 MB, NAFNet ~88 MB).
 // Opt in with PHOTO_RESTORE_HEAVY=1 locally before a release; CI keeps the default suite lightweight.
 const heavy = process.env.PHOTO_RESTORE_HEAVY === '1';
 
-function syntheticFace(): Buffer {
-  const size = 512;
-  const canvas = createCanvas(size, size);
-  const c = canvas.getContext('2d');
-  c.fillStyle = '#d9d2c4';
-  c.fillRect(0, 0, size, size);
-  c.fillStyle = '#3b4654';
-  c.beginPath();
-  c.ellipse(256, 500, 170, 120, 0, 0, Math.PI * 2);
-  c.fill();
-  c.fillStyle = '#c99a80';
-  c.fillRect(206, 350, 100, 90);
-  c.fillStyle = '#2b211c';
-  c.beginPath();
-  c.ellipse(256, 190, 150, 175, 0, 0, Math.PI * 2);
-  c.fill();
-  const skin = c.createRadialGradient(220, 190, 30, 256, 255, 160);
-  skin.addColorStop(0, '#f0cdb4');
-  skin.addColorStop(1, '#c48e6e');
-  c.fillStyle = skin;
-  c.beginPath();
-  c.ellipse(256, 255, 118, 152, 0, 0, Math.PI * 2);
-  c.fill();
-  c.beginPath();
-  c.ellipse(136, 260, 18, 34, 0, 0, Math.PI * 2);
-  c.fill();
-  c.beginPath();
-  c.ellipse(376, 260, 18, 34, 0, 0, Math.PI * 2);
-  c.fill();
-  c.strokeStyle = '#3a2a20';
-  c.lineWidth = 8;
-  c.lineCap = 'round';
-  c.beginPath();
-  c.moveTo(180, 218);
-  c.quadraticCurveTo(205, 204, 232, 216);
-  c.stroke();
-  c.beginPath();
-  c.moveTo(280, 216);
-  c.quadraticCurveTo(307, 204, 332, 218);
-  c.stroke();
-  for (const [cx, cy] of [
-    [205, 248],
-    [307, 248],
-  ] as const) {
-    c.fillStyle = '#f6f3ee';
-    c.beginPath();
-    c.ellipse(cx, cy, 24, 13, 0, 0, Math.PI * 2);
-    c.fill();
-    c.fillStyle = '#4a3424';
-    c.beginPath();
-    c.arc(cx, cy, 11, 0, Math.PI * 2);
-    c.fill();
-    c.fillStyle = '#15100c';
-    c.beginPath();
-    c.arc(cx, cy, 5, 0, Math.PI * 2);
-    c.fill();
-  }
-  c.strokeStyle = 'rgba(120,80,60,0.55)';
-  c.lineWidth = 5;
-  c.beginPath();
-  c.moveTo(256, 250);
-  c.quadraticCurveTo(246, 300, 236, 312);
-  c.quadraticCurveTo(256, 326, 276, 312);
-  c.stroke();
-  c.fillStyle = '#a4544c';
-  c.beginPath();
-  c.ellipse(256, 360, 34, 12, 0, 0, Math.PI * 2);
-  c.fill();
-  c.strokeStyle = '#7a3a34';
-  c.lineWidth = 4;
-  c.beginPath();
-  c.moveTo(222, 360);
-  c.quadraticCurveTo(256, 372, 290, 360);
-  c.stroke();
-  return canvas.toBuffer('image/png');
-}
-
-test('heavy models: GFPGAN enhances a detected face', async ({ page }) => {
+test('heavy models: LaMa inpaints a painted selection', async ({ page }) => {
   test.skip(!heavy, 'set PHOTO_RESTORE_HEAVY=1 to run the heavy model checks');
   test.setTimeout(600_000);
 
   await page.goto('/tools/photo-restore');
   await page.locator('input[type="file"]').setInputFiles({
-    name: 'portrait.png',
+    name: 'photo.png',
     mimeType: 'image/png',
-    buffer: syntheticFace(),
-  });
-  await expect(page.getByText('512×512').first()).toBeVisible();
-
-  await page.getByRole('button', { name: 'Detect faces' }).click();
-  const detectDialog = page.getByRole('dialog');
-  await expect(detectDialog.getByText('YuNet face detection')).toBeVisible();
-  await detectDialog.getByRole('button', { name: 'Download and continue' }).click();
-  await expect(page.getByText('Detected 1 face(s); tick the ones to enhance:')).toBeVisible({
-    timeout: 120_000,
-  });
-
-  await page.getByRole('button', { name: 'Enhance selected faces (1)' }).click();
-  const faceDialog = page.getByRole('dialog');
-  await expect(faceDialog.getByText('GFPGAN face enhancement')).toBeVisible();
-  await faceDialog.getByRole('button', { name: 'Download and continue' }).click();
-  await expect(page.getByRole('status')).toContainText('Enhanced 1 face(s).', {
-    timeout: 480_000,
-  });
-  await expect(page.getByRole('button', { name: 'Face enhancement', exact: true })).toBeVisible();
-});
-
-test('heavy models: DDColor colorizes a grayscale photo and LaMa inpaints a selection', async ({
-  page,
-}) => {
-  test.skip(!heavy, 'set PHOTO_RESTORE_HEAVY=1 to run the heavy model checks');
-  test.setTimeout(600_000);
-
-  await page.goto('/tools/photo-restore');
-  await page.locator('input[type="file"]').setInputFiles({
-    name: 'black-and-white.png',
-    mimeType: 'image/png',
-    buffer: grayscalePng(),
+    buffer: photoPng(),
   });
   await expect(page.getByText('96×64').first()).toBeVisible();
-
-  // DDColor tiny: preflight lists only the colorization model, then the history gains "Colorization".
-  await page.getByRole('button', { name: 'Apply colorization' }).click();
-  const colorDialog = page.getByRole('dialog');
-  await expect(colorDialog.getByText('DDColor colorization')).toBeVisible();
-  await colorDialog.getByRole('button', { name: 'Download and continue' }).click();
-  await expect(page.getByRole('button', { name: 'Colorization', exact: true })).toBeVisible({
-    timeout: 420_000,
-  });
 
   // LaMa inpainting: explicitly choose the large-area model and repair a painted stroke.
   await page.getByRole('button', { name: 'Paint mask' }).click();
@@ -354,15 +223,6 @@ test('photo restore upscales with Swin2SR in a worker, caches chunks, supports u
   );
   expect(workerUrls.some((url) => /worker.*\.js/.test(url))).toBe(true);
   expect(externalRequests).toEqual([]);
-
-  // YuNet face detection runs in the worker and reports an empty result on this synthetic photo.
-  await page.getByRole('button', { name: 'Detect faces' }).click();
-  const detectDialog = page.getByRole('dialog');
-  await expect(detectDialog.getByText('YuNet face detection')).toBeVisible();
-  await detectDialog.getByRole('button', { name: 'Download and continue' }).click();
-  await expect(page.getByRole('status')).toContainText('No usable faces detected', {
-    timeout: 120_000,
-  });
 
   // Reload: the cached chunks are reused with no preflight dialog and no network chunk fetch.
   await page.reload();

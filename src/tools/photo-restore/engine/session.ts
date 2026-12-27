@@ -32,7 +32,7 @@ const MAX_SESSIONS = 3;
  * OpenCV NAFNet deblur graph executes on WebGPU without throwing but returns corrupted
  * (posterised pattern) output on ORT Web 1.31, so it is pinned to single-threaded WASM.
  */
-const GPU_PREFERRED: ReadonlySet<PhotoModelId> = new Set(['lama', 'gfpgan']);
+const GPU_PREFERRED: ReadonlySet<PhotoModelId> = new Set(['lama']);
 
 export interface SessionLoadReporter {
   onDownload?: (progress: ModelProgress) => void;
