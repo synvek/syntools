@@ -187,6 +187,7 @@ syntools/
 ├── docker-compose.yml         # Self-hosted container deployment
 ├── docker/nginx.conf          # SPA fallback, security headers, caching
 ├── .dockerignore              # Keeps host artifacts out of the build context
+├── .github/workflows/         # CI, Cloudflare Pages deploy, GHCR Docker publish
 ├── public/
 │   ├── ocr/                   # Synced PaddleOCR models (generated, gitignored)
 │   ├── ort/                   # Synced ONNX Runtime Web loader + chunked WASM (generated)
@@ -360,6 +361,29 @@ SEO and GEO are generated like any other page: `/tools/ip-location/` and `/zh/to
 ### Docker (self-hosted)
 
 `Dockerfile` is a two-stage build: `node:22-alpine` installs dependencies with the Corepack-pinned pnpm and runs `pnpm build`, then the static `dist/` is copied into `nginx:alpine`. The final image contains no Node.js or source files. `docker/nginx.conf` serves the 324 prerendered pages directly, applies the same CSP and security headers as `vercel.json`, and falls back to `index.html` for client-side routes. Because the model assets are synced into `public/` during the build, the image build needs network access to Hugging Face (photo-restore can use `PHOTO_RESTORE_SOURCE_BASE` in the build environment) and the resulting image carries the extra model size; the OCR and photo-restore features then work without outbound requests.
+
+#### Use the published image from GHCR
+
+Prebuilt multi-arch images (`linux/amd64` + `linux/arm64`, so Apple Silicon Macs run them natively) are published to `ghcr.io/synvek/syntools` by `.github/workflows/docker-publish.yml`. The workflow is **manual trigger only** (`Actions → Publish Docker image to GHCR → Run workflow`), reads the version from `package.json`, and tags each run with `<version>` (e.g. `0.18.0`), `sha-<short>` and `latest`. It verifies `/healthz` on the pushed manifest before finishing.
+
+```bash
+docker pull ghcr.io/synvek/syntools:latest
+docker run -d --name syntools -p 8080:80 ghcr.io/synvek/syntools:latest
+# or pin a version read from package.json at build time
+docker run -d --name syntools -p 8080:80 ghcr.io/synvek/syntools:0.18.0
+```
+
+Public GHCR packages allow anonymous pulls — no login needed. If the package is still private, authenticate with a PAT that has `read:packages`:
+
+```bash
+echo "$GHCR_TOKEN" | docker login ghcr.io -u <your-username> --password-stdin
+```
+
+A newly published GHCR package is private by default. An org owner can make it public under **Packages → syntools → Package settings → Danger Zone → Change visibility → Public** (once public, it cannot be made private again). To use the published image with Compose, replace the `build:` block in `docker-compose.yml` with `image: ghcr.io/synvek/syntools:latest`.
+
+Published images are built with the default settings below (`SITE_URL=https://www.syntools.net`, `BASE_PATH=/`, analytics off). To customize them, set the `SITE_URL` / `BASE_PATH` / `VITE_ANALYTICS_ENDPOINT` repository variables before running the workflow, or build locally.
+
+#### Build locally
 
 ```bash
 docker compose up -d --build

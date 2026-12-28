@@ -1,9 +1,8 @@
 name: Publish Docker image to GHCR
 
-# Publishes the two-stage Dockerfile (pnpm build + nginx) to
-# ghcr.io/<owner>/<repo> using the built-in GITHUB_TOKEN.
 # Manual trigger only; the image version comes from package.json.
-# Tags: <version>, sha-<short>, latest
+# Builds linux/amd64 and linux/arm64 on native runners, then publishes a
+# multi-arch manifest to ghcr.io/<owner>/<repo> with tags: <version>, sha-<short>, latest.
 on:
   workflow_dispatch:
 
@@ -15,15 +14,19 @@ concurrency:
   group: ghcr-publish
   cancel-in-progress: false
 
-jobs:
-  publish:
-    name: build and push
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
 
-      - name: Read version from package.json
+jobs:
+  version:
+    name: read version from package.json
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
         id: version
         run: |
           set -euo pipefail
@@ -37,8 +40,24 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "Publishing version ${VERSION}"
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+  build:
+    name: build (${{ matrix.platform }})
+    needs: version
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3
@@ -47,27 +66,20 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Extract metadata (tags, labels)
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ghcr.io/${{ github.repository }}
-          tags: |
-            type=raw,value=${{ steps.version.outputs.version }}
-            type=sha,format=short
-            type=raw,value=latest
-          labels: |
-            org.opencontainers.image.version=${{ steps.version.outputs.version }}
-
-      - name: Build and push
+      - name: Build and push by digest
         id: build
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          platforms: ${{ matrix.platform }}
+          # Push per-arch images by digest; the merge job assembles the final manifest.
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          labels: |
+            org.opencontainers.image.version=${{ needs.version.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.licenses=AGPL-3.0-only
           # Build-time settings; override via repo Settings -> Variables if needed.
           # Defaults match Dockerfile / docker-compose.yml.
           build-args: |
@@ -75,18 +87,73 @@ jobs:
             BASE_PATH=${{ vars.BASE_PATH || '/' }}
             VITE_ANALYTICS_ENDPOINT=${{ vars.VITE_ANALYTICS_ENDPOINT || '' }}
           # Model assets are synced during prebuild and need network access to Hugging Face.
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ matrix.platform }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.platform }}
 
-      # Smoke-test the pushed image: the nginx stage exposes /healthz.
-      - name: Verify pushed image
+      - name: Export digest
+        run: |
+          mkdir -p /tmp/digests
+          digest="${{ steps.build.outputs.digest }}"
+          touch "/tmp/digests/${digest#sha256:}"
+
+      - name: Upload digest
+        uses: actions/upload-artifact@v4
+        with:
+          name: digests-${{ matrix.arch }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    name: publish multi-arch manifest
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download digests
+        uses: actions/download-artifact@v4
+        with:
+          path: /tmp/digests
+          pattern: digests-*
+          merge-multiple: true
+
+      - name: Create manifest list and push
         env:
-          IMAGE: ${{ steps.meta.outputs.tags }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
-          TAG="$(printf '%s\n' "$IMAGE" | head -n 1)"
-          echo "Verifying $TAG"
-          docker run -d --name syntools-healthcheck -p 18080:80 "$TAG"
+          DIGESTS=()
+          for f in /tmp/digests/*; do
+            DIGESTS+=("${IMAGE}@sha256:$(basename "$f")")
+          done
+          if [ "${#DIGESTS[@]}" -ne 2 ]; then
+            echo "::error::Expected 2 platform digests, found ${#DIGESTS[@]}"; exit 1
+          fi
+          SHORT_SHA="${GITHUB_SHA::7}"
+          docker buildx imagetools create \
+            -t "${IMAGE}:${VERSION}" \
+            -t "${IMAGE}:sha-${SHORT_SHA}" \
+            -t "${IMAGE}:latest" \
+            "${DIGESTS[@]}"
+
+      - name: Verify manifest and health
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          INSPECT="$(docker buildx imagetools inspect "${IMAGE}:${VERSION}")"
+          echo "$INSPECT"
+          echo "$INSPECT" | grep -q 'linux/amd64'
+          echo "$INSPECT" | grep -q 'linux/arm64'
+          docker run -d --name syntools-healthcheck -p 18080:80 "${IMAGE}:${VERSION}"
           trap 'docker rm -f syntools-healthcheck >/dev/null' EXIT
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:18080/healthz >/dev/null; then

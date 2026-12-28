@@ -187,6 +187,7 @@ syntools/
 ├── docker-compose.yml         # 自托管容器部署
 ├── docker/nginx.conf          # SPA 回退、安全响应头、缓存策略
 ├── .dockerignore              # 隔离宿主机构建产物
+├── .github/workflows/         # CI、Cloudflare Pages 部署、GHCR 镜像发布
 ├── public/
 │   ├── ocr/                   # 同步的 PaddleOCR 模型（生成物，已 gitignore）
 │   ├── ort/                   # 同步的 ONNX Runtime Web 加载器 + 分片 WASM（生成物）
@@ -360,6 +361,29 @@ SEO / GEO 与其它页面一样自动生成：`/tools/ip-location/` 与 `/zh/too
 ### Docker（自托管）
 
 `Dockerfile` 采用两阶段构建：`node:22-alpine` 通过 Corepack 锁定的 pnpm 安装依赖并执行 `pnpm build`，随后把静态产物 `dist/` 复制进 `nginx:alpine`。最终镜像不含 Node.js 与源码。`docker/nginx.conf` 直接托管 324 个预渲染页面，施加与 `vercel.json` 一致的 CSP 与安全响应头，并把未知路径回退到 `index.html` 交给前端路由。由于模型资产在构建时会同步进 `public/`，镜像构建需要能访问 Hugging Face（照片修复模型可在构建环境设置 `PHOTO_RESTORE_SOURCE_BASE`），最终镜像也会随模型体积增大；构建完成后 OCR 与照片修复功能无需任何外发请求即可使用。
+
+#### 使用 GHCR 预构建镜像
+
+`.github/workflows/docker-publish.yml` 会把多架构镜像（`linux/amd64` + `linux/arm64`，Apple Silicon Mac 可原生运行）发布到 `ghcr.io/synvek/syntools`。该工作流**仅手动触发**（`Actions → Publish Docker image to GHCR → Run workflow`），从 `package.json` 读取版本号，每次运行打上 `<version>`（如 `0.18.0`）、`sha-<short>` 与 `latest` 三个标签，并在结束后校验推送镜像的 `/healthz`。
+
+```bash
+docker pull ghcr.io/synvek/syntools:latest
+docker run -d --name syntools -p 8080:80 ghcr.io/synvek/syntools:latest
+# 或固定为构建时从 package.json 读取的版本
+docker run -d --name syntools -p 8080:80 ghcr.io/synvek/syntools:0.18.0
+```
+
+公开包支持匿名拉取，无需登录；若包仍为私有，需要用具备 `read:packages` 权限的 PAT 登录：
+
+```bash
+echo "$GHCR_TOKEN" | docker login ghcr.io -u <你的用户名> --password-stdin
+```
+
+新发布的 GHCR 包默认是私有的，组织 owner 可在 **Packages → syntools → Package settings → Danger Zone → Change visibility → Public** 中改为公开（公开后无法再改回私有）。若要在 Compose 中使用该镜像，把 `docker-compose.yml` 中的 `build:` 块替换为 `image: ghcr.io/synvek/syntools:latest`。
+
+发布镜像使用下表的默认构建参数（`SITE_URL=https://www.syntools.net`、`BASE_PATH=/`、埋点关闭）。如需自定义，可在运行工作流前设置仓库变量 `SITE_URL` / `BASE_PATH` / `VITE_ANALYTICS_ENDPOINT`，或改为本地构建。
+
+#### 本地构建
 
 ```bash
 docker compose up -d --build
